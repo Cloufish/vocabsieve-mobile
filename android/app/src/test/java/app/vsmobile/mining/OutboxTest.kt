@@ -44,10 +44,12 @@ private class FakeAnki : Transport {
     val requests = AtomicInteger()
     private val nextId = AtomicInteger(1000)
 
-    /** Called for each addNote with the sentence; return an error message to answer with an API error. */
     /** After recording an addNote, throw a read timeout once (the reply was lost). */
     @Volatile var loseNextReply = false
     @Volatile var canAdd = true
+    @Volatile var canAddError: String? = null
+
+    /** Called for each addNote with the sentence; return an error message to answer with an API error. */
     @Volatile var apiError: (String) -> String? = { null }
 
     override suspend fun post(url: String, body: String, timeoutMs: Int): String {
@@ -66,7 +68,7 @@ private class FakeAnki : Transport {
                 val err = apiError(sentence)
                 if (err != null) """{"result":null,"error":"$err"}""" else """{"result":${nextId.incrementAndGet()},"error":null}"""
             }
-            "canAddNotes" -> """{"result":[$canAdd],"error":null}"""
+            "canAddNotes" -> canAddError?.let { """{"result":null,"error":"$it"}""" } ?: """{"result":[$canAdd],"error":null}"""
             else -> error(action)
         }
     }
@@ -264,6 +266,31 @@ class OutboxTest {
         val ob = outbox()
         ob.retryNow()
         assertEquals(NoteStatus.FAILED, dao.get(id)!!.status)
+    }
+
+    @Test fun deliberateDuplicateIsStillSentAfterAnOfflineAttempt() = run {
+        val id = dao.insert(row("A.").copy(allowDuplicate = true))
+        transport.reachable = false
+        val ob = outbox()
+        ob.retryNow()
+        assertEquals(NoteStatus.PENDING, dao.get(id)!!.status)
+        transport.reachable = true
+        transport.canAdd = false // would be reported as a duplicate, but the user asked for it
+        ob.retryNow()
+        assertEquals(NoteStatus.SENT, dao.get(id)!!.status)
+        assertEquals(1, transport.addBodies.size)
+    }
+
+    @Test fun precheckApiErrorFailsThatRowAndTheDrainContinues() = run {
+        val a = dao.insert(row("A.").copy(attempts = 1))
+        val b = dao.insert(row("B."))
+        transport.canAddError = "collection is not available"
+        val ob = outbox()
+        ob.retryNow()
+        assertEquals(NoteStatus.FAILED, dao.get(a)!!.status)
+        assertEquals("collection is not available", dao.get(a)!!.lastError)
+        assertEquals(NoteStatus.SENT, dao.get(b)!!.status)
+        assertEquals(1, transport.addBodies.size)
     }
 
     @Test fun checkDuplicateMapsCanAddNotes() = run {

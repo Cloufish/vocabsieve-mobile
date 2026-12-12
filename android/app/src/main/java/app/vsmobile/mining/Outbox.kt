@@ -147,16 +147,24 @@ class Outbox(
     private suspend fun send(id: Long): Boolean {
         val row = dao.get(id) ?: return true
         val note = toNewNote(row)
-        if (row.attempts > 1) {
+        if (row.attempts > 1 && !row.allowDuplicate) {
             // An earlier send may have reached Anki without us seeing the reply (timeout, killed process).
-            val canAdd = client.canAddNotes(listOf(note.copy(allowDuplicate = false))).getOrNull()?.firstOrNull()
-            if (canAdd == null) {
-                dao.release(id, clock())
-                return false
-            }
-            if (!canAdd) {
-                dao.markFailed(id, MAYBE_SENT, clock())
-                return true
+            // A deliberate duplicate can't be told apart from its earlier copy, so it skips this check.
+            val check = client.canAddNotes(listOf(note))
+            val err = check.exceptionOrNull()
+            when {
+                err is AnkiError.Unreachable -> {
+                    dao.release(id, clock())
+                    return false
+                }
+                err != null -> {
+                    dao.markFailed(id, err.message ?: err.javaClass.simpleName, clock())
+                    return true
+                }
+                check.getOrThrow().firstOrNull() == false -> {
+                    dao.markFailed(id, MAYBE_SENT, clock())
+                    return true
+                }
             }
         }
         val result = client.addNote(note)
