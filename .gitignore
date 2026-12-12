@@ -5,3 +5,8 @@ __pycache__/
 /android/build/
 *.tmp
 .superpowers/
+android/.gradle/
+android/**/build/
+android/local.properties
+android/.idea/
+android/.kotlin/
