@@ -1,7 +1,7 @@
 # VocabSieve Mobile — Design
 
 Date: 2026-12-12
-Status: Draft, awaiting approval
+Status: Revision 2 (2026-12-12), awaiting approval. The user dropped the PC transcriber: transcripts are `.srt` files the user produces with their own tool, and the phone app only reads them. The Status page now checks Syncthing as well as AnkiConnect.
 
 ## 1. Intent
 
@@ -11,7 +11,8 @@ Their current listening app (Smart AudioBook Player) doesn't let them see or hig
 
 Their setup today:
 - Audiobooks and podcasts are local **.mp3** files, synced to the phone with **Syncthing**.
-- They have a Windows PC with an NVIDIA GPU, which also runs Syncthing.
+- They make an **`X.srt` transcript for each `X.mp3` with their own tool** on their PC, and it syncs next to the mp3. **Each subtitle cue is roughly one whole sentence** (user's answer). This project doesn't build any transcription.
+- Syncthing runs on the phone too (Syncthing for Android or Syncthing-Fork).
 - Anki on the phone is AnkiDroid, reached through **AnkiConnect Android** (https://github.com/KamWithK/AnkiconnectAndroid).
 - Their desktop VocabSieve configuration (the main window plus 8 config tabs) is transcribed in §7.1. Those values are the app's defaults.
 - The app is distributed as a **personal, sideloaded APK**, not through Google Play *(designer's call)*, so Play policy restrictions don't apply.
@@ -19,17 +20,17 @@ Their setup today:
 ## 2. Goals
 
 1. **Player** for local mp3 audiobooks and podcasts in the user's Syncthing folders.
-2. **Live transcript** that scrolls in sync with playback, with the current sentence highlighted and every word tappable.
+2. **Live transcript from `X.srt`** that scrolls in sync with playback, with the current sentence highlighted and every word tappable.
 3. **Mining:** tap a word to see its lemma, dictionary lookups (two groups), frequency and pronunciation. Then add an Anki note with the **full sentence**, the word, definitions, and an **audio clip of that sentence cut from the mp3**.
 4. **AnkiConnect Android integration** for decks, note types, fields, adding notes, media, and tracking queries.
-5. **Status page** in the style of Syncthing that shows live connection health to AnkiConnect.
+5. **Status page** in the style of Syncthing that shows live connection health to **AnkiConnect and Syncthing**.
 6. **Every setting in the 8 desktop configuration tabs** (General, Sources, Processing, Anki, Network, Tracking, Interface, Misc). The ones that make no sense on a phone are adapted (§7).
-7. **PC transcriber:** a companion script on Windows that writes transcripts next to the mp3s. Syncthing carries them to the phone.
 
 ## 3. Non-goals (for now)
 
 - The desktop menus **Reader, Import, Track, Analyze and Statistics**. The user explicitly doesn't need them yet. The tracking *settings* are still in scope because they feed word colouring (§6.4).
-- Transcription on the phone or in the cloud. The user chose PC transcription.
+- **Any transcription:** not on the phone, not in the cloud, and no PC tool. The user makes the `.srt` files themselves. (A PC transcriber was partly built on branch `feat/pc-transcriber` before the user dropped it. It stays unmerged.)
+- Word-level highlighting. SRT has only cue-level timing, so the app highlights the current sentence, not the current word.
 - Clipboard monitoring, the web reader, and reading ebooks or web pages.
 - iOS.
 - DRM or streaming sources (Audible, Spotify).
@@ -50,46 +51,30 @@ These would count as failure even if the app technically works:
   - `canAddNotesWithErrorDetail` always reports a duplicate, so don't rely on it.
   - `findNotes` queries containing quotes fail unless AnkiDroid uses the new backend.
   - It runs on port 8765 as a foreground service. The user must turn off battery optimisation for AnkiDroid and for AnkiConnect Android, and the Status page should help them do that (§6.5).
-- **Files arrive through Syncthing** at a user-chosen folder. Use the Storage Access Framework (a persisted tree URI) for the library root. Transcript files show up next to the mp3s, possibly later than the mp3.
+- **Files arrive through Syncthing** at a user-chosen folder. Use the Storage Access Framework (a persisted tree URI) for the library root. `.srt` files show up next to the mp3s, possibly later than the mp3.
+- **Syncthing's REST API** on the phone is at `http://127.0.0.1:8384` by default and needs the **API key** (header `X-API-Key`), which the user copies from Syncthing's settings (GUI → API key). Endpoints used: `GET /rest/system/ping`, `GET /rest/system/status` (myID, uptime), `GET /rest/system/connections` (per-device `connected`), `GET /rest/config/devices` (device names), `GET /rest/config/folders` (folder labels and paths), and `GET /rest/db/status?folder=<id>` (`state`, `needFiles`, `needBytes`, `errors`). It's plain HTTP on localhost, so cleartext must be allowed for 127.0.0.1 only. Syncthing for Android may use HTTPS with a self-signed certificate on 8384: support `https://127.0.0.1:8384` by trusting the certificate for localhost only *(builder's call on how)*.
 
 ## 6. Design
 
-### 6.1 PC transcriber (Windows, NVIDIA GPU)
+### 6.1 Reading `.srt` transcripts
 
-- A Python tool built on **faster-whisper**, defaulting to the `large-v3` model with CUDA and `language="de"`. The language is configurable and should follow the target language.
-- It watches one or more folders, the user's Syncthing library on the PC. For each `X.mp3` without a transcript, it writes `X.vsieve.json` next to it. It writes to a temporary file and renames it when done, so Syncthing never syncs half-written files.
-- It also exports `X.srt` alongside, so other players can show subtitles.
-- It processes the queue oldest-first, survives restarts, and logs progress. It can run as a scheduled task or a tray process (*builder's call*), plus a one-shot command: `transcribe <folder>`.
-
-**Transcript format `X.vsieve.json`** (the contract between PC and phone):
-```json
-{
-  "version": 1,
-  "source": { "file": "X.mp3", "size": 12345678, "duration": 3601.2 },
-  "language": "de",
-  "model": "large-v3",
-  "segments": [
-    {
-      "start": 12.34,
-      "end": 16.80,
-      "text": "Ich bin so was von im Arsch.",
-      "words": [
-        { "w": "Ich", "start": 12.34, "end": 12.50, "lemma": "ich" },
-        { "w": "bin", "start": 12.50, "end": 12.71, "lemma": "sein" }
-      ]
-    }
-  ]
-}
-```
-- **Segments must be whole sentences.** Whisper segments don't line up with sentences, so the transcriber re-splits them into sentences using word timestamps and sentence-final punctuation. It keeps German abbreviations together (`z. B.`, `Dr.`, `usw.`, ordinal numbers). This is what protects the "complete sentence" anti-goal.
-- **Lemmas and separable verbs** *(designer's call)*: the transcriber runs spaCy (`de_core_news_lg`) over each sentence and stores a `lemma` for every word. For a separable verb, both the verb and its particle get the full lemma: in *fängt … heute an*, `fängt` and `an` both get `lemma: "anfangen"`. Tapping either one looks up *anfangen*. spaCy on the PC is far better at this than a lookup table on the phone. The phone's own lemmatizer is used only when `lemma` is missing, for example with SRT fallback files.
-- `source.size` lets the phone notice a transcript that no longer matches its mp3.
-- The app also reads plain `X.srt` / `X.vtt` / `X.lrc` if no `.vsieve.json` exists, for podcasts that ship their own transcripts. Subtitle cues aren't sentences, so *(designer's call)* the phone merges the cues, re-splits them at sentence punctuation using the same abbreviation rules, and interpolates the timing in proportion to character count. Word highlighting is approximate, and clips from these sentences get padding of +0.5 s each side.
-- **Cards whose sentence can't be guaranteed whole** *(designer's call)*: that means "Mine this moment" without a transcript, and SRT-derived sentences. These are allowed rather than blocked, but they get the tag `vs-unverified`, and the mining sheet warns the user to check the sentence before adding it.
+- **Pairing:** for each `X.mp3`, the app looks for `X.srt` in the same folder. The match is case-insensitive on the extension, and the base name must match exactly (umlauts, spaces and brackets included).
+- **Parsing** must be tolerant:
+  - UTF-8 with or without a BOM. Fall back to Windows-1252 if the file isn't valid UTF-8.
+  - CRLF or LF line endings.
+  - Cue numbers missing or out of order.
+  - `,` or `.` as the millisecond separator.
+  - Multi-line cue text, joined with a space.
+  - Basic tags (`<i>`, `<b>`, `{\an8}`) stripped.
+  - Blank or malformed cues skipped. A file that fails to parse shows "transcript unreadable" and still plays.
+- **Each cue is one sentence** (the user's tool produces sentence-level cues). The app uses each cue as one sentence: `start`, `end` and `text`. It doesn't join or re-split cues. If a cue has no sentence-final punctuation *(designer's call)*, the mining sheet shows a small "may be part of a sentence" hint, but the cue is still minable.
+- **Stale detection:** a transcript is "stale" when the `.srt` is older than its `.mp3` (by mtime). The library shows the badge, and the transcript still loads.
+- **Lemmas** come from the phone's lemmatizer (§7, Lemmatization). For **separable verbs** *(designer's call)*: when the tapped word is a verb form and the sentence also contains a separable particle (`an, auf, aus, ab, bei, ein, fest, fort, her, hin, los, mit, nach, vor, weg, weiter, zu, zurück, zusammen`, and so on), the app first tries looking up `particle + lemma` (e.g. *anfangen*). It falls back to the plain lemma if no dictionary has that headword. Tapping the particle does the same in reverse.
+- **"Mine this moment" without a transcript:** cards get the `vs-unverified` tag and a "check the sentence" warning.
 
 ### 6.2 Player
 
-- **Library:** the user picks one or more root folders. Each subfolder is a **book**, and the mp3s inside are its chapters, sorted naturally by filename. Podcasts are the same: one folder per show, one file per episode. Each item shows a transcript badge: ready, pending, or stale.
+- **Library:** the user picks one or more root folders. Each subfolder is a **book**, and the mp3s inside are its chapters, sorted naturally by filename. Podcasts are the same: one folder per show, one file per episode. Each item shows a transcript badge: ready (`.srt` found), missing, or stale.
 - **Per-book state:** current file and position (saved every few seconds and on pause), playback speed, bookmarks, and finished/unfinished.
 - **Controls:** play/pause, skip back and forward (default 15 s, configurable), previous and next sentence, speed 0.5×–3× with pitch kept, a sleep timer, and **auto-pause after mining** (on by default).
 - **Background playback:** a Media3/ExoPlayer service with a media session, so it works with the lock screen, Bluetooth headset buttons, and audio focus. A headset or notification action can **"Mine current sentence"**, which bookmarks the sentence so the user can mine it later in the app.
@@ -110,10 +95,10 @@ These would count as failure even if the app technically works:
 - It auto-scrolls to keep the current sentence in view. If the user scrolls manually, auto-follow pauses until they tap "follow".
 - Tapping a sentence's leading area seeks to it.
 - **Tapping a word** opens the mining sheet for that word and sentence, and pauses playback if auto-pause is on.
-- **Long-press and drag** selects several adjacent words for phrases or idioms. Separable verbs are handled automatically by the transcriber's lemmas (§6.1), so they don't need this. The selection becomes the lookup term, the way desktop "Single word lookups" off allows multi-word lookups.
+- **Long-press and drag** selects several adjacent words for phrases or idioms. Separable verbs are handled by the particle lookup (§6.1), so they don't need this. The selection becomes the lookup term, the way desktop "Single word lookups" off allows multi-word lookups.
 - Desktop shortcuts map to the phone like this: Ctrl+D (lookup with lemmatization) is a tap. Shift+Ctrl+D (without lemmatization) is a toggle in the mining sheet.
 - **Word colouring** from tracking scores (§6.4): unknown, learning and known. Words in the user's known languages that look like cognates use the cognate threshold.
-- **No transcript yet:** the player still works, and the view shows "Transcript pending, waiting for PC transcriber" plus a manual "Mine this moment" option. That option records a clip of the last N seconds with an empty sentence for the user to type.
+- **No transcript yet:** the player still works, and the view shows "No transcript (X.srt not found)" plus a manual "Mine this moment" option. That option records a clip of the last N seconds with an empty sentence for the user to type.
 
 ### 6.4 Mining sheet and note creation
 
@@ -146,6 +131,11 @@ This is the phone version of the desktop main window:
 A dedicated screen, styled after Syncthing's: a list of cards with coloured state dots, and a persistent status dot in the app bar.
 
 - **AnkiConnect:** Connected / Unreachable / Error. It shows the API URL, API version, round-trip latency, and the time it was last seen. It polls `version` every 5 s while the app is in the foreground, and every 60 s or not at all in the background *(builder's call)*. It shows a history line of the last ~30 minutes of checks, so dropouts are visible.
+- **Syncthing** (same card style, same polling cadence as AnkiConnect):
+  - **Syncthing:** Running / Not running / API key missing or wrong (HTTP 403) / Error. It shows the API URL, the Syncthing version and uptime from `/rest/system/status` and `/rest/system/version`, and the last check time, with the same ~30-minute history line.
+  - **Devices:** each remote device (name from `/rest/config/devices`) as Connected or Disconnected, from `/rest/system/connections`. Disconnected devices show when they were last seen, if the API gives it. The user's PC is the one that matters, so it's listed first if the user picks it in settings *(designer's call)*.
+  - **Folders:** only folders that contain the library roots, matched by path against `/rest/config/folders`. Each shows its state from `/rest/db/status` (Up to date / Syncing x% / Scanning / Error), what's still needed (`needFiles`, `needBytes`), and error counts.
+  - **Fix-it helpers:** open the Syncthing app, and a short checklist ("Is Syncthing running?", "Copy the API key from Syncthing → Settings → GUI").
 - **Anki configuration check:**
   - the deck exists, from `deckNames`
   - the note type exists, from `modelNames`
@@ -154,7 +144,7 @@ A dedicated screen, styled after Syncthing's: a list of cards with coloured stat
 - **Outbox:** the number of queued notes, the last error, and a "Retry now" button.
 - **Last note added:** the time, the word, and a link to it in AnkiDroid.
 - **Tracking data:** the matched mature and young note counts and when they were last refreshed.
-- **Transcripts:** how many library files are ready, pending, or stale. This shows whether the PC transcriber and Syncthing are keeping up.
+- **Transcripts:** how many library mp3s have an `.srt`, how many are missing one, and how many are stale.
 - **Fix-it helpers:** a button that opens AnkiConnect Android, a battery-optimisation shortcut for this app and for AnkiConnect Android, and a short checklist when unreachable ("Is the AnkiConnect Android service started?").
 
 ### 6.6 "Use default note type" button
@@ -167,7 +157,7 @@ Defaults are the user's current desktop values.
 
 | Tab | Setting | Mobile behaviour |
 |---|---|---|
-| General | Target language (German) | Drives the lemmatizer, frequency list, Forvo language and the transcriber's language hint |
+| General | Target language (German) | Drives the lemmatizer, frequency list and Forvo language |
 | | Bold selected word ✔ | As desktop |
 | | Forvo audio format (ogg) | As desktop, with the "mp3 for iOS" hint |
 | | Frequency list (disabled) | Bundled or imported frequency lists |
@@ -203,6 +193,7 @@ Defaults are the user's current desktop values.
 | | Image format, Image quality | As desktop |
 | | Reset settings / Delete all user data | As desktop, with confirmation |
 | **New: Player** | Library folders, skip interval, auto-pause on mining, clip padding, default speed | Mobile-only |
+| **New: Syncthing** | Syncthing API URL (default `http://127.0.0.1:8384`), API key, "my PC" device (picked from the device list) | Mobile-only, used by the Status page |
 
 **Deck per book** *(designer's call)*: the desktop deck name is book-specific (`…::Books::Der Marsianer`). So the Anki tab keeps a global deck, and each book can override it from its book menu. The app suggests `…::Books::<folder name>`, which falls back to the global deck if the suggested deck doesn't exist.
 
@@ -234,7 +225,7 @@ Defaults are the user's current desktop values.
 - **Interface:** theme auto, accent default, allow editing definitions ✔, frequency display Stars, text scale at the default midpoint.
 - **Misc:** capitalize first letter off, image format jpg, image quality −1 (platform default).
 
-**Lemmatization** is done on the phone *(builder's call on the method)*. A lemma lookup table per language, such as the simplemma or Wiktionary-derived data, is the expected approach. The PC transcriber may optionally add lemmas to `words[]` later.
+**Lemmatization** is done on the phone *(builder's call on the method)*. A lemma lookup table per language, such as the simplemma or Wiktionary-derived data, is the expected approach.
 
 ## 8. Approaches considered
 
@@ -247,22 +238,20 @@ When the text appears:
 - **Live transcript (chosen)** or on demand (transcribe only the last ~15 s when mining). The user wants to follow along with their eyes.
 
 Speech-to-text engine:
-- On the phone (weak German at sizes that keep up with playback, and battery drain), cloud API (best and instant, costs a few cents an hour, needs internet), or **PC + Syncthing (chosen)**: free, best quality, no battery cost. The trade-off is that a new file needs the PC to run first.
+- On the phone, cloud API, or PC + Syncthing were considered. **Revision 2:** the user makes `.srt` files with their own tool, so the app does no transcription.
 
 ## 9. Left to the builder
 
 - Project structure, architecture, DI, and database choice (Room is expected).
 - Parser implementation details for each dictionary format (the formats themselves are fixed in §7).
 - The lemmatizer's data source.
-- How the transcriber runs on Windows (scheduled task, tray app, or service), and packaging (a pip/uv project is fine).
 - The card template for the default note type.
 - Visual design within Material 3, keeping desktop concepts recognisable.
 
 ## 10. Suggested build order
 
-1. PC transcriber and the transcript format, since everything depends on them.
-2. Player, library, and the synced transcript view.
-3. AnkiConnect client and the Status page.
-4. Mining sheet with local dictionaries, Lingva and Wiktionary, Forvo, clip cutting, and the outbox.
-5. All settings tabs.
-6. Tracking-based word colouring.
+1. Android project, library, SRT parsing and player with the live transcript.
+2. AnkiConnect client, Syncthing client and the Status page.
+3. Mining sheet with local dictionaries, Lingva and Wiktionary, Forvo, clip cutting, and the outbox.
+4. All settings tabs.
+5. Tracking-based word colouring.
