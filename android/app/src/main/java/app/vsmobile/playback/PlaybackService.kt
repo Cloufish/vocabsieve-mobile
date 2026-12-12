@@ -1,0 +1,195 @@
+package app.vsmobile.playback
+
+import android.os.Bundle
+import android.os.SystemClock
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.CommandButton
+import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
+import app.vsmobile.VsApp
+import com.google.common.collect.ImmutableList
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+
+const val ACTION_BOOKMARK_SENTENCE = "app.vsmobile.BOOKMARK_SENTENCE"
+const val ACTION_SET_SLEEP = "app.vsmobile.SET_SLEEP"
+const val EXTRA_CUE_TEXT = "cueText"
+/** Sleep duration in ms; absent or negative cancels. */
+const val EXTRA_SLEEP_MS = "sleepMs"
+const val EXTRA_SLEEP_END_OF_CHAPTER = "sleepEndOfChapter"
+/** Session extras published by the service every second. */
+const val SESSION_EXTRA_SLEEP_REMAINING = "sleepRemainingMs"
+const val SESSION_EXTRA_SLEEP_END_OF_CHAPTER = "sleepEndOfChapter"
+
+fun mediaIdFor(bookId: String, index: Int) = "$bookId#$index"
+/** Book ids may contain '#', so split on the last one. */
+fun bookIdFromMediaId(mediaId: String): String? = mediaId.substringBeforeLast('#', "").ifEmpty { null }
+
+class PlaybackService : MediaSessionService() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var session: MediaSession? = null
+    private lateinit var player: ExoPlayer
+    private val sleepTimer = SleepTimer(SystemClock::elapsedRealtime)
+    private var sleepEndOfChapter = false
+    private var lastPublishedRemaining: Long? = -2
+    private var lastPublishedFlag = false
+
+    private val container get() = (application as VsApp).container
+
+    private val saver = PositionSaver(clock = SystemClock::elapsedRealtime) { chapter, position ->
+        val bookId = currentBookId() ?: return@PositionSaver
+        container.bookStateRepository.savePosition(bookId, chapter, position, player.playbackParameters.speed)
+    }
+
+    private fun currentBookId(): String? =
+        player.currentMediaItem?.mediaId?.let(::bookIdFromMediaId)
+
+    override fun onCreate() {
+        super.onCreate()
+        player = ExoPlayer.Builder(this)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
+                    .setUsage(C.USAGE_MEDIA)
+                    .build(),
+                /* handleAudioFocus = */ true,
+            )
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_LOCAL)
+            .build()
+        player.addListener(playerListener)
+
+        val bookmarkButton = CommandButton.Builder(CommandButton.ICON_BOOKMARK_UNFILLED)
+            .setDisplayName("Bookmark")
+            .setSessionCommand(SessionCommand(ACTION_BOOKMARK_SENTENCE, Bundle.EMPTY))
+            .build()
+        session = MediaSession.Builder(this, player)
+            .setCallback(sessionCallback)
+            .setMediaButtonPreferences(ImmutableList.of(bookmarkButton))
+            .build()
+
+        scope.launch {
+            while (true) {
+                delay(1_000)
+                tick()
+            }
+        }
+    }
+
+    private val playerListener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (!isPlaying) scope.launch { saver.onPauseOrStop(player.currentMediaItemIndex, player.currentPosition) }
+        }
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && reason != Player.MEDIA_ITEM_TRANSITION_REASON_SEEK) return
+            scope.launch { saver.onChapterChanged(player.currentMediaItemIndex) }
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && sleepEndOfChapter) {
+                sleepEndOfChapter = false
+                player.pause()
+            }
+        }
+
+        override fun onPlaybackStateChanged(state: Int) {
+            if (state != Player.STATE_ENDED) return
+            // Last chapter finished (a following chapter would have caused a transition instead).
+            sleepEndOfChapter = false
+            val bookId = currentBookId() ?: return
+            scope.launch {
+                container.bookStateRepository.setFinished(bookId, true)
+                saver.onPauseOrStop(player.currentMediaItemIndex, player.currentPosition)
+            }
+        }
+    }
+
+    private suspend fun tick() {
+        saver.onTick(player.isPlaying, player.currentMediaItemIndex, player.currentPosition)
+        if (sleepTimer.isExpired()) {
+            sleepTimer.cancel()
+            player.pause()
+        }
+        publishSleepState()
+    }
+
+    private fun publishSleepState() {
+        val remaining = sleepTimer.remainingMs()
+        if (remaining == lastPublishedRemaining && sleepEndOfChapter == lastPublishedFlag) return
+        lastPublishedRemaining = remaining
+        lastPublishedFlag = sleepEndOfChapter
+        session?.setSessionExtras(Bundle().apply {
+            putLong(SESSION_EXTRA_SLEEP_REMAINING, remaining ?: -1L)
+            putBoolean(SESSION_EXTRA_SLEEP_END_OF_CHAPTER, sleepEndOfChapter)
+        })
+    }
+
+    private val sessionCallback = object : MediaSession.Callback {
+        override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
+            val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+                .add(SessionCommand(ACTION_BOOKMARK_SENTENCE, Bundle.EMPTY))
+                .add(SessionCommand(ACTION_SET_SLEEP, Bundle.EMPTY))
+                .build()
+            return MediaSession.ConnectionResult.accept(commands, MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS)
+        }
+
+        override fun onCustomCommand(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            customCommand: SessionCommand,
+            args: Bundle,
+        ): ListenableFuture<SessionResult> {
+            when (customCommand.customAction) {
+                ACTION_BOOKMARK_SENTENCE -> addBookmark(args.getString(EXTRA_CUE_TEXT))
+                ACTION_SET_SLEEP -> {
+                    val ms = args.getLong(EXTRA_SLEEP_MS, -1L)
+                    val endOfChapter = args.getBoolean(EXTRA_SLEEP_END_OF_CHAPTER, false)
+                    sleepTimer.cancel()
+                    sleepEndOfChapter = endOfChapter
+                    if (!endOfChapter && ms > 0) sleepTimer.start(ms)
+                    publishSleepState()
+                }
+                else -> return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED))
+            }
+            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+        }
+    }
+
+    private fun addBookmark(cueText: String?) {
+        val bookId = currentBookId() ?: return
+        val chapter = player.currentMediaItemIndex
+        val position = player.currentPosition
+        scope.launch { container.bookStateRepository.addBookmark(bookId, chapter, position, cueText) }
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+
+    override fun onTaskRemoved(rootIntent: android.content.Intent?) {
+        if (!player.playWhenReady || player.mediaItemCount == 0 || player.playbackState == Player.STATE_ENDED) {
+            pauseAllPlayersAndStopSelf()
+        }
+    }
+
+    override fun onDestroy() {
+        if (player.mediaItemCount > 0) {
+            runBlocking { saver.onPauseOrStop(player.currentMediaItemIndex, player.currentPosition) }
+        }
+        scope.cancel()
+        session?.release()
+        session = null
+        player.release()
+        super.onDestroy()
+    }
+}

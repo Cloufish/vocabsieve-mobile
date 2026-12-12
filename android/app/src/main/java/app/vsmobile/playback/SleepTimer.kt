@@ -1,0 +1,16 @@
+package app.vsmobile.playback
+
+/** Countdown sleep timer. "End of chapter" is a separate flag handled by the service. */
+class SleepTimer(private val clock: () -> Long) {
+    private var deadline: Long? = null
+
+    fun start(durationMs: Long) { deadline = clock() + durationMs }
+
+    fun extend(ms: Long) { deadline = deadline?.plus(ms) }
+
+    fun cancel() { deadline = null }
+
+    fun remainingMs(): Long? = deadline?.let { (it - clock()).coerceAtLeast(0) }
+
+    fun isExpired(): Boolean = deadline?.let { clock() > it } ?: false
+}
