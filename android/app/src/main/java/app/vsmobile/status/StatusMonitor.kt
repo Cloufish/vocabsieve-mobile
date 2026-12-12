@@ -5,6 +5,7 @@ import app.vsmobile.anki.AnkiError
 import app.vsmobile.anki.ConfigIssue
 import app.vsmobile.anki.checkAnkiConfig
 import app.vsmobile.settings.AnkiSettings
+import app.vsmobile.settings.FieldMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -59,9 +60,8 @@ class StatusMonitor(
     @Volatile private var configDirty = true
 
     fun start() {
-        if (pollJob?.isActive == true) return
         configDirty = true
-        pollJob = scope.launch {
+        if (pollJob?.isActive != true) pollJob = scope.launch {
             // DataStore is read asynchronously; don't poll the default URL before the stored one is known.
             settings.awaitApiUrl()
             while (true) {
@@ -75,21 +75,35 @@ class StatusMonitor(
                 delay(intervalMs)
             }
         }
-        configJob = scope.launch {
-            settings.prefs
-                .map { Triple(it.deck, it.noteType, it.fields) }
-                .distinctUntilChanged()
-                .drop(1)
-                .collect {
-                    try {
-                        recheckConfig()
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        _status.update { s -> s.copy(configError = e.message ?: e.javaClass.simpleName) }
-                    }
-                }
+        if (configJob?.isActive != true) configJob = scope.launch {
+            try {
+                settings.prefs
+                    .map { ConfigKey(it.apiUrl, it.deck, it.noteType, it.fields) }
+                    .distinctUntilChanged()
+                    .drop(1)
+                    .collect { recheckRecordingErrors() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                recordConfigError(e)
+            }
         }
+    }
+
+    private data class ConfigKey(val apiUrl: String, val deck: String, val noteType: String, val fields: FieldMap)
+
+    private suspend fun recheckRecordingErrors() {
+        try {
+            recheckConfig()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            recordConfigError(e)
+        }
+    }
+
+    private fun recordConfigError(e: Exception) {
+        _status.update { s -> s.copy(configError = e.message ?: e.javaClass.simpleName) }
     }
 
     fun stop() {

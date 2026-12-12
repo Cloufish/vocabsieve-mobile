@@ -102,6 +102,7 @@ fun AppNav(container: AppContainer) {
                     settings = container.ankiSettings,
                     client = container.ankiConnect,
                     gateway = gateway,
+                    appScope = container.appScope,
                     onRecheckConfig = { container.statusMonitor.recheckConfig() },
                     onMessage = showMessage,
                 )

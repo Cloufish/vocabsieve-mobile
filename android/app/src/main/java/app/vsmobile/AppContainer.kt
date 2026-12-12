@@ -1,6 +1,7 @@
 package app.vsmobile
 
 import android.content.Context
+import android.util.Log
 import androidx.datastore.preferences.preferencesDataStore
 import androidx.room.Room
 import app.vsmobile.data.AppDatabase
@@ -12,6 +13,7 @@ import app.vsmobile.anki.HttpTransport
 import app.vsmobile.settings.AnkiSettings
 import app.vsmobile.settings.PlayerSettings
 import app.vsmobile.status.StatusMonitor
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -22,7 +24,10 @@ private val Context.settingsDataStore by preferencesDataStore(name = "settings")
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
     val playerSettings = PlayerSettings(appContext.settingsDataStore)
-    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val appScope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Default +
+            CoroutineExceptionHandler { _, e -> Log.e("VsApp", "Uncaught exception in appScope", e) },
+    )
     val ankiSettings = AnkiSettings(appContext.settingsDataStore).also { it.track(appScope) }
     val ankiConnect = AnkiConnect(HttpTransport(), ankiSettings::apiUrlNow)
     val statusMonitor = StatusMonitor(ankiConnect, ankiSettings, appScope)

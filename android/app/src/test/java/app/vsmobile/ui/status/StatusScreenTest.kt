@@ -36,6 +36,12 @@ class StatusScreenTest {
         rule.onNodeWithText("2 ready · 1 missing · 1 stale").assertExists()
     }
 
+    @Test fun noHistoryShowsDashNotZeroPercent() {
+        show(AnkiStatus())
+        rule.onNodeWithText("— uptime (last 30 min)").assertExists()
+        rule.onAllNodesWithText("0% uptime (last 30 min)").assertCountEquals(0)
+    }
+
     @Test fun showsConfigIssues() {
         val issue = ConfigIssue.FieldMissing("Definition#2", "Definition#2", "vocabsieve-notes")
         show(AnkiStatus(conn = Conn.CONNECTED, configIssues = listOf(issue)))

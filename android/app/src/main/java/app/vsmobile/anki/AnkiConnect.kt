@@ -20,7 +20,6 @@ import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
-import java.io.IOException
 
 sealed class AnkiError(message: String) : Exception(message) {
     class Unreachable(cause: Throwable) : AnkiError(cause.message ?: cause.javaClass.simpleName) {
@@ -140,7 +139,8 @@ class AnkiConnect(private val transport: Transport, private val url: () -> Strin
             transport.post(url(), request, timeoutMs)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: IOException) {
+        } catch (e: Exception) {
+            // IOException, but also e.g. IllegalArgumentException from a malformed URL (port out of range).
             return Result.failure(AnkiError.Unreachable(e))
         }
         val preview = raw.take(PREVIEW_CHARS)

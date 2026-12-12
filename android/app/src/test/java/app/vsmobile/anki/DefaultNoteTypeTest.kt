@@ -10,6 +10,7 @@ private class FakeGateway(
     var models: Map<Long, String>? = emptyMap(),
     var decks: Map<Long, String>? = emptyMap(),
     var modelId: Long? = 42,
+    var deckId: Long? = 7,
 ) : AnkiDroidGateway {
     var addModelCalls = 0
     var addDeckCalls = 0
@@ -32,7 +33,7 @@ private class FakeGateway(
     override fun addDeck(name: String): Long? {
         addDeckCalls++
         addedDeck = name
-        return 7
+        return deckId
     }
 }
 
@@ -51,10 +52,22 @@ class DefaultNoteTypeTest {
     }
 
     @Test fun alreadyExists() {
-        val gw = FakeGateway(models = mapOf(5L to "vocabsieve-notes"))
-        assertEquals(DefaultModelResult.AlreadyExists, createDefaultNoteType(gw, "D"))
+        val gw = FakeGateway(models = mapOf(5L to "vocabsieve-notes"), decks = mapOf(1L to "D"))
+        assertEquals(DefaultModelResult.AlreadyExists(deckCreated = false), createDefaultNoteType(gw, "D"))
         assertEquals(0, gw.addModelCalls)
         assertEquals(0, gw.addDeckCalls)
+    }
+
+    @Test fun alreadyExistsStillCreatesMissingDeck() {
+        val gw = FakeGateway(models = mapOf(5L to "vocabsieve-notes"), decks = mapOf(1L to "Other"))
+        assertEquals(DefaultModelResult.AlreadyExists(deckCreated = true), createDefaultNoteType(gw, "D"))
+        assertEquals(0, gw.addModelCalls)
+        assertEquals("D", gw.addedDeck)
+    }
+
+    @Test fun alreadyExistsWithRefusedDeckFails() {
+        val gw = FakeGateway(models = mapOf(5L to "vocabsieve-notes"), deckId = null)
+        assertEquals(DefaultModelResult.Failed("AnkiDroid couldn't create the deck"), createDefaultNoteType(gw, "D"))
     }
 
     @Test fun createsModelAndMissingDeck() {

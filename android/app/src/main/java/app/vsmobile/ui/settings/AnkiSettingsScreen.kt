@@ -23,12 +23,15 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,12 +48,16 @@ import app.vsmobile.anki.DefaultNoteType
 import app.vsmobile.anki.createDefaultNoteType
 import app.vsmobile.settings.AnkiSettings
 import app.vsmobile.settings.FieldMap
+import app.vsmobile.settings.normalizeApiUrl
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal const val DISABLED_LABEL = "<disabled>"
 internal const val LISTS_UNAVAILABLE = "Can't reach AnkiConnect — lists unavailable"
+private const val SAVE_DEBOUNCE_MS = 500L
 private const val ANKIDROID_PERMISSION = "com.ichi2.anki.permission.READ_WRITE_DATABASE"
 
 /** Decks, note types and the selected note type's fields, as reported by AnkiConnect. */
@@ -75,6 +82,7 @@ fun AnkiSettingsScreen(
     settings: AnkiSettings,
     client: AnkiConnect,
     gateway: AnkiDroidGateway,
+    appScope: CoroutineScope,
     onRecheckConfig: suspend () -> Unit,
     onMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -83,13 +91,41 @@ fun AnkiSettingsScreen(
     val prefs = loaded ?: return
     val scope = rememberCoroutineScope()
     var refresh by remember { mutableIntStateOf(0) }
-    val lists by produceState(AnkiLists(), prefs.noteType, refresh) { value = loadLists(client, prefs.noteType) }
+    val lists by produceState(AnkiLists(), prefs.apiUrl, prefs.noteType, refresh) { value = loadLists(client, prefs.noteType) }
 
-    var apiUrl by remember(prefs.apiUrl) { mutableStateOf(prefs.apiUrl) }
-    var deck by remember(prefs.deck) { mutableStateOf(prefs.deck) }
-    var tags by remember(prefs.tags) { mutableStateOf(prefs.tags) }
+    // Local text state, saved debounced on change and flushed on dispose. Not keyed on prefs: the debounced save
+    // normalises the URL, and re-seeding mid-typing would clobber the user's input.
+    var apiUrl by remember { mutableStateOf(prefs.apiUrl) }
+    var deck by remember { mutableStateOf(prefs.deck) }
+    var tags by remember { mutableStateOf(prefs.tags) }
+    val latestPrefs by rememberUpdatedState(prefs)
 
-    fun saveFields(f: FieldMap) = scope.launch { settings.setFields(f); onRecheckConfig() }
+    LaunchedEffect(apiUrl) {
+        if (normalizeApiUrl(apiUrl) != latestPrefs.apiUrl) { delay(SAVE_DEBOUNCE_MS); settings.setApiUrl(apiUrl) }
+    }
+    LaunchedEffect(deck) {
+        if (deck != latestPrefs.deck) { delay(SAVE_DEBOUNCE_MS); settings.setDeck(deck) }
+    }
+    LaunchedEffect(tags) {
+        if (tags != latestPrefs.tags) { delay(SAVE_DEBOUNCE_MS); settings.setTags(tags) }
+    }
+    // The composition scope dies with the screen; flush unsaved edits through the app scope.
+    DisposableEffect(Unit) {
+        onDispose {
+            val p = latestPrefs
+            // Read the state delegates directly: they hold the newest text even if it was never recomposed.
+            val a = apiUrl
+            val d = deck
+            val t = tags
+            appScope.launch {
+                if (normalizeApiUrl(a) != p.apiUrl) settings.setApiUrl(a)
+                if (d != p.deck) settings.setDeck(d)
+                if (t != p.tags) settings.setTags(t)
+            }
+        }
+    }
+
+    fun saveFields(f: FieldMap) = scope.launch { settings.setFields(f) }
 
     // Declared before the launcher so the grant callback can retry; assigned right after.
     var create: (Boolean) -> Unit = {}
@@ -100,9 +136,10 @@ fun AnkiSettingsScreen(
         scope.launch {
             val result = withContext(Dispatchers.IO) { createDefaultNoteType(gateway, prefs.deck) }
             when (result) {
-                is DefaultModelResult.Created, DefaultModelResult.AlreadyExists -> {
+                is DefaultModelResult.Created, is DefaultModelResult.AlreadyExists -> {
                     settings.setNoteType(DefaultNoteType.NAME)
                     settings.setFields(DefaultNoteType.fieldMap())
+                    // Prefs may be unchanged while the note type now exists in Anki, so the prefs-driven recheck can't cover this.
                     onRecheckConfig()
                     refresh++
                     onMessage(
@@ -110,6 +147,8 @@ fun AnkiSettingsScreen(
                             result is DefaultModelResult.Created && result.deckCreated ->
                                 "Created note type ${DefaultNoteType.NAME} and deck \"${prefs.deck}\""
                             result is DefaultModelResult.Created -> "Created note type ${DefaultNoteType.NAME}"
+                            result is DefaultModelResult.AlreadyExists && result.deckCreated ->
+                                "Note type ${DefaultNoteType.NAME} already exists — now using it; created deck \"${prefs.deck}\""
                             else -> "Note type ${DefaultNoteType.NAME} already exists — now using it"
                         },
                     )
@@ -142,9 +181,7 @@ fun AnkiSettingsScreen(
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { scope.launch { settings.setApiUrl(apiUrl) } }),
-            modifier = Modifier.fillMaxWidth().testTag("api-url").onFocusChanged {
-                if (!it.isFocused && apiUrl != prefs.apiUrl) scope.launch { settings.setApiUrl(apiUrl) }
-            },
+            modifier = Modifier.fillMaxWidth().testTag("api-url"),
         )
 
         if (!lists.reachable) {
@@ -157,7 +194,7 @@ fun AnkiSettingsScreen(
             options = lists.decks,
             editable = true,
             onValueChange = { deck = it },
-            onCommit = { v -> scope.launch { settings.setDeck(v); onRecheckConfig() } },
+            onCommit = { v -> scope.launch { settings.setDeck(v) } },
         )
 
         OutlinedTextField(
@@ -167,9 +204,7 @@ fun AnkiSettingsScreen(
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { scope.launch { settings.setTags(tags) } }),
-            modifier = Modifier.fillMaxWidth().onFocusChanged {
-                if (!it.isFocused && tags != prefs.tags) scope.launch { settings.setTags(tags) }
-            },
+            modifier = Modifier.fillMaxWidth().testTag("tags"),
         )
 
         DropdownField(
@@ -177,7 +212,7 @@ fun AnkiSettingsScreen(
             value = prefs.noteType,
             options = lists.models,
             onValueChange = {},
-            onCommit = { v -> scope.launch { settings.setNoteType(v); onRecheckConfig() } },
+            onCommit = { v -> scope.launch { settings.setNoteType(v) } },
         )
         OutlinedButton(onClick = { create(false) }) { Text("Use default note type") }
 

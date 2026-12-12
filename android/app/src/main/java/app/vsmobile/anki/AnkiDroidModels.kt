@@ -29,7 +29,7 @@ object DefaultNoteType {
 
 sealed class DefaultModelResult {
     data class Created(val modelId: Long, val deckCreated: Boolean) : DefaultModelResult()
-    data object AlreadyExists : DefaultModelResult()
+    data class AlreadyExists(val deckCreated: Boolean) : DefaultModelResult()
     data object AnkiDroidMissing : DefaultModelResult()
     data object PermissionNeeded : DefaultModelResult()
     data class Failed(val message: String) : DefaultModelResult()
@@ -50,12 +50,17 @@ fun createDefaultNoteType(gw: AnkiDroidGateway, deck: String): DefaultModelResul
     if (!gw.isInstalled()) return DefaultModelResult.AnkiDroidMissing
     if (!gw.hasPermission()) return DefaultModelResult.PermissionNeeded
     val models = gw.modelNames() ?: return DefaultModelResult.Failed("Couldn't read note types from AnkiDroid")
-    if (DefaultNoteType.NAME in models.values) return DefaultModelResult.AlreadyExists
     val decks = gw.deckNames() ?: return DefaultModelResult.Failed("Couldn't read decks from AnkiDroid")
+    val deckMissing = deck.isNotBlank() && deck !in decks.values
+    if (DefaultNoteType.NAME in models.values) {
+        if (deckMissing && gw.addDeck(deck) == null) {
+            return DefaultModelResult.Failed("AnkiDroid couldn't create the deck")
+        }
+        return DefaultModelResult.AlreadyExists(deckCreated = deckMissing)
+    }
     val id = gw.addCustomModel(
         DefaultNoteType.NAME, DefaultNoteType.FIELDS, DefaultNoteType.FRONT, DefaultNoteType.BACK, DefaultNoteType.CSS,
     ) ?: return DefaultModelResult.Failed("AnkiDroid refused to create the note type")
-    val deckMissing = deck.isNotBlank() && deck !in decks.values
     if (deckMissing && gw.addDeck(deck) == null) {
         return DefaultModelResult.Failed("Created the note type but AnkiDroid refused to create the deck")
     }

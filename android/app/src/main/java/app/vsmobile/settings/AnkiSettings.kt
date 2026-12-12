@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -98,7 +99,16 @@ class AnkiSettings(private val dataStore: DataStore<Preferences>) {
     suspend fun awaitApiUrl(): String = cachedUrl.filterNotNull().first()
 
     fun track(scope: CoroutineScope) {
-        scope.launch { prefs.collect { cachedUrl.value = it.apiUrl } }
+        scope.launch {
+            try {
+                prefs.collect { cachedUrl.value = it.apiUrl }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Keep the last value; never leave awaitApiUrl() waiting forever.
+                if (cachedUrl.value == null) cachedUrl.value = DEFAULT_API_URL
+            }
+        }
     }
 
     suspend fun setEnabled(b: Boolean) { dataStore.edit { it[enabledKey] = b } }

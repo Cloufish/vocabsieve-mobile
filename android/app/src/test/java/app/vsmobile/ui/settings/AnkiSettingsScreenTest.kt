@@ -7,12 +7,19 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import app.vsmobile.anki.AnkiConnect
 import app.vsmobile.anki.AnkiDroidGateway
 import app.vsmobile.anki.Transport
 import app.vsmobile.settings.AnkiSettings
 import app.vsmobile.settings.FieldMap
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
@@ -50,7 +57,7 @@ class AnkiSettingsScreenTest {
     }) { "http://x" }
 
     private fun show(client: AnkiConnect) = rule.setContent {
-        AnkiSettingsScreen(settings, client, NoGateway, onRecheckConfig = {}, onMessage = {})
+        AnkiSettingsScreen(settings, client, NoGateway, CoroutineScope(Dispatchers.Default), onRecheckConfig = {}, onMessage = {})
     }
 
     @Test fun unreachableShowsStoredValuesAndNotice() {
@@ -74,5 +81,20 @@ class AnkiSettingsScreenTest {
         rule.onAllNodesWithText(DISABLED_LABEL).assertCountEquals(0)
         rule.onNodeWithTag("map-Definition#2").performScrollTo().performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithText(DISABLED_LABEL).fetchSemanticsNodes().size == 1 }
+    }
+
+    @Test fun unsavedTagsAreFlushedWhenScreenLeaves() {
+        var visible by mutableStateOf(true)
+        val c = client { throw ConnectException("refused") }
+        rule.setContent {
+            if (visible) AnkiSettingsScreen(settings, c, NoGateway, CoroutineScope(Dispatchers.Default), onRecheckConfig = {}, onMessage = {})
+        }
+        rule.waitUntil(5_000) { rule.onAllNodesWithText(LISTS_UNAVAILABLE).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("tags").performScrollTo().performTextReplacement("flushed-tag")
+        visible = false
+        rule.waitForIdle()
+        val deadline = System.currentTimeMillis() + 5_000
+        while (runBlocking { settings.prefs.first().tags } != "flushed-tag" && System.currentTimeMillis() < deadline) Thread.sleep(50)
+        org.junit.Assert.assertEquals("flushed-tag", runBlocking { settings.prefs.first().tags })
     }
 }

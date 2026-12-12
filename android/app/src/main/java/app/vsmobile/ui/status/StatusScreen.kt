@@ -153,7 +153,8 @@ private fun AnkiConnectCard(status: AnkiStatus, now: Long, onRetry: () -> Unit) 
         status.lastError?.let { Text(it, color = StatusRed, style = MaterialTheme.typography.bodySmall) }
         HistoryStrip(status.history.checks)
         Text(
-            "${(status.history.uptimeFraction() * 100).toInt()}% uptime (last 30 min)",
+            if (status.history.checks.isEmpty()) "— uptime (last 30 min)"
+            else "${(status.history.uptimeFraction() * 100).toInt()}% uptime (last 30 min)",
             style = MaterialTheme.typography.bodySmall,
         )
         Button(onClick = onRetry) { Text("Check now") }

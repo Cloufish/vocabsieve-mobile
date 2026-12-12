@@ -23,6 +23,19 @@ private class FakeTransport(var reply: (String) -> String) : Transport {
 }
 
 class AnkiConnectTest {
+    @Test
+    fun nonIoTransportExceptionIsUnreachable() = runTest {
+        val t = FakeTransport { throw IllegalArgumentException("port out of range") }
+        val r = AnkiConnect(t) { "http://x" }.version()
+        assertTrue(r.exceptionOrNull() is AnkiError.Unreachable)
+    }
+
+    @Test
+    fun outOfRangePortUrlIsUnreachableNotThrown() = runTest {
+        val r = AnkiConnect(HttpTransport()) { "http://127.0.0.1:87650" }.version()
+        assertTrue(r.exceptionOrNull() is AnkiError.Unreachable)
+    }
+
     private fun client(reply: String): Pair<AnkiConnect, FakeTransport> {
         val t = FakeTransport { reply }
         return AnkiConnect(t) { "http://x" } to t
