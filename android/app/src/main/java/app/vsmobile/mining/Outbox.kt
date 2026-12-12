@@ -43,6 +43,8 @@ class Outbox(
     private val clock: () -> Long,
     private val scope: CoroutineScope,
     private val ankiEnabled: () -> Boolean,
+    /** The current global deck; a note whose own deck Anki lacks is sent there. Null disables the fallback. */
+    private val globalDeck: suspend () -> String? = { null },
 ) {
     private val drainLock = Mutex()
     private val queueLock = Any()
@@ -124,10 +126,11 @@ class Outbox(
             recovered = true
         }
         if (!ankiEnabled()) return
+        val decks = DeckNames()
         for (id in dao.pendingIds()) {
             if (dao.claim(id, clock()) == 0) continue
             val keepGoing = try {
-                send(id)
+                send(id, decks)
             } catch (e: CancellationException) {
                 withContext(NonCancellable) { runCatching { dao.release(id, clock()) } }
                 throw e
@@ -144,9 +147,18 @@ class Outbox(
     }
 
     /** Sends one claimed row. Returns false when the drain should stop (Anki unreachable). */
-    private suspend fun send(id: Long): Boolean {
+    private suspend fun send(id: Long, decks: DeckNames): Boolean {
         val row = dao.get(id) ?: return true
-        val note = toNewNote(row)
+        var note = toNewNote(row)
+        val global = globalDeck()
+        if (global != null && global != row.deck) {
+            val names = decks.get(client)
+            if (names.exceptionOrNull() is AnkiError.Unreachable) {
+                dao.release(id, clock())
+                return false
+            }
+            if (names.getOrNull()?.let { row.deck !in it } == true) note = note.copy(deck = global)
+        }
         if (row.attempts > 1 && !row.allowDuplicate) {
             // An earlier send may have reached Anki without us seeing the reply (timeout, killed process).
             // A deliberate duplicate can't be told apart from its earlier copy, so it skips this check.
@@ -208,4 +220,13 @@ class Outbox(
     private fun strings(list: List<String>): String = JsonArray(list.map(::JsonPrimitive)).toString()
     private fun parseStrings(json: String): List<String> =
         Json.parseToJsonElement(json).jsonArray.map { it.jsonPrimitive.content }
+}
+
+/** Anki's deck list, asked for at most once per drain (on the first row that needs it). */
+private class DeckNames {
+    private var result: Result<List<String>>? = null
+    suspend fun get(client: AnkiConnect): Result<List<String>> = result ?: client.deckNames().also {
+        // An unreachable answer ends the drain, so only successes and other failures are worth keeping.
+        result = it
+    }
 }

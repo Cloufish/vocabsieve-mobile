@@ -21,7 +21,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -79,11 +84,16 @@ fun MiningSheet(vm: MiningViewModel, onDismiss: () -> Unit, onMessage: (String) 
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var deckDialog by remember { mutableStateOf(false) }
+    // The sheet is its own window, so the Scaffold's snackbar would be hidden behind it: messages shown while it is
+    // open go to a host inside it. Messages that close the sheet go to [onMessage] (the Scaffold).
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val inSheet: (String) -> Unit = { m -> scope.launch { snackbar.showSnackbar(m) } }
 
     LaunchedEffect(vm) {
         vm.events.collect { e ->
             when (e) {
-                is MiningEvent.Message -> onMessage(e.text)
+                is MiningEvent.Message -> inSheet(e.text)
                 is MiningEvent.Close -> {
                     e.text?.let(onMessage)
                     onDismiss()
@@ -98,16 +108,19 @@ fun MiningSheet(vm: MiningViewModel, onDismiss: () -> Unit, onMessage: (String) 
         try {
             context.startActivity(intent)
         } catch (e: ActivityNotFoundException) {
-            onMessage("No app can open web lookups")
+            inSheet("No app can open web lookups")
         } catch (e: SecurityException) {
-            onMessage("No app can open web lookups")
+            inSheet("No app can open web lookups")
         }
     }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
-        MiningSheetContent(state, vm.request, vm.actions(openWeb, openDeck = { deckDialog = true }))
+        Box {
+            MiningSheetContent(state, vm.request, vm.actions(openWeb, openDeck = { deckDialog = true }))
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+        }
     }
-    ClipPreview(state.file, state.playRequest)
+    ClipPreview(state.file, state.playRequest, state.clipVersion)
     if (deckDialog) {
         BookDeckDialog(
             initial = vm.deckDialogInitial(),

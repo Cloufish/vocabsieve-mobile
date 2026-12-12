@@ -25,6 +25,7 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import java.io.File
 
 private val Context.settingsDataStore by preferencesDataStore(name = "settings")
@@ -54,6 +55,7 @@ class AppContainer(context: Context) {
     val bookStateRepository = BookStateRepository(database)
     val outbox = Outbox(
         database.noteDao(), ankiConnect, File(appContext.filesDir, "outbox"), System::currentTimeMillis, appScope, ankiSettings::enabledNow,
+        globalDeck = { ankiSettings.prefs.first().deck },
     )
 
     /**

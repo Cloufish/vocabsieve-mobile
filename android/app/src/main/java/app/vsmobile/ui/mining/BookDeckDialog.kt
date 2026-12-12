@@ -71,7 +71,6 @@ fun BookDeckDialog(
 /** The dialog for the player's book menu, which has no mining sheet to ask. */
 @Composable
 fun BookDeckDialogHost(book: Book, container: AppContainer, onDismiss: () -> Unit, onMessage: (String) -> Unit) {
-    val scope = rememberCoroutineScope()
     var loaded by remember { mutableStateOf<Triple<String, String?, List<String>?>?>(null) }
     LaunchedEffect(book.id) {
         val global = container.ankiSettings.prefs.first().deck
@@ -86,15 +85,9 @@ fun BookDeckDialogHost(book: Book, container: AppContainer, onDismiss: () -> Uni
     }
     val (global, override, names) = loaded ?: return
     fun save(deck: String?) {
-        scope.launch {
-            try {
-                container.database.bookPrefsDao().upsert(BookPrefs(book.id, deck?.trim()?.takeIf { it.isNotEmpty() }))
-                if (deck != null && names != null && deck.trim() !in names) onMessage(DECK_MISSING_MESSAGE)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                onMessage("Couldn't save deck: ${e.message ?: e.javaClass.simpleName}")
-            }
+        // appScope, not the dialog's scope: dismissing must not cancel the write.
+        container.appScope.launch {
+            saveBookDeck(container.database.bookPrefsDao(), book.id, deck, names)?.let(onMessage)
         }
         onDismiss()
     }

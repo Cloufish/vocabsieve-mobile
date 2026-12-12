@@ -2,6 +2,8 @@ package app.vsmobile.ui.mining
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
@@ -9,19 +11,25 @@ import androidx.media3.exoplayer.ExoPlayer
 import java.io.File
 
 /**
- * Plays [file] from the start each time [request] changes (and is above 0), with its own short-lived player that is
- * released when it finishes, when a new request arrives, and when this leaves the composition.
+ * Plays [file] from the start each time [request] rises, with its own short-lived player. The player is released when
+ * it finishes, when [version] changes (the file was re-cut, so a player still holding it must go) and when this leaves
+ * the composition. A re-cut alone never starts playback.
  */
 @Composable
-fun ClipPreview(file: File?, request: Int) {
+fun ClipPreview(file: File?, request: Int, version: Int) {
     val context = LocalContext.current
-    DisposableEffect(file, request) {
+    val started = remember { mutableIntStateOf(0) }
+    DisposableEffect(file, request, version) {
         var player: ExoPlayer? = null
-        if (file != null && request > 0 && file.isFile) {
+        if (file != null && request > started.intValue && file.isFile) {
+            started.intValue = request
             player = ExoPlayer.Builder(context).build().also { p ->
                 p.addListener(object : Player.Listener {
                     override fun onPlaybackStateChanged(state: Int) {
-                        if (state == Player.STATE_ENDED) p.release()
+                        if (state == Player.STATE_ENDED) {
+                            p.release()
+                            player = null
+                        }
                     }
                 })
                 p.setMediaItem(MediaItem.fromUri(android.net.Uri.fromFile(file)))

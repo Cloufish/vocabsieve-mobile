@@ -47,6 +47,8 @@ private class FakeAnki : Transport {
     /** After recording an addNote, throw a read timeout once (the reply was lost). */
     @Volatile var loseNextReply = false
     @Volatile var canAdd = true
+    @Volatile var decks: List<String>? = listOf("Deck", "Global")
+    val deckNamesCalls = AtomicInteger()
     @Volatile var canAddError: String? = null
 
     /** Called for each addNote with the sentence; return an error message to answer with an API error. */
@@ -68,6 +70,7 @@ private class FakeAnki : Transport {
                 val err = apiError(sentence)
                 if (err != null) """{"result":null,"error":"$err"}""" else """{"result":${nextId.incrementAndGet()},"error":null}"""
             }
+            "deckNames" -> { deckNamesCalls.incrementAndGet(); """{"result":[${decks!!.joinToString(",") { "\"$it\"" }}],"error":null}""" }
             "canAddNotes" -> canAddError?.let { """{"result":null,"error":"$it"}""" } ?: """{"result":[$canAdd],"error":null}"""
             else -> error(action)
         }
@@ -100,7 +103,8 @@ class OutboxTest {
         dir.deleteRecursively()
     }
 
-    private fun outbox() = Outbox(dao, AnkiConnect(transport) { "http://x" }, File(dir, "outbox"), { ++now }, scope, { enabled })
+    private fun outbox(globalDeck: String? = null) =
+        Outbox(dao, AnkiConnect(transport) { "http://x" }, File(dir, "outbox"), { ++now }, scope, { enabled }, { globalDeck })
 
     private fun tmp(name: String, content: String = "data"): File = File(dir, name).also { it.writeText(content) }
 
@@ -309,4 +313,35 @@ class OutboxTest {
         imageFieldsJson = "[]", allowDuplicate = false, status = NoteStatus.PENDING, ankiNoteId = null, lastError = null,
         updatedAt = 1,
     )
+
+    @Test fun missingDeckIsSentToTheGlobalDeck() = run {
+        transport.decks = listOf("Global")
+        val ob = outbox("Global")
+        val id = ob.enqueue(draft(), AnkiPrefs(), "Book::Deck", false)
+        ob.retryNow()
+        assertEquals(NoteStatus.SENT, dao.get(id)!!.status)
+        assertTrue(transport.addBodies.single().contains("\"deckName\":\"Global\""))
+        assertEquals("Book::Deck", dao.get(id)!!.deck)
+    }
+
+    @Test fun existingDeckIsSentToItsOwnDeck() = run {
+        val ob = outbox("Global")
+        ob.enqueue(draft(), AnkiPrefs(), "Deck", false)
+        ob.retryNow()
+        assertTrue(transport.addBodies.single().contains("\"deckName\":\"Deck\""))
+    }
+
+    @Test fun deckNamesIsAskedOncePerDrain() = run {
+        transport.decks = listOf("Global")
+        val ob = outbox("Global")
+        transport.reachable = false
+        ob.enqueue(draft("Eins."), AnkiPrefs(), "Deck", false)
+        ob.enqueue(draft("Zwei."), AnkiPrefs(), "Deck", false)
+        ob.retryNow()
+        transport.reachable = true
+        transport.deckNamesCalls.set(0)
+        ob.retryNow()
+        assertEquals(1, transport.deckNamesCalls.get())
+        assertEquals(2, transport.addBodies.size)
+    }
 }

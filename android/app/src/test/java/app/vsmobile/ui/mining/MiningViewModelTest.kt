@@ -66,7 +66,9 @@ class MiningViewModelTest {
         override suspend fun upsert(prefs: BookPrefs) { overrides[prefs.bookId] = prefs.deckOverride }
     }
 
-    private fun vm(): MiningViewModel = MiningViewModel(
+    private var cutGate: java.util.concurrent.CountDownLatch? = null
+
+    private fun vm(io: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.Unconfined): MiningViewModel = MiningViewModel(
         request,
         MiningDeps(
             miningPrefs = { miningPrefs },
@@ -80,6 +82,7 @@ class MiningViewModelTest {
                 }
             },
             cut = { s: Long, e: Long, out: OutputStream ->
+                cutGate?.await()
                 cuts += s to e
                 if (cutBytes > 0) out.write(ByteArray(cutBytes.toInt()))
                 ClipResult(s, e, cutBytes)
@@ -99,7 +102,7 @@ class MiningViewModelTest {
             lastSentNoteId = { 42L },
             openNote = { Result.success(Unit) },
             clipFile = File(tmp.root, "clips/current.mp3"),
-            io = Dispatchers.Unconfined,
+            io = io,
         ),
     )
 
@@ -219,7 +222,7 @@ class MiningViewModelTest {
         assertFalse(vm.state.value.adding)
     }
 
-    @Test fun missingBookDeckIsKeptButGlobalDeckIsUsedToSend() = runTest {
+    @Test fun theBookDeckIsKeptOnTheNoteEvenIfAnkiLacksIt() = runTest {
         val vm = vm()
         advanceUntilIdle()
         vm.setDeckOverride("Nope::Deck")
@@ -228,7 +231,7 @@ class MiningViewModelTest {
         assertEquals(MiningEvent.Message(DECK_MISSING_MESSAGE), vm.events.first())
         vm.addNote()
         advanceUntilIdle()
-        assertEquals(AnkiPrefs().deck, enqueued.single().deck)
+        assertEquals("Nope::Deck", enqueued.single().deck) // the outbox falls back to the global deck when sending
     }
 
     @Test fun knownBookDeckIsUsed() = runTest {
@@ -239,6 +242,47 @@ class MiningViewModelTest {
         vm.addNote()
         advanceUntilIdle()
         assertEquals("Other", enqueued.single().deck)
+    }
+
+    private suspend fun awaitReal(cond: () -> Boolean) = kotlinx.coroutines.withContext(Dispatchers.Default) {
+        kotlinx.coroutines.withTimeout(5_000) { while (!cond()) kotlinx.coroutines.delay(10) }
+    }
+
+    @Test fun addNoteDuringTheFirstCutWaitsForTheClip() = runTest {
+        cutGate = java.util.concurrent.CountDownLatch(1)
+        val vm = vm(io = Dispatchers.IO)
+        vm.addNote()
+        cutGate!!.countDown()
+        awaitReal { enqueued.isNotEmpty() }
+        assertNotNull(enqueued.single().draft.clipFile)
+    }
+
+    @Test fun nudgeDuringTheFirstCutDoesNotRunTwoCutsAtOnce() = runTest {
+        cutGate = java.util.concurrent.CountDownLatch(1)
+        val vm = vm(io = Dispatchers.IO)
+        vm.nudgeStart(-500)
+        cutGate!!.countDown()
+        awaitReal { cuts.size >= 2 }
+        awaitReal { vm.state.value.trimStartMs == -500L && vm.state.value.file != null }
+        assertEquals(250L to 2250L, cuts.last())
+    }
+
+    @Test fun clearWaitsForARunningCutBeforeDeletingTheClip() = runTest {
+        cutGate = java.util.concurrent.CountDownLatch(1)
+        val vm = vm(io = Dispatchers.IO)
+        vm.clear()
+        cutGate!!.countDown()
+        kotlinx.coroutines.withContext(Dispatchers.Default) { kotlinx.coroutines.withTimeout(5_000) { vm.events.first() } }
+        assertFalse(File(tmp.root, "clips/current.mp3").exists())
+    }
+
+    @Test fun saveBookDeckStoresTheOverrideAndFlagsAMissingDeck() = runTest {
+        assertNull(saveBookDeck(bookPrefs, "b1", " Other ", listOf("Other")))
+        assertEquals("Other", overrides["b1"])
+        assertEquals(DECK_MISSING_MESSAGE, saveBookDeck(bookPrefs, "b1", "Nope", listOf("Other")))
+        assertEquals("Nope", overrides["b1"])
+        assertNull(saveBookDeck(bookPrefs, "b1", null, null))
+        assertNull(overrides["b1"])
     }
 
     @Test fun clipRangeFormat() {

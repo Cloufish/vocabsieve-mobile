@@ -29,7 +29,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -82,6 +81,8 @@ data class MiningUiState(
     val clipError: String? = null,
     /** Bumped by [MiningViewModel.playClip]; the sheet plays [file] whenever it changes. */
     val playRequest: Int = 0,
+    /** Incremented by every cut, so a preview of the previous cut is released. */
+    val clipVersion: Int = 0,
     val image: ImageChoice = ImageChoice.Cover,
     val hasCover: Boolean = false,
     val tags: String = "",
@@ -168,7 +169,7 @@ class MiningViewModel(
                 it.copy(prefs = prefs, tags = anki.tags, globalDeck = anki.deck, deckOverride = override, word = firstWord)
             }
             launch { _state.update { it.copy(deckNames = deps.deckNames()) } }
-            launch { cut() }
+            recut()
             startLookup(delayMs = 0)
         }
     }
@@ -306,9 +307,9 @@ class MiningViewModel(
         if (result == null) withContext(deps.io) { deps.clipFile.delete() }
         _state.update {
             if (result != null) {
-                it.copy(file = deps.clipFile, actualRange = result.actualStartMs to result.actualEndMs, requestedRange = start to end, clipError = null)
+                it.copy(clipVersion = it.clipVersion + 1, file = deps.clipFile, actualRange = result.actualStartMs to result.actualEndMs, requestedRange = start to end, clipError = null)
             } else {
-                it.copy(file = null, actualRange = null, requestedRange = start to end, clipError = CLIP_FAILED_MESSAGE)
+                it.copy(clipVersion = it.clipVersion + 1, file = null, actualRange = null, requestedRange = start to end, clipError = CLIP_FAILED_MESSAGE)
             }
         }
     }
@@ -319,15 +320,9 @@ class MiningViewModel(
     fun setDeckOverride(deck: String?) {
         val d = deck?.trim()?.takeIf { it.isNotEmpty() }
         viewModelScope.launch {
-            try {
-                deps.bookPrefs.upsert(BookPrefs(request.book.id, d))
-                val s = _state.updateAndGet { it.copy(deckOverride = d) }
-                if (d != null && deckMissing(s, d)) _events.trySend(MiningEvent.Message(DECK_MISSING_MESSAGE))
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _events.trySend(MiningEvent.Message("Couldn't save deck: ${e.message ?: e.javaClass.simpleName}"))
-            }
+            val message = saveBookDeck(deps.bookPrefs, request.book.id, d, _state.value.deckNames)
+            if (message == null || message == DECK_MISSING_MESSAGE) _state.update { it.copy(deckOverride = d) }
+            message?.let { _events.trySend(MiningEvent.Message(it)) }
         }
     }
 
@@ -335,14 +330,12 @@ class MiningViewModel(
     fun deckDialogInitial(): String =
         _state.value.deckOverride ?: suggestedBookDeck(_state.value.globalDeck, request.book.title)
 
-    private fun deckMissing(s: MiningUiState, deck: String): Boolean = s.deckNames != null && deck !in s.deckNames
-
     // ---- actions ----
 
     /** Throws the cut clip away and closes the sheet without adding anything. */
     fun clear() {
         viewModelScope.launch {
-            cutJob?.cancel()
+            cutJob?.cancelAndJoin()
             withContext(deps.io) { deps.clipFile.delete() }
             _events.trySend(MiningEvent.Close(null))
         }
@@ -406,9 +399,8 @@ class MiningViewModel(
             tags = (s.tags.split(Regex("\\s+")).filter { it.isNotEmpty() } + NoteBuilder.bookTag(request.book.title)).distinct(),
             unverified = request.unverified,
         )
-        // A deck Anki doesn't have would fail the send; the global deck stands in until the book's deck exists.
-        val override = s.deckOverride?.takeUnless { deckMissing(s, it) }
-        val deck = resolveDeck(s.globalDeck, override)
+        // The note keeps the book deck; the outbox falls back to the global deck at send time if Anki lacks it.
+        val deck = resolveDeck(s.globalDeck, s.deckOverride)
 
         val conn = deps.connection()
         var unreachable = conn != Conn.CONNECTED
@@ -465,3 +457,20 @@ fun formatClipTime(ms: Long): String {
 }
 
 fun formatClipRange(startMs: Long, endMs: Long): String = "${formatClipTime(startMs)}–${formatClipTime(endMs)}"
+
+/**
+ * Stores (null/blank clears) a book's deck override. Returns the message to show: [DECK_MISSING_MESSAGE] when Anki
+ * is reachable but lacks the deck (the override is stored anyway), an error text on failure, else null.
+ * Callers run it on a scope that outlives their dialog.
+ */
+suspend fun saveBookDeck(dao: BookPrefsDao, bookId: String, deck: String?, deckNames: List<String>?): String? {
+    val d = deck?.trim()?.takeIf { it.isNotEmpty() }
+    return try {
+        dao.upsert(BookPrefs(bookId, d))
+        if (d != null && deckNames != null && d !in deckNames) DECK_MISSING_MESSAGE else null
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        "Couldn't save deck: ${e.message ?: e.javaClass.simpleName}"
+    }
+}
