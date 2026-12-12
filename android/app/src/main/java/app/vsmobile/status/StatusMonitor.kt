@@ -34,6 +34,7 @@ data class AnkiStatus(
     /** Null means not checked yet. */
     val configIssues: List<ConfigIssue>? = null,
     val configCheckedMs: Long? = null,
+    val configError: String? = null,
 )
 
 class StatusMonitor(
@@ -62,9 +63,15 @@ class StatusMonitor(
         configDirty = true
         pollJob = scope.launch {
             // DataStore is read asynchronously; don't poll the default URL before the stored one is known.
-            settings.prefs.first()
+            settings.awaitApiUrl()
             while (true) {
-                checkNow()
+                try {
+                    checkNow()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    recordUnexpected(e)
+                }
                 delay(intervalMs)
             }
         }
@@ -73,7 +80,15 @@ class StatusMonitor(
                 .map { Triple(it.deck, it.noteType, it.fields) }
                 .distinctUntilChanged()
                 .drop(1)
-                .collect { recheckConfig() }
+                .collect {
+                    try {
+                        recheckConfig()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        _status.update { s -> s.copy(configError = e.message ?: e.javaClass.simpleName) }
+                    }
+                }
         }
     }
 
@@ -108,7 +123,7 @@ class StatusMonitor(
             s.copy(
                 conn = conn,
                 apiUrl = url,
-                apiVersion = result.getOrNull() ?: s.apiVersion.takeIf { err == null },
+                apiVersion = result.getOrNull(),
                 latencyMs = if (err == null) latency else null,
                 lastSeenMs = if (err == null) now else s.lastSeenMs,
                 lastError = err?.message ?: err?.javaClass?.simpleName,
@@ -128,8 +143,8 @@ class StatusMonitor(
 
     private suspend fun runConfigCheck() {
         configDirty = false
-        val prefs = settings.prefs.first()
         val result = try {
+            val prefs = settings.prefs.first()
             checkAnkiConfig(client, prefs)
         } catch (e: CancellationException) {
             throw e
@@ -137,10 +152,22 @@ class StatusMonitor(
             Result.failure(e)
         }
         result.onSuccess { issues ->
-            _status.update { it.copy(configIssues = issues, configCheckedMs = clock()) }
-        }.onFailure {
-            // Connection dropped mid-check; the next transition into CONNECTED checks again.
-            configDirty = true
+            _status.update { it.copy(configIssues = issues, configCheckedMs = clock(), configError = null) }
+        }.onFailure { e ->
+            _status.update { it.copy(configError = e.message ?: e.javaClass.simpleName) }
+            // Connection dropped mid-check: retry on the next tick. Other failures wait for a reconnect or prefs change.
+            if (e is AnkiError.Unreachable) configDirty = true
+        }
+    }
+
+    private fun recordUnexpected(e: Exception) {
+        _status.update { s ->
+            s.copy(
+                conn = Conn.ERROR,
+                latencyMs = null,
+                lastError = e.message ?: e.javaClass.simpleName,
+                history = s.history.add(Check(clock(), Conn.ERROR, null)),
+            )
         }
     }
 }

@@ -7,6 +7,9 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -65,7 +68,7 @@ class AnkiSettings(private val dataStore: DataStore<Preferences>) {
     private val fImageKey = stringPreferencesKey("anki_field_image")
     private val fSentenceAudioKey = stringPreferencesKey("anki_field_sentence_audio")
 
-    @Volatile private var cachedUrl: String = DEFAULT_API_URL
+    private val cachedUrl = MutableStateFlow<String?>(null)
 
     val prefs: Flow<AnkiPrefs> = dataStore.data.map { p ->
         val d = AnkiPrefs()
@@ -88,10 +91,13 @@ class AnkiSettings(private val dataStore: DataStore<Preferences>) {
     }
 
     /** Latest API URL seen by [track]; the default until the first emission. */
-    fun apiUrlNow(): String = cachedUrl
+    fun apiUrlNow(): String = cachedUrl.value ?: DEFAULT_API_URL
+
+    /** Suspends until [track] has seen the stored prefs, then returns the API URL. */
+    suspend fun awaitApiUrl(): String = cachedUrl.filterNotNull().first()
 
     fun track(scope: CoroutineScope) {
-        scope.launch { prefs.collect { cachedUrl = it.apiUrl } }
+        scope.launch { prefs.collect { cachedUrl.value = it.apiUrl } }
     }
 
     suspend fun setEnabled(b: Boolean) { dataStore.edit { it[enabledKey] = b } }

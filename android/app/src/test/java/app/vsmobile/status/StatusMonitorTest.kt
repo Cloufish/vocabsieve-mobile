@@ -142,4 +142,47 @@ class StatusMonitorTest {
         assertEquals("http://10.0.0.9:8765", r.t.urls.last())
         assertEquals("http://10.0.0.9:8765", r.monitor.status.value.apiUrl)
     }
+
+    @Test fun customUrlStoredBeforeStartIsFirstRequest() = runTest {
+        val r = rig()
+        r.settings.setApiUrl("10.0.0.5:8765")
+        r.monitor.start()
+        advanceTimeBy(1)
+        assertEquals("http://10.0.0.5:8765", r.t.urls.first())
+    }
+
+    @Test fun persistentConfigFailureIsReportedNotRetriedEveryTick() = runTest {
+        val r = rig()
+        r.t.replies["deckNames"] = { """{"result":null,"error":"collection is not available"}""" }
+        r.monitor.start()
+        advanceTimeBy(10_001)
+        assertEquals(3, r.t.count("version"))
+        assertEquals(1, r.t.count("deckNames"))
+        assertNotNull(r.monitor.status.value.configError)
+    }
+
+    @Test fun unexpectedExceptionIsErrorAndLoopContinues() = runTest {
+        val r = rig()
+        r.monitor.start()
+        advanceTimeBy(1)
+        r.t.replies["version"] = { throw IllegalStateException("boom") }
+        advanceTimeBy(5_000)
+        assertEquals(Conn.ERROR, r.monitor.status.value.conn)
+        assertNotNull(r.monitor.status.value.lastError)
+        r.t.replies["version"] = { """{"result":6,"error":null}""" }
+        advanceTimeBy(5_000)
+        assertEquals(Conn.CONNECTED, r.monitor.status.value.conn)
+    }
+
+    @Test fun startAfterStopResumesPolling() = runTest {
+        val r = rig()
+        r.monitor.start()
+        advanceTimeBy(1)
+        r.monitor.stop()
+        advanceTimeBy(20_000)
+        assertEquals(1, r.t.count("version"))
+        r.monitor.start()
+        advanceTimeBy(5_001)
+        assertEquals(3, r.t.count("version"))
+    }
 }
