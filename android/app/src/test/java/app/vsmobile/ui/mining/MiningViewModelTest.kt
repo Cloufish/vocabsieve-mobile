@@ -1,0 +1,252 @@
+package app.vsmobile.ui.mining
+
+import app.vsmobile.anki.NewNote
+import app.vsmobile.data.BookPrefs
+import app.vsmobile.data.BookPrefsDao
+import app.vsmobile.dict.Definition
+import app.vsmobile.dict.LookupResult
+import app.vsmobile.lang.LemmaPolicy
+import app.vsmobile.library.Book
+import app.vsmobile.library.Chapter
+import app.vsmobile.library.TranscriptStatus
+import app.vsmobile.mining.ClipResult
+import app.vsmobile.mining.NoteDraft
+import app.vsmobile.settings.AnkiPrefs
+import app.vsmobile.settings.MiningPrefs
+import app.vsmobile.status.Conn
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.io.OutputStream
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class MiningViewModelTest {
+    @get:Rule val tmp = TemporaryFolder()
+
+    @Before fun setMain() = Dispatchers.setMain(UnconfinedTestDispatcher())
+    @After fun resetMain() = Dispatchers.resetMain()
+
+    private data class LookupCall(val names: List<String>, val word: String, val useLemma: Boolean)
+    private data class Enqueued(val draft: NoteDraft, val deck: String, val allowDuplicate: Boolean)
+
+    private val book = Book("b1", "Testbuch", listOf(Chapter("c1", "content://x/c1.mp3", null, TranscriptStatus.READY)), null)
+    private val request = MiningRequest(
+        book, 0, "Er läuft schnell.", 1000, 2000, "läuft", listOf("Er", "läuft", "schnell"), maybePartial = false,
+    )
+
+    private val lookups = mutableListOf<LookupCall>()
+    private val cuts = mutableListOf<Pair<Long, Long>>()
+    private val enqueued = mutableListOf<Enqueued>()
+    private var cutBytes = 100L
+    private var duplicate: Boolean? = true
+    private var enqueueFailure: Exception? = null
+    private var conn = Conn.CONNECTED
+    private var miningPrefs = MiningPrefs()
+    private val overrides = HashMap<String, String?>()
+
+    private val bookPrefs = object : BookPrefsDao {
+        override suspend fun get(bookId: String) = if (bookId in overrides) BookPrefs(bookId, overrides[bookId]) else null
+        override fun observe(bookId: String) = kotlinx.coroutines.flow.flowOf(null as BookPrefs?)
+        override suspend fun upsert(prefs: BookPrefs) { overrides[prefs.bookId] = prefs.deckOverride }
+    }
+
+    private fun vm(): MiningViewModel = MiningViewModel(
+        request,
+        MiningDeps(
+            miningPrefs = { miningPrefs },
+            ankiPrefs = { AnkiPrefs() },
+            candidates = { w, _ -> if (w == "läuft") listOf("laufen") else emptyList() },
+            lookup = { names, word, _, _: LemmaPolicy, useLemma ->
+                lookups += LookupCall(names, word, useLemma)
+                names.map { n ->
+                    if (n == WIKTIONARY_SOURCE) LookupResult.Found(n, listOf(Definition("laufen", "to <i>run</i>")))
+                    else LookupResult.NotInstalled(n)
+                }
+            },
+            cut = { s: Long, e: Long, out: OutputStream ->
+                cuts += s to e
+                if (cutBytes > 0) out.write(ByteArray(cutBytes.toInt()))
+                ClipResult(s, e, cutBytes)
+            },
+            prepareCover = { _, _ -> null },
+            outbox = object : MiningOutbox {
+                override suspend fun enqueue(draft: NoteDraft, anki: AnkiPrefs, deck: String, allowDuplicate: Boolean): Long {
+                    enqueueFailure?.let { throw it }
+                    enqueued += Enqueued(draft, deck, allowDuplicate)
+                    return 1
+                }
+                override suspend fun checkDuplicate(note: NewNote) = duplicate
+            },
+            bookPrefs = bookPrefs,
+            deckNames = { listOf("Global", "Other") },
+            connection = { conn },
+            lastSentNoteId = { 42L },
+            openNote = { Result.success(Unit) },
+            clipFile = File(tmp.root, "clips/current.mp3"),
+            io = Dispatchers.Unconfined,
+        ),
+    )
+
+    @Test fun initialWordIsFirstLemmaAndToggleRerunsWithTheOriginal() = runTest {
+        val vm = vm()
+        advanceUntilIdle()
+        assertEquals("laufen", vm.state.value.word)
+        assertTrue(vm.state.value.useLemma)
+        assertTrue(lookups.all { it.word == "läuft" && it.useLemma })
+
+        vm.setUseLemma(false)
+        advanceUntilIdle()
+        assertEquals("läuft", vm.state.value.word)
+        assertTrue(lookups.takeLast(2).all { it.word == "läuft" && !it.useLemma })
+        assertTrue(lookups.takeLast(2).any { it.names == listOf(WIKTIONARY_SOURCE) })
+
+        vm.setUseLemma(true)
+        advanceUntilIdle()
+        assertEquals("laufen", vm.state.value.word)
+        assertTrue(lookups.takeLast(2).all { it.useLemma })
+    }
+
+    @Test fun nudgeStartRecutsWithTheTrim() = runTest {
+        val vm = vm()
+        advanceUntilIdle()
+        assertEquals(750L to 2250L, cuts.last()) // cue 1000..2000 with 250 ms padding
+        vm.nudgeStart(-500)
+        advanceUntilIdle()
+        assertEquals(-500L, vm.state.value.trimStartMs)
+        assertEquals(250L to 2250L, cuts.last())
+        vm.nudgeEnd(500)
+        advanceUntilIdle()
+        assertEquals(250L to 2750L, cuts.last())
+        assertNotNull(vm.state.value.file)
+    }
+
+    @Test fun addNoteEnqueuesTheFormattedDraft() = runTest {
+        val vm = vm()
+        advanceUntilIdle()
+        vm.addNote()
+        advanceUntilIdle()
+        val e = enqueued.single()
+        assertEquals("Er <b>läuft</b> schnell.", e.draft.sentence)
+        assertEquals(listOf("vocabsieve", "Testbuch"), e.draft.tags)
+        assertEquals("laufen", e.draft.word)
+        assertEquals("to <i>run</i>", e.draft.definition1)
+        assertEquals(vm.state.value.file, e.draft.clipFile)
+        assertFalse(e.allowDuplicate)
+        assertEquals(MiningEvent.Close("Added \"laufen\""), vm.events.first())
+    }
+
+    @Test fun editedDefinitionIsEscapedWithLineBreaks() = runTest {
+        val vm = vm()
+        advanceUntilIdle()
+        vm.setDef1("a < b\nsecond")
+        vm.addNote()
+        advanceUntilIdle()
+        assertEquals("a &lt; b<br>second", enqueued.single().draft.definition1)
+    }
+
+    @Test fun duplicateWarnsThenForceAddsWithAllowDuplicate() = runTest {
+        duplicate = false
+        val vm = vm()
+        advanceUntilIdle()
+        vm.addNote()
+        advanceUntilIdle()
+        assertTrue(vm.state.value.duplicateWarning)
+        assertTrue(enqueued.isEmpty())
+        vm.addNote(force = true)
+        advanceUntilIdle()
+        assertTrue(enqueued.single().allowDuplicate)
+        assertFalse(vm.state.value.duplicateWarning)
+    }
+
+    @Test fun unknownDuplicateStatusQueuesWithTheUnreachableMessage() = runTest {
+        duplicate = null
+        val vm = vm()
+        advanceUntilIdle()
+        vm.addNote()
+        advanceUntilIdle()
+        assertEquals(1, enqueued.size)
+        assertEquals(MiningEvent.Close("Queued \"laufen\" \u2014 Anki unreachable"), vm.events.first())
+    }
+
+    @Test fun allGroup1NotInstalledFallsBackToWiktionary() = runTest {
+        val vm = vm()
+        advanceUntilIdle()
+        val s = vm.state.value
+        assertEquals(GROUP1_FALLBACK_NOTICE, s.group1Notice)
+        assertEquals("No Group 1 dictionary installed yet (import local dictionaries in Settings) \u2014 showing Wiktionary (English)", s.group1Notice)
+        assertEquals(listOf(WIKTIONARY_SOURCE), s.group1.map { it.source })
+        assertEquals(MiningPrefs().group1, lookups.first().names)
+        assertEquals(listOf(WIKTIONARY_SOURCE), lookups.first { it.names.size == 1 && it.names[0] == WIKTIONARY_SOURCE }.names)
+    }
+
+    @Test fun failedClipIsNoClipAndTheNoteIsAddedWithoutAudio() = runTest {
+        cutBytes = 0
+        val vm = vm()
+        advanceUntilIdle()
+        assertNull(vm.state.value.file)
+        assertEquals("Couldn't cut audio clip", vm.state.value.clipError)
+        assertFalse(File(tmp.root, "clips/current.mp3").exists())
+        vm.playClip()
+        assertEquals(0, vm.state.value.playRequest)
+        vm.addNote()
+        advanceUntilIdle()
+        assertNull(enqueued.single().draft.clipFile)
+    }
+
+    @Test fun enqueueFailureShowsTheErrorAndKeepsTheSheetOpen() = runTest {
+        enqueueFailure = IllegalStateException("disk full")
+        val vm = vm()
+        advanceUntilIdle()
+        vm.addNote()
+        advanceUntilIdle()
+        assertEquals(MiningEvent.Message("Couldn't save note: disk full"), vm.events.first())
+        assertFalse(vm.state.value.adding)
+    }
+
+    @Test fun missingBookDeckIsKeptButGlobalDeckIsUsedToSend() = runTest {
+        val vm = vm()
+        advanceUntilIdle()
+        vm.setDeckOverride("Nope::Deck")
+        advanceUntilIdle()
+        assertEquals("Nope::Deck", overrides["b1"])
+        assertEquals(MiningEvent.Message(DECK_MISSING_MESSAGE), vm.events.first())
+        vm.addNote()
+        advanceUntilIdle()
+        assertEquals(AnkiPrefs().deck, enqueued.single().deck)
+    }
+
+    @Test fun knownBookDeckIsUsed() = runTest {
+        val vm = vm()
+        advanceUntilIdle()
+        vm.setDeckOverride("Other")
+        advanceUntilIdle()
+        vm.addNote()
+        advanceUntilIdle()
+        assertEquals("Other", enqueued.single().deck)
+    }
+
+    @Test fun clipRangeFormat() {
+        assertEquals("0:00.0\u20130:02.5", formatClipRange(0, 2500))
+        assertEquals("1:05.9\u201312:00.0", formatClipRange(65_950, 720_000))
+    }
+
+    @Test fun webLookupEncodesTheWord() {
+        assertEquals("https://x/wiki/gro%C3%9F#German", webLookupUrl("https://x/wiki/@@@@#German", "groß"))
+    }
+}

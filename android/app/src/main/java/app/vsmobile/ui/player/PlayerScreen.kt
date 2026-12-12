@@ -38,13 +38,17 @@ import app.vsmobile.library.Chapter
 import app.vsmobile.library.TranscriptStatus
 import app.vsmobile.playback.PlayerUiState
 import app.vsmobile.playback.rememberNotificationPermissionRequester
+import app.vsmobile.ui.mining.BookDeckDialogHost
+import app.vsmobile.ui.mining.MiningSheet
+import app.vsmobile.ui.mining.MiningViewModel
+import app.vsmobile.ui.mining.MiningViewModelFactory
 import kotlin.math.roundToInt
 
 private val speedPresets = listOf(0.75f, 1.0f, 1.1f, 1.2f, 1.3f, 1.5f, 1.75f, 2.0f)
 private val sleepMinutes = listOf(5, 10, 15, 30, 60)
 
 @Composable
-fun PlayerScreen(bookId: String, container: AppContainer, modifier: Modifier = Modifier) {
+fun PlayerScreen(bookId: String, container: AppContainer, onMessage: (String) -> Unit = {}, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val vm: PlayerViewModel = viewModel(
         key = "player:$bookId",
@@ -62,7 +66,8 @@ fun PlayerScreen(bookId: String, container: AppContainer, modifier: Modifier = M
     val state by vm.player.collectAsStateWithLifecycle()
     val transcript by vm.transcript.collectAsStateWithLifecycle()
     val currentIndex by vm.currentIndex.collectAsStateWithLifecycle()
-    val wordTap by vm.wordTap.collectAsStateWithLifecycle()
+    val mining by vm.mining.collectAsStateWithLifecycle()
+    var deckDialog by remember { mutableStateOf(false) }
     val follow = remember { FollowState() }
 
     val loaded by vm.loaded.collectAsStateWithLifecycle()
@@ -78,7 +83,10 @@ fun PlayerScreen(bookId: String, container: AppContainer, modifier: Modifier = M
 
     Column(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Text(b.title, style = MaterialTheme.typography.titleMedium)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(b.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                BookMenu(onDeck = { deckDialog = true })
+            }
             ChapterPicker(b.chapters, chapterIndex, onPick = vm::seekChapter)
         }
         state.connectionError?.let {
@@ -108,7 +116,25 @@ fun PlayerScreen(bookId: String, container: AppContainer, modifier: Modifier = M
         Controls(state, loaded = ready, hasNext = chapterIndex < b.chapters.size - 1, vm = vm)
     }
 
-    wordTap?.let { WordTapSheet(it, onDismiss = vm::dismissWordTap) }
+    mining?.let { session ->
+        val miningVm: MiningViewModel = viewModel(
+            key = "mining:${session.serial}",
+            factory = MiningViewModelFactory(session.request, container, context),
+        )
+        MiningSheet(miningVm, onDismiss = vm::dismissMining, onMessage = onMessage)
+    }
+    if (deckDialog) BookDeckDialogHost(b, container, onDismiss = { deckDialog = false }, onMessage = onMessage)
+}
+
+@Composable
+private fun BookMenu(onDeck: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { open = true }) { Text("\u22EE") }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(text = { Text("Deck for this book\u2026") }, onClick = { open = false; onDeck() })
+        }
+    }
 }
 
 @Composable

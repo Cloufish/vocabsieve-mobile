@@ -1,0 +1,467 @@
+package app.vsmobile.ui.mining
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import app.vsmobile.data.BookPrefs
+import app.vsmobile.data.BookPrefsDao
+import app.vsmobile.dict.LookupResult
+import app.vsmobile.dict.escapeHtml
+import app.vsmobile.dict.firstFoundIndex
+import app.vsmobile.lang.LemmaPolicy
+import app.vsmobile.library.Book
+import app.vsmobile.mining.ClipResult
+import app.vsmobile.mining.NoteBuilder
+import app.vsmobile.mining.NoteDraft
+import app.vsmobile.mining.clipWindow
+import app.vsmobile.mining.resolveDeck
+import app.vsmobile.mining.suggestedBookDeck
+import app.vsmobile.settings.AnkiPrefs
+import app.vsmobile.settings.MiningPrefs
+import app.vsmobile.status.Conn
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.OutputStream
+
+const val WIKTIONARY_SOURCE = "Wiktionary (English)"
+const val GROUP1_FALLBACK_NOTICE =
+    "No Group 1 dictionary installed yet (import local dictionaries in Settings) — showing Wiktionary (English)"
+const val CLIP_FAILED_MESSAGE = "Couldn't cut audio clip"
+const val NUDGE_MS = 500L
+
+enum class ImageChoice { Cover, None }
+
+/** What the player hands the sheet: a tapped word today, later a selection, bookmark or "Mine this moment". */
+data class MiningRequest(
+    val book: Book,
+    val chapterIndex: Int,
+    val sentence: String,
+    val cueStartMs: Long,
+    val cueEndMs: Long,
+    val selection: String,
+    val sentenceTokens: List<String>,
+    val maybePartial: Boolean,
+    val unverified: Boolean = false,
+)
+
+data class MiningUiState(
+    val prefs: MiningPrefs = MiningPrefs(),
+    val sentence: String = "",
+    val word: String = "",
+    val useLemma: Boolean = true,
+    val group1: List<LookupResult> = emptyList(),
+    val group1Index: Int = 0,
+    val group1Notice: String? = null,
+    val group1Loading: Boolean = true,
+    val group2: List<LookupResult> = emptyList(),
+    val group2Index: Int = 0,
+    val group2Loading: Boolean = true,
+    /** Plain text the user typed over the shown definition; null while the looked-up one is used. */
+    val def1Edit: String? = null,
+    val def2Edit: String? = null,
+    val trimStartMs: Long = 0,
+    val trimEndMs: Long = 0,
+    /** The cut clip, or null when there is none (cutting, or it failed: see [clipError]). */
+    val file: File? = null,
+    val actualRange: Pair<Long, Long>? = null,
+    /** The window the cutter was asked for; shown while there is no [actualRange]. */
+    val requestedRange: Pair<Long, Long>? = null,
+    val clipError: String? = null,
+    /** Bumped by [MiningViewModel.playClip]; the sheet plays [file] whenever it changes. */
+    val playRequest: Int = 0,
+    val image: ImageChoice = ImageChoice.Cover,
+    val hasCover: Boolean = false,
+    val tags: String = "",
+    val globalDeck: String = "",
+    val deckOverride: String? = null,
+    /** Null while unknown (Anki unreachable or not asked yet). */
+    val deckNames: List<String>? = null,
+    val duplicateWarning: Boolean = false,
+    val adding: Boolean = false,
+) {
+    val deck: String get() = resolveDeck(globalDeck, deckOverride)
+    val hasClip: Boolean get() = file != null
+
+    fun definitionText(group: Int): String = definitionOf(
+        if (group == 1) group1.getOrNull(group1Index) else group2.getOrNull(group2Index),
+        if (group == 1) def1Edit else def2Edit,
+    ).first
+}
+
+sealed interface MiningEvent {
+    /** Show in the snackbar; the sheet stays open. */
+    data class Message(val text: String) : MiningEvent
+    /** Close the sheet, optionally telling the user why. */
+    data class Close(val text: String?) : MiningEvent
+}
+
+/** The anki side of the sheet, as the sheet needs it (the real one is [app.vsmobile.mining.Outbox]). */
+interface MiningOutbox {
+    suspend fun enqueue(draft: NoteDraft, anki: AnkiPrefs, deck: String, allowDuplicate: Boolean): Long
+    suspend fun checkDuplicate(note: app.vsmobile.anki.NewNote): Boolean?
+}
+
+class MiningDeps(
+    val miningPrefs: suspend () -> MiningPrefs,
+    val ankiPrefs: suspend () -> AnkiPrefs,
+    /** Headword candidates for the tapped word, best first (separable verbs, then lemmas). */
+    val candidates: suspend (word: String, sentenceTokens: List<String>) -> List<String>,
+    val lookup: suspend (names: List<String>, word: String, tokens: List<String>, policy: LemmaPolicy, useLemma: Boolean) -> List<LookupResult>,
+    val cut: (startMs: Long, endMs: Long, out: OutputStream) -> ClipResult,
+    /** Decodes the cover and writes it as jpg at the given quality; null when that is not possible. */
+    val prepareCover: suspend (coverUri: String, quality: Int) -> File?,
+    val outbox: MiningOutbox,
+    val bookPrefs: BookPrefsDao,
+    val deckNames: suspend () -> List<String>?,
+    val connection: () -> Conn,
+    /** Anki's id of the most recently sent note. */
+    val lastSentNoteId: suspend () -> Long?,
+    val openNote: suspend (noteId: Long) -> Result<Unit>,
+    val clipFile: File,
+    val io: CoroutineDispatcher = Dispatchers.IO,
+    val wordDebounceMs: Long = 500,
+)
+
+class MiningViewModel(
+    val request: MiningRequest,
+    private val deps: MiningDeps,
+) : ViewModel() {
+    private val _state = MutableStateFlow(
+        MiningUiState(
+            sentence = request.sentence,
+            hasCover = request.book.coverUri != null,
+            image = if (request.book.coverUri != null) ImageChoice.Cover else ImageChoice.None,
+        ),
+    )
+    val state: StateFlow<MiningUiState> = _state
+
+    private val _events = Channel<MiningEvent>(Channel.UNLIMITED)
+    val events: Flow<MiningEvent> = _events.receiveAsFlow()
+
+    private val normalizedSelection = app.vsmobile.lang.normalizeWord(request.selection).ifEmpty { request.selection }
+
+    /** The original-form text lookups start from: the selection, or what the user typed in the word field. */
+    private var basis = normalizedSelection
+    private var lookupJob: Job? = null
+    private var cutJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            val prefs = deps.miningPrefs()
+            val anki = deps.ankiPrefs()
+            val override = runCatching { deps.bookPrefs.get(request.book.id)?.deckOverride }.getOrNull()
+            val firstWord = if (_state.value.useLemma) firstCandidate() else basis
+            _state.update {
+                it.copy(prefs = prefs, tags = anki.tags, globalDeck = anki.deck, deckOverride = override, word = firstWord)
+            }
+            launch { _state.update { it.copy(deckNames = deps.deckNames()) } }
+            launch { cut() }
+            startLookup(delayMs = 0)
+        }
+    }
+
+    // ---- editing ----
+
+    fun setSentence(s: String) = _state.update { it.copy(sentence = s, duplicateWarning = false) }
+    fun setTags(s: String) = _state.update { it.copy(tags = s) }
+    fun setImage(c: ImageChoice) = _state.update { it.copy(image = c) }
+    fun setDef1(text: String) = _state.update { it.copy(def1Edit = text) }
+    fun setDef2(text: String) = _state.update { it.copy(def2Edit = text) }
+
+    fun setWord(w: String) {
+        basis = w
+        _state.update { it.copy(word = w, duplicateWarning = false) }
+        startLookup(delayMs = deps.wordDebounceMs)
+    }
+
+    fun setUseLemma(on: Boolean) {
+        if (on == _state.value.useLemma) return
+        _state.update { it.copy(useLemma = on) }
+        viewModelScope.launch {
+            val w = if (on) firstCandidate() else basis
+            _state.update { it.copy(word = w) }
+        }
+        startLookup(delayMs = 0)
+    }
+
+    fun pageGroup1(delta: Int) = _state.update {
+        it.copy(group1Index = (it.group1Index + delta).coerceIn(0, (it.group1.size - 1).coerceAtLeast(0)), def1Edit = null)
+    }
+
+    fun pageGroup2(delta: Int) = _state.update {
+        it.copy(group2Index = (it.group2Index + delta).coerceIn(0, (it.group2.size - 1).coerceAtLeast(0)), def2Edit = null)
+    }
+
+    // ---- lookup ----
+
+    private suspend fun firstCandidate(): String =
+        try {
+            deps.candidates(basis, request.sentenceTokens).firstOrNull() ?: basis
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            basis
+        }
+
+    private fun startLookup(delayMs: Long) {
+        lookupJob?.cancel()
+        lookupJob = viewModelScope.launch {
+            if (delayMs > 0) delay(delayMs)
+            val s = _state.value
+            _state.update { it.copy(group1Loading = true, group2Loading = it.prefs.group2Enabled) }
+            val useLemma = _state.value.useLemma
+            val prefs = s.prefs
+            val word = basis
+            val tokens = request.sentenceTokens
+            val g1 = launch {
+                var names = prefs.group1
+                var results = lookupSafe(names, word, tokens, prefs.lemmaPolicy, useLemma)
+                var notice: String? = null
+                if (results.isNotEmpty() && results.all { it is LookupResult.NotInstalled }) {
+                    notice = GROUP1_FALLBACK_NOTICE
+                    names = listOf(WIKTIONARY_SOURCE)
+                    results = lookupSafe(names, word, tokens, prefs.lemmaPolicy, useLemma)
+                }
+                _state.update {
+                    it.copy(
+                        group1 = results, group1Index = firstFoundIndex(results), group1Notice = notice,
+                        group1Loading = false, def1Edit = null,
+                    )
+                }
+            }
+            val g2 = launch {
+                if (!prefs.group2Enabled) return@launch
+                val results = lookupSafe(prefs.group2, word, tokens, prefs.lemmaPolicy, useLemma)
+                _state.update { it.copy(group2 = results, group2Index = firstFoundIndex(results), group2Loading = false, def2Edit = null) }
+            }
+            g1.join()
+            g2.join()
+        }
+    }
+
+    private suspend fun lookupSafe(
+        names: List<String>, word: String, tokens: List<String>, policy: LemmaPolicy, useLemma: Boolean,
+    ): List<LookupResult> =
+        try {
+            deps.lookup(names, word, tokens, policy, useLemma)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            names.map { LookupResult.Unavailable(it, (e.message ?: e.javaClass.simpleName).take(120)) }
+        }
+
+    // ---- clip ----
+
+    fun nudgeStart(deltaMs: Int) {
+        _state.update { it.copy(trimStartMs = it.trimStartMs + deltaMs) }
+        recut()
+    }
+
+    fun nudgeEnd(deltaMs: Int) {
+        _state.update { it.copy(trimEndMs = it.trimEndMs + deltaMs) }
+        recut()
+    }
+
+    fun playClip() {
+        if (_state.value.file != null) _state.update { it.copy(playRequest = it.playRequest + 1) }
+    }
+
+    private fun recut() {
+        val previous = cutJob
+        cutJob = viewModelScope.launch {
+            previous?.cancelAndJoin()
+            cut()
+        }
+    }
+
+    private suspend fun cut() {
+        val s = _state.value
+        val padding = s.prefs.clipPaddingMs.toLong()
+        val (start, end) = clipWindow(request.cueStartMs, request.cueEndMs, padding, null, s.trimStartMs, s.trimEndMs)
+        val chapterOk = request.book.chapters.getOrNull(request.chapterIndex) != null
+        val result = if (!chapterOk) null else withContext(deps.io) {
+            try {
+                deps.clipFile.parentFile?.mkdirs()
+                deps.clipFile.outputStream().buffered().use { deps.cut(start, end, it) }
+                    .takeIf { it.bytes > 0 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+        }
+        if (result == null) withContext(deps.io) { deps.clipFile.delete() }
+        _state.update {
+            if (result != null) {
+                it.copy(file = deps.clipFile, actualRange = result.actualStartMs to result.actualEndMs, requestedRange = start to end, clipError = null)
+            } else {
+                it.copy(file = null, actualRange = null, requestedRange = start to end, clipError = CLIP_FAILED_MESSAGE)
+            }
+        }
+    }
+
+    // ---- deck ----
+
+    /** Stores (or with null/blank clears) this book's deck. A deck Anki doesn't know is kept but flagged. */
+    fun setDeckOverride(deck: String?) {
+        val d = deck?.trim()?.takeIf { it.isNotEmpty() }
+        viewModelScope.launch {
+            try {
+                deps.bookPrefs.upsert(BookPrefs(request.book.id, d))
+                val s = _state.updateAndGet { it.copy(deckOverride = d) }
+                if (d != null && deckMissing(s, d)) _events.trySend(MiningEvent.Message(DECK_MISSING_MESSAGE))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _events.trySend(MiningEvent.Message("Couldn't save deck: ${e.message ?: e.javaClass.simpleName}"))
+            }
+        }
+    }
+
+    /** The text the deck dialog starts with. */
+    fun deckDialogInitial(): String =
+        _state.value.deckOverride ?: suggestedBookDeck(_state.value.globalDeck, request.book.title)
+
+    private fun deckMissing(s: MiningUiState, deck: String): Boolean = s.deckNames != null && deck !in s.deckNames
+
+    // ---- actions ----
+
+    /** Throws the cut clip away and closes the sheet without adding anything. */
+    fun clear() {
+        viewModelScope.launch {
+            cutJob?.cancel()
+            withContext(deps.io) { deps.clipFile.delete() }
+            _events.trySend(MiningEvent.Close(null))
+        }
+    }
+
+    fun viewLastNote() {
+        viewModelScope.launch {
+            val msg = try {
+                val id = deps.lastSentNoteId()
+                if (id == null) "No note has been sent to Anki yet"
+                else deps.openNote(id).exceptionOrNull()?.let { "Couldn't open AnkiDroid: ${it.message}" }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                "Couldn't open AnkiDroid: ${e.message}"
+            }
+            if (msg != null) _events.trySend(MiningEvent.Message(msg))
+        }
+    }
+
+    fun addNote(force: Boolean = false) {
+        if (_state.value.adding) return
+        _state.update { it.copy(adding = true, duplicateWarning = false) }
+        viewModelScope.launch {
+            try {
+                add(force)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _events.trySend(MiningEvent.Message("Couldn't save note: ${e.message ?: e.javaClass.simpleName}"))
+            } finally {
+                _state.update { it.copy(adding = false) }
+            }
+        }
+    }
+
+    private suspend fun add(force: Boolean) {
+        cutJob?.join()
+        val s = _state.value
+        val anki = deps.ankiPrefs()
+        val word = s.word.trim().ifEmpty { normalizedSelection }
+        val coverUri = request.book.coverUri
+        val image = if (s.image == ImageChoice.Cover && coverUri != null && anki.fields.image.isNotEmpty()) {
+            try {
+                deps.prepareCover(coverUri, s.prefs.imageQuality.let { q -> if (q < 0) 90 else q })
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+        } else null
+        val draft = NoteDraft(
+            bookId = request.book.id,
+            bookTitle = request.book.title,
+            sentence = NoteBuilder.formatSentence(s.sentence, request.selection, s.prefs.boldWord, s.prefs.capitalizeFirst),
+            word = word,
+            definition1 = definitionOf(s.group1.getOrNull(s.group1Index), s.def1Edit).second,
+            definition2 = if (s.prefs.group2Enabled) definitionOf(s.group2.getOrNull(s.group2Index), s.def2Edit).second else "",
+            clipFile = s.file,
+            imageFile = image,
+            tags = (s.tags.split(Regex("\\s+")).filter { it.isNotEmpty() } + NoteBuilder.bookTag(request.book.title)).distinct(),
+            unverified = request.unverified,
+        )
+        // A deck Anki doesn't have would fail the send; the global deck stands in until the book's deck exists.
+        val override = s.deckOverride?.takeUnless { deckMissing(s, it) }
+        val deck = resolveDeck(s.globalDeck, override)
+
+        val conn = deps.connection()
+        var unreachable = conn != Conn.CONNECTED
+        if (!force && conn != Conn.DISABLED) {
+            val note = NoteBuilder.build(draft, anki, deck, null, null, null, null)
+            val dup = try {
+                deps.outbox.checkDuplicate(note)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            if (dup == false) {
+                _state.update { it.copy(duplicateWarning = true) }
+                return
+            }
+            unreachable = dup == null
+        }
+        deps.outbox.enqueue(draft, anki, deck, allowDuplicate = force)
+        val text = when {
+            conn == Conn.DISABLED -> "Saved \"$word\" — Anki is turned off"
+            unreachable -> "Queued \"$word\" — Anki unreachable"
+            else -> "Added \"$word\""
+        }
+        _events.trySend(MiningEvent.Close(text))
+    }
+}
+
+const val DECK_MISSING_MESSAGE = "Deck not found in Anki — using global deck until it exists"
+
+/** (text shown for a result, definition HTML for the note). [edit] replaces both when the user typed over it. */
+fun definitionOf(result: LookupResult?, edit: String?): Pair<String, String> {
+    if (edit != null) return edit to escapeHtml(edit).replace("\r\n", "\n").replace("\n", "<br>")
+    return when (result) {
+        null -> "" to ""
+        is LookupResult.Found -> {
+            val html = result.definitions.joinToString("<br>") { it.html }
+            app.vsmobile.dict.htmlToPlain(html) to html
+        }
+        is LookupResult.NotFound -> "No definition found in ${result.source}" to ""
+        is LookupResult.NotInstalled -> "${result.source} is not installed" to ""
+        is LookupResult.Unavailable -> "${result.source} unavailable: ${result.reason}" to ""
+    }
+}
+
+/** The pattern's `@@@@` replaced by the URL-encoded word. */
+fun webLookupUrl(pattern: String, word: String): String =
+    pattern.replace("@@@@", java.net.URLEncoder.encode(word, "UTF-8").replace("+", "%20"))
+
+/** `m:ss.s`, tenths truncated. */
+fun formatClipTime(ms: Long): String {
+    val t = ms.coerceAtLeast(0)
+    return "${t / 60_000}:${"%02d".format(t / 1000 % 60)}.${t / 100 % 10}"
+}
+
+fun formatClipRange(startMs: Long, endMs: Long): String = "${formatClipTime(startMs)}–${formatClipTime(endMs)}"

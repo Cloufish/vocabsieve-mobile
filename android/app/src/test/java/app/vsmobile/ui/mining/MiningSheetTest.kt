@@ -1,0 +1,93 @@
+package app.vsmobile.ui.mining
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import app.vsmobile.dict.Definition
+import app.vsmobile.dict.LookupResult
+import app.vsmobile.library.Book
+import app.vsmobile.settings.MiningPrefs
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class MiningSheetTest {
+    @get:Rule val rule = createComposeRule()
+
+    private val book = Book("b", "Testbuch", emptyList(), null)
+    private fun request(partial: Boolean = false) =
+        MiningRequest(book, 0, "Er läuft schnell.", 0, 1000, "läuft", listOf("Er", "läuft"), partial)
+
+    private val found = listOf(
+        LookupResult.Found("Wiktionary (English)", listOf(Definition("laufen", "to <i>run</i>"))),
+        LookupResult.Found("Wiktionary (English)", listOf(Definition("laufen", "to walk"))),
+    )
+
+    private fun show(
+        request: MiningRequest = request(),
+        initial: MiningUiState = MiningUiState(group1 = found, group1Loading = false, group2Loading = false),
+        paged: MutableList<Int> = mutableListOf(),
+    ) = rule.setContent {
+        var state by remember { mutableStateOf(initial) }
+        MiningSheetContent(
+            state, request,
+            MiningActions(onPage1 = { d -> paged += d; state = state.copy(group1Index = state.group1Index + d) }),
+        )
+    }
+
+    @Test fun showsThePartialHintOnlyWhenMaybePartial() {
+        show(request(partial = true))
+        rule.onNodeWithText("May be part of a sentence").assertExists()
+    }
+
+    @Test fun hidesThePartialHintOtherwise() {
+        show()
+        rule.onAllNodesWithText("May be part of a sentence").assertCountEquals(0)
+    }
+
+    @Test fun arrowsPageThroughTheResults() {
+        val paged = mutableListOf<Int>()
+        show(paged = paged)
+        rule.onNodeWithText("1/2 \u00B7 Wiktionary (English)").assertExists()
+        rule.onNodeWithTag("def1-prev").assertIsNotEnabled()
+        rule.onNodeWithTag("def1-next").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("2/2 \u00B7 Wiktionary (English)").assertExists()
+        assertEquals(listOf(1), paged)
+    }
+
+    @Test fun definition2PanelIsAbsentWhenGroup2IsDisabled() {
+        show(initial = MiningUiState(prefs = MiningPrefs(group2Enabled = false)))
+        rule.onAllNodesWithText("Definition 1").assertCountEquals(1)
+        rule.onAllNodesWithText("Definition 2").assertCountEquals(0)
+    }
+
+    @Test fun definition2PanelShowsWhenGroup2IsEnabled() {
+        show()
+        rule.onNodeWithText("Definition 2").assertExists()
+    }
+
+    @Test fun playIsDisabledAndTheMessageShownWithoutAClip() {
+        show(initial = MiningUiState(clipError = CLIP_FAILED_MESSAGE))
+        rule.onNodeWithText("Couldn't cut audio clip").assertExists()
+        rule.onNodeWithText("\u25B6 Play").assertIsNotEnabled()
+    }
+
+    @Test fun deckLineAndDuplicateWarningRender() {
+        show(initial = MiningUiState(globalDeck = "G::Deck", duplicateWarning = true))
+        rule.onNodeWithText("Deck: G::Deck").assertExists()
+        rule.onNodeWithText("Possible duplicate \u2014 add anyway?").assertExists()
+        rule.onNodeWithText("Add anyway").assertExists()
+    }
+}

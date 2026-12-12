@@ -92,7 +92,7 @@ fun AppNav(container: AppContainer) {
             }
             composable("player/{bookId}", arguments = listOf(navArgument("bookId") { type = NavType.StringType })) { entry ->
                 val bookId = entry.arguments?.getString("bookId").orEmpty()
-                PlayerScreen(bookId, container)
+                PlayerScreen(bookId, container, onMessage = showMessage)
             }
             composable("settings/player") { PlayerSettingsScreen(container.playerSettings, onMessage = showMessage) }
             composable("settings") {

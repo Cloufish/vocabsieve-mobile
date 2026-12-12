@@ -1,0 +1,290 @@
+package app.vsmobile.ui.mining
+
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.fromHtml
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.vsmobile.dict.LookupResult
+
+/** Everything the sheet can do; the view model supplies the real ones, tests supply their own. */
+class MiningActions(
+    val onSentence: (String) -> Unit = {},
+    val onWord: (String) -> Unit = {},
+    val onUseLemma: (Boolean) -> Unit = {},
+    val onWebLookup: () -> Unit = {},
+    val onPage1: (Int) -> Unit = {},
+    val onPage2: (Int) -> Unit = {},
+    val onDef1: (String) -> Unit = {},
+    val onDef2: (String) -> Unit = {},
+    val onNudgeStart: (Int) -> Unit = {},
+    val onNudgeEnd: (Int) -> Unit = {},
+    val onPlay: () -> Unit = {},
+    val onImage: (ImageChoice) -> Unit = {},
+    val onTags: (String) -> Unit = {},
+    val onDeck: () -> Unit = {},
+    val onAdd: (force: Boolean) -> Unit = {},
+    val onViewLast: () -> Unit = {},
+    val onClear: () -> Unit = {},
+)
+
+private fun MiningViewModel.actions(openWeb: () -> Unit, openDeck: () -> Unit) = MiningActions(
+    onSentence = ::setSentence, onWord = ::setWord, onUseLemma = ::setUseLemma, onWebLookup = openWeb,
+    onPage1 = ::pageGroup1, onPage2 = ::pageGroup2, onDef1 = ::setDef1, onDef2 = ::setDef2,
+    onNudgeStart = ::nudgeStart, onNudgeEnd = ::nudgeEnd, onPlay = ::playClip,
+    onImage = ::setImage, onTags = ::setTags, onDeck = openDeck,
+    onAdd = ::addNote, onViewLast = ::viewLastNote, onClear = ::clear,
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MiningSheet(vm: MiningViewModel, onDismiss: () -> Unit, onMessage: (String) -> Unit) {
+    val state by vm.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    var deckDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(vm) {
+        vm.events.collect { e ->
+            when (e) {
+                is MiningEvent.Message -> onMessage(e.text)
+                is MiningEvent.Close -> {
+                    e.text?.let(onMessage)
+                    onDismiss()
+                }
+            }
+        }
+    }
+
+    val openWeb = {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(webLookupUrl(state.prefs.webLookupPattern, state.word)))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            context.startActivity(intent)
+        } catch (e: ActivityNotFoundException) {
+            onMessage("No app can open web lookups")
+        } catch (e: SecurityException) {
+            onMessage("No app can open web lookups")
+        }
+    }
+
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        MiningSheetContent(state, vm.request, vm.actions(openWeb, openDeck = { deckDialog = true }))
+    }
+    ClipPreview(state.file, state.playRequest)
+    if (deckDialog) {
+        BookDeckDialog(
+            initial = vm.deckDialogInitial(),
+            globalDeck = state.globalDeck,
+            deckNames = state.deckNames,
+            onUse = { vm.setDeckOverride(it); deckDialog = false },
+            onUseGlobal = { vm.setDeckOverride(null); deckDialog = false },
+            onCancel = { deckDialog = false },
+        )
+    }
+}
+
+@Composable
+fun MiningSheetContent(state: MiningUiState, request: MiningRequest, actions: MiningActions) {
+    Column(
+        Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp).padding(bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        OutlinedTextField(
+            value = state.sentence, onValueChange = actions.onSentence, label = { Text("Sentence") },
+            modifier = Modifier.fillMaxWidth().testTag("sentence"),
+        )
+        Text(boldSelection(state.sentence, request.selection), style = MaterialTheme.typography.bodyMedium)
+        if (request.maybePartial) {
+            Text("May be part of a sentence", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary)
+        }
+
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = state.word, onValueChange = actions.onWord, label = { Text("Word") }, singleLine = true,
+                modifier = Modifier.weight(1f).testTag("word"),
+            )
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Lemma", style = MaterialTheme.typography.labelSmall)
+                Switch(checked = state.useLemma, onCheckedChange = actions.onUseLemma, modifier = Modifier.testTag("lemma"))
+            }
+            TextButton(onClick = actions.onWebLookup) { Text("Web lookup") }
+        }
+
+        DefinitionPanel(
+            tag = "def1", title = "Definition 1", results = state.group1, index = state.group1Index,
+            notice = state.group1Notice, loading = state.group1Loading, edit = state.def1Edit,
+            allowEdit = state.prefs.allowEditDefinitions, onPage = actions.onPage1, onEdit = actions.onDef1,
+        )
+        if (state.prefs.group2Enabled) {
+            DefinitionPanel(
+                tag = "def2", title = "Definition 2", results = state.group2, index = state.group2Index,
+                notice = null, loading = state.group2Loading, edit = state.def2Edit,
+                allowEdit = state.prefs.allowEditDefinitions, onPage = actions.onPage2, onEdit = actions.onDef2,
+            )
+        }
+
+        AudioSection(state, actions)
+
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Image", style = MaterialTheme.typography.titleSmall)
+            FilterChip(
+                selected = state.image == ImageChoice.Cover, enabled = state.hasCover,
+                onClick = { actions.onImage(ImageChoice.Cover) }, label = { Text("Cover") },
+            )
+            FilterChip(
+                selected = state.image == ImageChoice.None, onClick = { actions.onImage(ImageChoice.None) },
+                label = { Text("None") },
+            )
+        }
+
+        OutlinedTextField(
+            value = state.tags, onValueChange = actions.onTags, label = { Text("Tags") },
+            modifier = Modifier.fillMaxWidth().testTag("tags"),
+        )
+        Text(
+            "Deck: ${state.deck}", style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.fillMaxWidth().clickable(onClick = actions.onDeck).padding(vertical = 8.dp).testTag("deck"),
+        )
+
+        if (state.duplicateWarning) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Possible duplicate — add anyway?", color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f))
+                TextButton(onClick = { actions.onAdd(true) }) { Text("Add anyway") }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Button(onClick = { actions.onAdd(false) }, enabled = !state.adding) { Text("Add note") }
+            OutlinedButton(onClick = actions.onViewLast) { Text("View last note") }
+            TextButton(onClick = actions.onClear) { Text("🗑") }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AudioSection(state: MiningUiState, actions: MiningActions) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Audio", style = MaterialTheme.typography.titleSmall)
+            TextButton(onClick = actions.onPlay, enabled = state.hasClip) { Text("▶ Play") }
+            (state.actualRange ?: state.requestedRange)?.let { (s, e) ->
+                Text(formatClipRange(s, e), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("clip-range"))
+            }
+        }
+        state.clipError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.Center) {
+            Text("Start", modifier = Modifier.align(Alignment.CenterVertically))
+            TextButton(onClick = { actions.onNudgeStart(-NUDGE) }, modifier = Modifier.testTag("start-minus")) { Text("−0.5s") }
+            TextButton(onClick = { actions.onNudgeStart(NUDGE) }, modifier = Modifier.testTag("start-plus")) { Text("+0.5s") }
+            Text("End", modifier = Modifier.align(Alignment.CenterVertically).padding(start = 8.dp))
+            TextButton(onClick = { actions.onNudgeEnd(-NUDGE) }, modifier = Modifier.testTag("end-minus")) { Text("−0.5s") }
+            TextButton(onClick = { actions.onNudgeEnd(NUDGE) }, modifier = Modifier.testTag("end-plus")) { Text("+0.5s") }
+        }
+    }
+}
+
+private const val NUDGE = 500
+
+@Composable
+private fun DefinitionPanel(
+    tag: String,
+    title: String,
+    results: List<LookupResult>,
+    index: Int,
+    notice: String?,
+    loading: Boolean,
+    edit: String?,
+    allowEdit: Boolean,
+    onPage: (Int) -> Unit,
+    onEdit: (String) -> Unit,
+) {
+    var editing by remember(index, results) { mutableStateOf(false) }
+    val result = results.getOrNull(index)
+    Column(Modifier.testTag(tag), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(title, style = MaterialTheme.typography.titleSmall)
+        notice?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary) }
+        if (result == null) {
+            Text(if (loading) "Looking up…" else "No dictionary configured", style = MaterialTheme.typography.bodyMedium)
+            return@Column
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { onPage(-1) }, enabled = index > 0, modifier = Modifier.testTag("$tag-prev")) { Text("‹") }
+            Text("${index + 1}/${results.size} · ${result.source}", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+            TextButton(onClick = { onPage(1) }, enabled = index < results.size - 1, modifier = Modifier.testTag("$tag-next")) { Text("›") }
+        }
+        val (text, html) = definitionOf(result, edit)
+        if (editing) {
+            OutlinedTextField(
+                value = edit ?: if (html.isEmpty()) "" else text, onValueChange = onEdit, modifier = Modifier.fillMaxWidth().testTag("$tag-field"),
+            )
+            TextButton(onClick = { editing = false }) { Text("Done") }
+        } else {
+            Text(
+                if (html.isEmpty()) AnnotatedString(text) else AnnotatedString.fromHtml(html),
+                style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("$tag-text"),
+            )
+            if (allowEdit) TextButton(onClick = { editing = true }) { Text("Edit") }
+        }
+    }
+}
+
+/** The sentence with the first whole-word occurrence of [selection] in bold. */
+internal fun boldSelection(sentence: String, selection: String): AnnotatedString = buildAnnotatedString {
+    var from = 0
+    var at = -1
+    while (selection.isNotEmpty()) {
+        val i = sentence.indexOf(selection, from, ignoreCase = true)
+        if (i < 0) break
+        val end = i + selection.length
+        if ((i == 0 || !sentence[i - 1].isLetterOrDigit()) && (end == sentence.length || !sentence[end].isLetterOrDigit())) {
+            at = i
+            break
+        }
+        from = i + 1
+    }
+    if (at < 0) {
+        append(sentence)
+    } else {
+        append(sentence.substring(0, at))
+        withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(sentence.substring(at, at + selection.length)) }
+        append(sentence.substring(at + selection.length))
+    }
+}

@@ -17,6 +17,8 @@ import app.vsmobile.transcript.SrtResult
 import app.vsmobile.transcript.Transcript
 import app.vsmobile.transcript.WordTap
 import app.vsmobile.transcript.parseSrt
+import app.vsmobile.transcript.tokenize
+import app.vsmobile.ui.mining.MiningRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -84,8 +86,11 @@ class PlayerViewModel(
         (t as? TranscriptUi.Ready)?.transcript?.indexAt(pos) ?: -1
     }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), -1)
 
-    private val _wordTap = MutableStateFlow<WordTap?>(null)
-    val wordTap: StateFlow<WordTap?> = _wordTap
+    private val _mining = MutableStateFlow<MiningSession?>(null)
+
+    /** The open mining sheet, if any; [MiningSession.serial] keys its view model so every opening starts fresh. */
+    val mining: StateFlow<MiningSession?> = _mining
+    private var miningSerial = 0
 
     val loaded: StateFlow<Boolean> = library.loaded
 
@@ -146,13 +151,15 @@ class PlayerViewModel(
     fun onWordTap(cueIndex: Int, tokenIndex: Int, word: String) {
         val ready = transcript.value as? TranscriptUi.Ready ?: return
         val cue = ready.cues.getOrNull(cueIndex) ?: return
+        val b = book.value ?: return
         viewModelScope.launch {
             if (settings.prefs.first().autoPauseOnTap) connection.pause()
-            _wordTap.value = WordTap(connection.state.value.chapterIndex, cueIndex, cue, tokenIndex, word)
+            val tap = WordTap(connection.state.value.chapterIndex, cueIndex, cue, tokenIndex, word)
+            _mining.value = MiningSession(++miningSerial, miningRequestFor(b, tap))
         }
     }
 
-    fun dismissWordTap() { _wordTap.value = null }
+    fun dismissMining() { _mining.value = null }
 
     class Factory(
         private val bookId: String,
@@ -172,3 +179,17 @@ fun formatSpeed(speed: Float): String {
     val s = String.format(java.util.Locale.US, "%.2f", speed).removeSuffix("0")
     return "${s}x"
 }
+
+data class MiningSession(val serial: Int, val request: MiningRequest)
+
+/** The sheet's request for a tapped word: the whole cue is the sentence, the tapped word the selection. */
+fun miningRequestFor(book: Book, tap: WordTap): MiningRequest = MiningRequest(
+    book = book,
+    chapterIndex = tap.chapterIndex,
+    sentence = tap.cue.text,
+    cueStartMs = tap.cue.startMs,
+    cueEndMs = tap.cue.endMs,
+    selection = tap.word,
+    sentenceTokens = tokenize(tap.cue.text).filter { it.isWord }.map { it.text },
+    maybePartial = tap.cue.maybePartial,
+)
