@@ -7,7 +7,13 @@ import app.vsmobile.data.AppDatabase
 import app.vsmobile.data.BookStateRepository
 import app.vsmobile.library.LibraryRepository
 import app.vsmobile.playback.PlayerConnection
+import app.vsmobile.anki.AnkiConnect
+import app.vsmobile.anki.HttpTransport
+import app.vsmobile.settings.AnkiSettings
 import app.vsmobile.settings.PlayerSettings
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 private val Context.settingsDataStore by preferencesDataStore(name = "settings")
 
@@ -15,6 +21,9 @@ private val Context.settingsDataStore by preferencesDataStore(name = "settings")
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
     val playerSettings = PlayerSettings(appContext.settingsDataStore)
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val ankiSettings = AnkiSettings(appContext.settingsDataStore).also { it.track(appScope) }
+    val ankiConnect = AnkiConnect(HttpTransport(), ankiSettings::apiUrlNow)
     val libraryRepository = LibraryRepository(appContext, playerSettings)
     val database = Room.databaseBuilder(appContext, AppDatabase::class.java, "vsmobile.db").build()
     val bookStateRepository = BookStateRepository(database)

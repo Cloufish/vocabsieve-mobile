@@ -41,4 +41,14 @@ class HttpTransportTest {
         }
         assertTrue((System.nanoTime() - start) / 1_000_000 < 4000)
     }
+
+    @Test
+    fun nonHttpSchemeThrowsIoException() = runBlocking {
+        try {
+            HttpTransport().post("ftp://127.0.0.1/", "{}", 5000)
+            fail("expected IOException")
+        } catch (e: IOException) {
+            assertTrue(e.message!!.contains("Unsupported URL scheme"))
+        }
+    }
 }

@@ -2,6 +2,7 @@ package app.vsmobile.anki
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -13,7 +14,8 @@ interface Transport {
 class HttpTransport : Transport {
     override suspend fun post(url: String, body: String, timeoutMs: Int): String =
         withContext(Dispatchers.IO) {
-            val conn = URL(url).openConnection() as HttpURLConnection
+            val conn = URL(url).openConnection() as? HttpURLConnection
+                ?: throw IOException("Unsupported URL scheme: $url")
             try {
                 conn.requestMethod = "POST"
                 conn.connectTimeout = CONNECT_TIMEOUT_MS
