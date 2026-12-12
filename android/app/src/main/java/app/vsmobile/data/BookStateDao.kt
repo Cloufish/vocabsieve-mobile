@@ -11,17 +11,17 @@ interface BookStateDao {
     @Query("SELECT * FROM BookState WHERE bookId = :bookId")
     suspend fun get(bookId: String): BookState?
 
-    @Query("UPDATE BookState SET chapterIndex = :chapterIndex, positionMs = :positionMs, speed = :speed, updatedAt = :updatedAt WHERE bookId = :bookId")
-    suspend fun updatePosition(bookId: String, chapterIndex: Int, positionMs: Long, speed: Float, updatedAt: Long): Int
+    @Query("UPDATE BookState SET chapterIndex = :chapterIndex, chapterName = :chapterName, positionMs = :positionMs, speed = :speed, updatedAt = :updatedAt WHERE bookId = :bookId")
+    suspend fun updatePosition(bookId: String, chapterIndex: Int, chapterName: String, positionMs: Long, speed: Float, updatedAt: Long): Int
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertIfAbsent(state: BookState)
 
     /** Upsert that never touches `finished` of an existing row. */
     @Transaction
-    suspend fun savePosition(bookId: String, chapterIndex: Int, positionMs: Long, speed: Float, updatedAt: Long) {
-        if (updatePosition(bookId, chapterIndex, positionMs, speed, updatedAt) == 0) {
-            insertIfAbsent(BookState(bookId, chapterIndex, positionMs, speed, false, updatedAt))
+    suspend fun savePosition(bookId: String, chapterIndex: Int, chapterName: String, positionMs: Long, speed: Float, updatedAt: Long) {
+        if (updatePosition(bookId, chapterIndex, chapterName, positionMs, speed, updatedAt) == 0) {
+            insertIfAbsent(BookState(bookId, chapterIndex, chapterName, positionMs, speed, false, updatedAt))
         }
     }
 

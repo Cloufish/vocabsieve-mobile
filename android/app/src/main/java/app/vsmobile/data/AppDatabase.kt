@@ -9,6 +9,8 @@ import androidx.room.RoomDatabase
 data class BookState(
     @PrimaryKey val bookId: String,
     val chapterIndex: Int,
+    /** mp3 base name; identifies the chapter when indices shift (files added or removed). */
+    val chapterName: String,
     val positionMs: Long,
     val speed: Float,
     val finished: Boolean,
@@ -20,6 +22,8 @@ data class Bookmark(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val bookId: String,
     val chapterIndex: Int,
+    /** mp3 base name; identifies the chapter when indices shift (files added or removed). */
+    val chapterName: String,
     val positionMs: Long,
     val cueText: String?,
     val createdAt: Long,

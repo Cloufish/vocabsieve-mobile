@@ -87,7 +87,11 @@ class PlayerViewModel(
     private val _wordTap = MutableStateFlow<WordTap?>(null)
     val wordTap: StateFlow<WordTap?> = _wordTap
 
+    val loaded: StateFlow<Boolean> = library.loaded
+
     init {
+        // After process death the back stack restores straight to the player, so the library must load here too.
+        viewModelScope.launch { library.ensureLoaded() }
         // Library flow only (no connection.state), so this does not keep the player polling.
         viewModelScope.launch { book.collect { b -> if (b != null) connection.openBook(b) } }
     }

@@ -8,7 +8,9 @@ import androidx.core.content.ContextCompat
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
@@ -47,6 +49,8 @@ data class PlayerUiState(
     val sleepEndOfChapter: Boolean = false,
     /** Set if the connection to the playback service failed. */
     val connectionError: String? = null,
+    /** Last playback failure reported by the player; cleared when playback next starts or a book is opened. */
+    val playbackError: String? = null,
 )
 
 /**
@@ -81,13 +85,24 @@ class PlayerConnection(context: Context) {
         future.addListener({
             if (released) return@addListener // releaseFuture() already disposed the controller
             runCatching { future.get() }
-                .onSuccess { controller.complete(it); startPolling(it) }
+                .onSuccess { it.addListener(errorListener); controller.complete(it); startPolling(it) }
                 .onFailure {
                     Log.e(TAG, "MediaController connection failed", it)
                     _state.value = _state.value.copy(connectionError = it.message ?: it.toString())
                     controller.completeExceptionally(it)
                 }
         }, ContextCompat.getMainExecutor(appContext))
+    }
+
+    private val errorListener = object : Player.Listener {
+        override fun onPlayerError(error: PlaybackException) {
+            Log.e(TAG, "playback error", error)
+            _state.value = _state.value.copy(playbackError = error.message ?: error.errorCodeName)
+        }
+
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (isPlaying) _state.value = _state.value.copy(playbackError = null)
+        }
     }
 
     private fun startPolling(c: MediaController) {
@@ -133,11 +148,11 @@ class PlayerConnection(context: Context) {
         scope.launch {
             openMutex.withLock {
                 val c = runCatching { controller.await() }.getOrNull() ?: return@launch
-                val alreadyLoaded = c.mediaItemCount == book.chapters.size &&
+                val alreadyLoaded = c.playbackState != Player.STATE_ENDED && c.mediaItemCount == book.chapters.size &&
                     c.currentMediaItem?.mediaId?.let(::bookIdFromMediaId) == book.id
                 if (alreadyLoaded) { refresh(c); return@launch }
                 val saved = container.bookStateRepository.load(book.id)
-                val target = restoreTarget(saved, book.chapters.size, container.playerSettings.prefs.first().defaultSpeed)
+                val target = restoreTarget(saved, book.chapters.map { it.name }, container.playerSettings.prefs.first().defaultSpeed)
                 if (saved?.finished == true) container.bookStateRepository.setFinished(book.id, false)
                 val items = book.chapters.mapIndexed { i, ch ->
                     MediaItem.Builder()
@@ -146,6 +161,7 @@ class PlayerConnection(context: Context) {
                         .setMediaMetadata(MediaMetadata.Builder().setTitle(ch.name).setAlbumTitle(book.title).build())
                         .build()
                 }
+                _state.value = _state.value.copy(playbackError = null)
                 c.pause() // lets the service persist the previous book before the playlist is swapped
                 c.setMediaItems(items, target.chapterIndex, target.positionMs)
                 c.playbackParameters = PlaybackParameters(target.speed)

@@ -65,9 +65,12 @@ fun PlayerScreen(bookId: String, container: AppContainer, modifier: Modifier = M
     val wordTap by vm.wordTap.collectAsStateWithLifecycle()
     val follow = remember { FollowState() }
 
+    val loaded by vm.loaded.collectAsStateWithLifecycle()
     val b = book
     if (b == null) {
-        Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Book not found") }
+        Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            if (!loaded) CircularProgressIndicator() else Text("Book not found")
+        }
         return
     }
     val ready = state.bookId == b.id
@@ -79,6 +82,9 @@ fun PlayerScreen(bookId: String, container: AppContainer, modifier: Modifier = M
             ChapterPicker(b.chapters, chapterIndex, onPick = vm::seekChapter)
         }
         state.connectionError?.let {
+            Text("Playback error: $it", color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp))
+        }
+        state.playbackError?.let {
             Text("Playback error: $it", color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp))
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -159,7 +165,7 @@ private fun Controls(state: PlayerUiState, loaded: Boolean, hasNext: Boolean, vm
             ControlButton("\u23EE", enabled = loaded) { vm.seekChapter(state.chapterIndex - 1) }
             ControlButton("\u25C0\u25C0") { vm.skip(-1) }
             ControlButton("\u25C0|") { vm.previousSentence() }
-            FilledIconButton(onClick = vm::playPause) { Text(if (state.isPlaying) "\u23F8" else "\u25B6") }
+            FilledIconButton(onClick = vm::playPause, enabled = loaded) { Text(if (state.isPlaying) "\u23F8" else "\u25B6") }
             ControlButton("|\u25B6") { vm.nextSentence() }
             ControlButton("\u25B6\u25B6") { vm.skip(1) }
             ControlButton("\u23ED", enabled = loaded && hasNext) { vm.seekChapter(state.chapterIndex + 1) }

@@ -55,6 +55,14 @@ class LibraryScannerTest {
         assertEquals(0, stversions.childrenCalls)
     }
 
+    @Test fun hiddenFilesAreIgnored() {
+        val books = scanLibrary(listOf(root(dir("B", file("._Kapitel 1.mp3"), file("Kapitel 1.mp3"), file("._Kapitel 1.srt"), file(".cover.jpg")))))
+        assertEquals(listOf("Kapitel 1"), books[0].chapters.map { it.name })
+        assertEquals(TranscriptStatus.MISSING, books[0].chapters[0].status)
+        assertNull(books[0].coverUri)
+        assertTrue(scanLibrary(listOf(root(dir("C", file("._x.mp3"))))).isEmpty())
+    }
+
     @Test fun srtPairingStatusAndCaseInsensitiveExtension() {
         val book = scanLibrary(listOf(root(dir("B",
             file("Kapitel 1.mp3", 100), file("Kapitel 1.SRT", 200),

@@ -29,7 +29,7 @@ private fun scanDirectory(dir: FileNode, rootUri: String, title: String, relPath
     } catch (e: Exception) {
         return // unreadable (e.g. revoked permission): skip this directory only
     }
-    val files = children.filter { !it.isDirectory }
+    val files = children.filter { !it.isDirectory && !it.name.startsWith(".") } // AppleDouble "._x.mp3" etc.
     val mp3s = files.filter { it.name.endsWith(".mp3", ignoreCase = true) }
     if (mp3s.isNotEmpty()) {
         val srts = HashMap<String, FileNode>()

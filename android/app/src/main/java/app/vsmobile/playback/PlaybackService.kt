@@ -1,5 +1,7 @@
 package app.vsmobile.playback
 
+import android.app.PendingIntent
+import android.content.Intent
 import android.os.Bundle
 import android.util.Log
 import android.os.SystemClock
@@ -9,6 +11,10 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.mp3.Mp3Extractor
+import app.vsmobile.MainActivity
 import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -54,8 +60,12 @@ class PlaybackService : MediaSessionService() {
 
     private val saver = PositionSaver(clock = SystemClock::elapsedRealtime) { chapter, position ->
         val bookId = currentBookId() ?: return@PositionSaver
-        container.bookStateRepository.savePosition(bookId, chapter, position, player.playbackParameters.speed)
+        container.bookStateRepository.savePosition(bookId, chapter, chapterNameAt(chapter), position, player.playbackParameters.speed)
     }
+
+    /** Chapter base name; set as the media item title when the book is opened. */
+    private fun chapterNameAt(index: Int): String =
+        player.getMediaItemAt(index.coerceIn(0, player.mediaItemCount - 1)).mediaMetadata.title?.toString().orEmpty()
 
     private fun currentBookId(): String? =
         player.currentMediaItem?.mediaId?.let(::bookIdFromMediaId)
@@ -63,6 +73,12 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         player = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(
+                DefaultMediaSourceFactory(
+                    this,
+                    DefaultExtractorsFactory().setMp3ExtractorFlags(Mp3Extractor.FLAG_ENABLE_INDEX_SEEKING),
+                ),
+            )
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
@@ -81,6 +97,12 @@ class PlaybackService : MediaSessionService() {
             .build()
         session = MediaSession.Builder(this, player)
             .setCallback(sessionCallback)
+            .setSessionActivity(
+                PendingIntent.getActivity(
+                    this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                ),
+            )
             .setMediaButtonPreferences(ImmutableList.of(bookmarkButton))
             .build()
 
@@ -178,8 +200,9 @@ class PlaybackService : MediaSessionService() {
     private fun addBookmark(cueText: String?) {
         val bookId = currentBookId() ?: return
         val chapter = player.currentMediaItemIndex
+        val name = chapterNameAt(chapter)
         val position = player.currentPosition
-        scope.launch { container.bookStateRepository.addBookmark(bookId, chapter, position, cueText) }
+        scope.launch { container.bookStateRepository.addBookmark(bookId, chapter, name, position, cueText) }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session

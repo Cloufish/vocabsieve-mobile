@@ -11,16 +11,16 @@ class BookStateRepository(
 
     suspend fun load(bookId: String): BookState? = states.get(bookId)
 
-    suspend fun savePosition(bookId: String, chapterIndex: Int, positionMs: Long, speed: Float) =
-        states.savePosition(bookId, chapterIndex, positionMs, speed, clock())
+    suspend fun savePosition(bookId: String, chapterIndex: Int, chapterName: String, positionMs: Long, speed: Float) =
+        states.savePosition(bookId, chapterIndex, chapterName, positionMs, speed, clock())
 
     suspend fun setFinished(bookId: String, finished: Boolean) =
         states.setFinished(bookId, finished, clock())
 
     fun bookmarks(bookId: String): Flow<List<Bookmark>> = bookmarks.observe(bookId)
 
-    suspend fun addBookmark(bookId: String, chapterIndex: Int, positionMs: Long, cueText: String?) {
-        bookmarks.insert(Bookmark(bookId = bookId, chapterIndex = chapterIndex, positionMs = positionMs, cueText = cueText, createdAt = clock()))
+    suspend fun addBookmark(bookId: String, chapterIndex: Int, chapterName: String, positionMs: Long, cueText: String?) {
+        bookmarks.insert(Bookmark(bookId = bookId, chapterIndex = chapterIndex, chapterName = chapterName, positionMs = positionMs, cueText = cueText, createdAt = clock()))
     }
 
     suspend fun deleteBookmark(id: Long) = bookmarks.delete(id)

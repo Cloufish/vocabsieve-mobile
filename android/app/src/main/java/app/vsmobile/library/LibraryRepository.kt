@@ -26,7 +26,12 @@ class LibraryRepository(private val context: Context, private val settings: Play
     val missingRoots: StateFlow<List<String>> = _missingRoots
 
     /** Scans are serialised so a slow older scan can't overwrite a newer result. */
-    suspend fun rescan() = scanLock.withLock {
+    suspend fun rescan() = scanLock.withLock { scan() }
+
+    /** Scans once on first access (e.g. after process death restores straight to the player); later calls are no-ops. */
+    suspend fun ensureLoaded() = scanLock.withLock { if (!_loaded.value) scan() }
+
+    private suspend fun scan() {
         withContext(Dispatchers.IO) {
             val roots = settings.prefs.first().libraryRoots
             val granted = context.contentResolver.persistedUriPermissions

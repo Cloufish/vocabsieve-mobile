@@ -30,14 +30,14 @@ class BookStateRepositoryTest {
     @After fun tearDown() { db.close() }
 
     @Test fun saveThenLoadRestoresPosition() = runTest {
-        repo.savePosition("b", 3, 61_000, 1.2f)
-        assertEquals(BookState("b", 3, 61_000, 1.2f, false, NOW), repo.load("b"))
+        repo.savePosition("b", 3, "c3", 61_000, 1.2f)
+        assertEquals(BookState("b", 3, "c3", 61_000, 1.2f, false, NOW), repo.load("b"))
     }
 
     @Test fun savePositionKeepsFinishedFlag() = runTest {
-        repo.savePosition("b", 1, 1_000, 1.0f)
+        repo.savePosition("b", 1, "c1", 1_000, 1.0f)
         repo.setFinished("b", true)
-        repo.savePosition("b", 2, 2_000, 1.5f)
+        repo.savePosition("b", 2, "c2", 2_000, 1.5f)
         val s = repo.load("b")!!
         assertTrue(s.finished)
         assertEquals(2, s.chapterIndex)
@@ -47,9 +47,9 @@ class BookStateRepositoryTest {
     @Test fun unknownBookIsNull() = runTest { assertNull(repo.load("nope")) }
 
     @Test fun bookmarksNewestFirstAndDelete() = runTest {
-        now = 1; repo.addBookmark("b", 0, 100, "first")
-        now = 2; repo.addBookmark("b", 1, 200, null)
-        repo.addBookmark("other", 0, 5, "x")
+        now = 1; repo.addBookmark("b", 0, "c0", 100, "first")
+        now = 2; repo.addBookmark("b", 1, "c1", 200, null)
+        repo.addBookmark("other", 0, "c0", 5, "x")
         val list = repo.bookmarks("b").first()
         assertEquals(listOf(2L, 1L), list.map { it.createdAt })
         repo.deleteBookmark(list[0].id)
@@ -62,16 +62,16 @@ class BookStateRepositoryTest {
     }
 
     @Test fun setFinishedFalseAfterTrueWorks() = runTest {
-        repo.savePosition("b", 1, 1_000, 1.0f)
+        repo.savePosition("b", 1, "c1", 1_000, 1.0f)
         repo.setFinished("b", true)
         repo.setFinished("b", false)
         assertEquals(false, repo.load("b")!!.finished)
     }
 
     @Test fun savePositionAfterFinishedKeepsFlagAndUpdatesSpeed() = runTest {
-        repo.savePosition("b", 1, 1_000, 1.0f)
+        repo.savePosition("b", 1, "c1", 1_000, 1.0f)
         repo.setFinished("b", true)
-        repo.savePosition("b", 4, 9_000, 2.0f)
-        assertEquals(BookState("b", 4, 9_000, 2.0f, true, NOW), repo.load("b"))
+        repo.savePosition("b", 4, "c4", 9_000, 2.0f)
+        assertEquals(BookState("b", 4, "c4", 9_000, 2.0f, true, NOW), repo.load("b"))
     }
 }
