@@ -1,7 +1,7 @@
 # VocabSieve Mobile — Design
 
 Date: 2026-12-12
-Status: Revision 2 (2026-12-12), awaiting approval. The user dropped the PC transcriber: transcripts are `.srt` files the user produces with their own tool, and the phone app only reads them. The Status page now checks Syncthing as well as AnkiConnect.
+Status: Revision 2 (2026-12-12), awaiting approval. The user dropped the PC transcriber: transcripts are `.srt` files the user produces with their own tool, and the phone app only reads them. (A Syncthing status check was added, then dropped by the user: the app doesn't talk to Syncthing.)
 
 ## 1. Intent
 
@@ -23,7 +23,7 @@ Their setup today:
 2. **Live transcript from `X.srt`** that scrolls in sync with playback, with the current sentence highlighted and every word tappable.
 3. **Mining:** tap a word to see its lemma, dictionary lookups (two groups), frequency and pronunciation. Then add an Anki note with the **full sentence**, the word, definitions, and an **audio clip of that sentence cut from the mp3**.
 4. **AnkiConnect Android integration** for decks, note types, fields, adding notes, media, and tracking queries.
-5. **Status page** in the style of Syncthing that shows live connection health to **AnkiConnect and Syncthing**.
+5. **Status page** in the style of Syncthing that shows live connection health to **AnkiConnect**.
 6. **Every setting in the 8 desktop configuration tabs** (General, Sources, Processing, Anki, Network, Tracking, Interface, Misc). The ones that make no sense on a phone are adapted (§7).
 
 ## 3. Non-goals (for now)
@@ -52,7 +52,6 @@ These would count as failure even if the app technically works:
   - `findNotes` queries containing quotes fail unless AnkiDroid uses the new backend.
   - It runs on port 8765 as a foreground service. The user must turn off battery optimisation for AnkiDroid and for AnkiConnect Android, and the Status page should help them do that (§6.5).
 - **Files arrive through Syncthing** at a user-chosen folder. Use the Storage Access Framework (a persisted tree URI) for the library root. `.srt` files show up next to the mp3s, possibly later than the mp3.
-- **Syncthing's REST API** on the phone is at `http://127.0.0.1:8384` by default and needs the **API key** (header `X-API-Key`), which the user copies from Syncthing's settings (GUI → API key). Endpoints used: `GET /rest/system/ping`, `GET /rest/system/status` (myID, uptime), `GET /rest/system/connections` (per-device `connected`), `GET /rest/config/devices` (device names), `GET /rest/config/folders` (folder labels and paths), and `GET /rest/db/status?folder=<id>` (`state`, `needFiles`, `needBytes`, `errors`). It's plain HTTP on localhost, so cleartext must be allowed for 127.0.0.1 only. Syncthing for Android may use HTTPS with a self-signed certificate on 8384: support `https://127.0.0.1:8384` by trusting the certificate for localhost only *(builder's call on how)*.
 
 ## 6. Design
 
@@ -131,11 +130,6 @@ This is the phone version of the desktop main window:
 A dedicated screen, styled after Syncthing's: a list of cards with coloured state dots, and a persistent status dot in the app bar.
 
 - **AnkiConnect:** Connected / Unreachable / Error. It shows the API URL, API version, round-trip latency, and the time it was last seen. It polls `version` every 5 s while the app is in the foreground, and every 60 s or not at all in the background *(builder's call)*. It shows a history line of the last ~30 minutes of checks, so dropouts are visible.
-- **Syncthing** (same card style, same polling cadence as AnkiConnect):
-  - **Syncthing:** Running / Not running / API key missing or wrong (HTTP 403) / Error. It shows the API URL, the Syncthing version and uptime from `/rest/system/status` and `/rest/system/version`, and the last check time, with the same ~30-minute history line.
-  - **Devices:** each remote device (name from `/rest/config/devices`) as Connected or Disconnected, from `/rest/system/connections`. Disconnected devices show when they were last seen, if the API gives it. The user's PC is the one that matters, so it's listed first if the user picks it in settings *(designer's call)*.
-  - **Folders:** only folders that contain the library roots, matched by path against `/rest/config/folders`. Each shows its state from `/rest/db/status` (Up to date / Syncing x% / Scanning / Error), what's still needed (`needFiles`, `needBytes`), and error counts.
-  - **Fix-it helpers:** open the Syncthing app, and a short checklist ("Is Syncthing running?", "Copy the API key from Syncthing → Settings → GUI").
 - **Anki configuration check:**
   - the deck exists, from `deckNames`
   - the note type exists, from `modelNames`
@@ -193,7 +187,6 @@ Defaults are the user's current desktop values.
 | | Image format, Image quality | As desktop |
 | | Reset settings / Delete all user data | As desktop, with confirmation |
 | **New: Player** | Library folders, skip interval, auto-pause on mining, clip padding, default speed | Mobile-only |
-| **New: Syncthing** | Syncthing API URL (default `http://127.0.0.1:8384`), API key, "my PC" device (picked from the device list) | Mobile-only, used by the Status page |
 
 **Deck per book** *(designer's call)*: the desktop deck name is book-specific (`…::Books::Der Marsianer`). So the Anki tab keeps a global deck, and each book can override it from its book menu. The app suggests `…::Books::<folder name>`, which falls back to the global deck if the suggested deck doesn't exist.
 
@@ -251,7 +244,7 @@ Speech-to-text engine:
 ## 10. Suggested build order
 
 1. Android project, library, SRT parsing and player with the live transcript.
-2. AnkiConnect client, Syncthing client and the Status page.
+2. AnkiConnect client and the Status page.
 3. Mining sheet with local dictionaries, Lingva and Wiktionary, Forvo, clip cutting, and the outbox.
 4. All settings tabs.
 5. Tracking-based word colouring.
