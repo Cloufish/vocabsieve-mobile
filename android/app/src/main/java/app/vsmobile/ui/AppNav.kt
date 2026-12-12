@@ -27,6 +27,7 @@ import androidx.navigation.navArgument
 import app.vsmobile.AppContainer
 import app.vsmobile.ui.library.LibraryScreen
 import app.vsmobile.ui.library.LibraryViewModel
+import app.vsmobile.ui.player.PlayerScreen
 import app.vsmobile.ui.settings.PlayerSettingsScreen
 import kotlinx.coroutines.launch
 
@@ -62,9 +63,7 @@ fun AppNav(container: AppContainer) {
             }
             composable("player/{bookId}", arguments = listOf(navArgument("bookId") { type = NavType.StringType })) { entry ->
                 val bookId = entry.arguments?.getString("bookId").orEmpty()
-                val title = container.libraryRepository.books.value.firstOrNull { it.id == bookId }?.title ?: bookId
-                // Placeholder: Task 8 implements the player screen.
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(title) }
+                PlayerScreen(bookId, container)
             }
             composable("settings/player") { PlayerSettingsScreen(container.playerSettings, onMessage = showMessage) }
         }

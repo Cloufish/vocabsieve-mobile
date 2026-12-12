@@ -1,0 +1,61 @@
+package app.vsmobile.ui.player
+
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import app.vsmobile.transcript.Cue
+import app.vsmobile.transcript.tokenize
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class TranscriptViewTest {
+    @get:Rule val rule = createComposeRule()
+
+    private val cues = listOf(
+        Cue(0, 1000, "Ich bin.", false),
+        Cue(1000, 2500, "Er fängt an.", false),
+    )
+
+    private fun show(
+        follow: FollowState = FollowState(),
+        onSeek: (Int) -> Unit = {},
+        onWord: (Int, Int, String) -> Unit = { _, _, _ -> },
+    ) = rule.setContent {
+        TranscriptView(cues, currentIndex = 0, follow = follow, onSeekToCue = onSeek, onWordTap = onWord)
+    }
+
+    @Test fun tappingAWordReportsCueTokenAndWord() {
+        val taps = mutableListOf<Triple<Int, Int, String>>()
+        show(onWord = { c, t, w -> taps += Triple(c, t, w) })
+        rule.onNodeWithText("fängt").performClick()
+        val expectedToken = tokenize("Er fängt an.").indexOfFirst { it.text == "fängt" }
+        assertEquals(listOf(Triple(1, expectedToken, "fängt")), taps)
+        rule.onNodeWithTag("word-1-$expectedToken").assertExists()
+    }
+
+    @Test fun tappingTimestampSeeksToCue() {
+        val seeks = mutableListOf<Int>()
+        show(onSeek = { seeks += it })
+        rule.onNodeWithTag("timestamp-1").performClick()
+        assertEquals(listOf(1), seeks)
+    }
+
+    @Test fun followButtonOnlyWhenNotFollowing() {
+        val follow = FollowState()
+        show(follow = follow)
+        rule.onAllNodesWithText("Follow").assertCountEquals(0)
+        rule.runOnUiThread { follow.onUserScroll() }
+        rule.waitForIdle()
+        rule.onAllNodesWithText("Follow").assertCountEquals(1)
+        rule.onNodeWithText("Follow").performClick()
+        rule.waitForIdle()
+        rule.onAllNodesWithText("Follow").assertCountEquals(0)
+    }
+}
