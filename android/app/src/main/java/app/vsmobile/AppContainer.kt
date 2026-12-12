@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.datastore.preferences.preferencesDataStore
 import androidx.room.Room
 import app.vsmobile.data.AppDatabase
+import app.vsmobile.data.MIGRATION_1_2
 import app.vsmobile.data.BookStateRepository
 import app.vsmobile.library.LibraryRepository
 import app.vsmobile.playback.PlayerConnection
@@ -32,7 +33,9 @@ class AppContainer(context: Context) {
     val ankiConnect = AnkiConnect(HttpTransport(), ankiSettings::apiUrlNow)
     val statusMonitor = StatusMonitor(ankiConnect, ankiSettings, appScope)
     val libraryRepository = LibraryRepository(appContext, playerSettings)
-    val database = Room.databaseBuilder(appContext, AppDatabase::class.java, "vsmobile.db").build()
+    val database = Room.databaseBuilder(appContext, AppDatabase::class.java, "vsmobile.db")
+        .addMigrations(MIGRATION_1_2)
+        .build()
     val bookStateRepository = BookStateRepository(database)
 
     /**
