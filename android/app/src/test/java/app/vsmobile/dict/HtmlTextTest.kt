@@ -14,4 +14,8 @@ class HtmlTextTest {
     @Test fun brAndEntities() {
         assertEquals("a & b\nc <d> \"e\" é", htmlToPlain("a &amp; b<br>c &lt;d&gt; &quot;e&quot; &#233;"))
     }
+
+    @Test fun scriptAndStyleContentsAreRemoved() {
+        assertEquals("a b", htmlToPlain("a <script>alert('x')</script><style>p{}</style>b").replace("  ", " "))
+    }
 }

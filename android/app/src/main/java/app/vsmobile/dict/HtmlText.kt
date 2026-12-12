@@ -1,6 +1,7 @@
 package app.vsmobile.dict
 
 private val BLOCK_TAG = Regex("<\\s*/?\\s*(br|p|ol|ul|li|div)\\b[^>]*>", RegexOption.IGNORE_CASE)
+private val SCRIPT_STYLE = Regex("<\\s*(script|style)\\b[^>]*>.*?<\\s*/\\s*\\1\\s*>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
 private val ANY_TAG = Regex("<[^>]*>")
 private val ENTITY = Regex("&(#x[0-9a-fA-F]+|#[0-9]+|[a-zA-Z]+);")
 
@@ -10,7 +11,7 @@ private val NAMED = mapOf(
 
 /** Plain text for card fields: block tags and `<br>` become newlines, other tags are dropped, entities decoded. */
 fun htmlToPlain(html: String): String {
-    val stripped = ANY_TAG.replace(BLOCK_TAG.replace(html, "\n"), "")
+    val stripped = ANY_TAG.replace(BLOCK_TAG.replace(SCRIPT_STYLE.replace(html, ""), "\n"), "")
     val decoded = ENTITY.replace(stripped) { m ->
         val e = m.groupValues[1]
         when {

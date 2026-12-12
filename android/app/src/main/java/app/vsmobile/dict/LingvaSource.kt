@@ -14,6 +14,7 @@ class LingvaSource(
     private val to: String = "en",
 ) : DictionarySource {
     override val name = NAME
+    override val usesSeparableCandidates = false
 
     override suspend fun lookup(term: String): LookupResult {
         return try {
@@ -31,7 +32,7 @@ class LingvaSource(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            LookupResult.Unavailable(name, reasonOf(e))
+            LookupResult.Unavailable(name, reasonOf(e), network = e is java.io.IOException)
         }
     }
 

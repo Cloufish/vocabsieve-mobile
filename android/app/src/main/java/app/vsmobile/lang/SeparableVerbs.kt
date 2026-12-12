@@ -15,20 +15,24 @@ object SeparableVerbs {
 
     private fun key(token: String) = normalizeWord(token).lowercase(Locale.ROOT)
 
-    // Common -en/-ern words that are not verbs; only consulted for the infinitive-equals-finite fallback.
-    private val NOT_VERBS = setOf(
-        "morgen", "gestern", "vorgestern", "übermorgen", "wegen", "neben", "zwischen",
-        "oben", "unten", "hinten", "außen", "innen",
-    )
+    private val PRONOUNS = setOf("ich", "du", "er", "sie", "es", "wir", "ihr", "man")
+
+    private fun nextToPronoun(tokens: List<String>, i: Int): Boolean =
+        listOf(i - 1, i + 1).any { it in tokens.indices && key(tokens[it]) in PRONOUNS }
 
     /**
-     * Lemmas of [token]. A form identical to its infinitive (wir/sie "fangen") has no table entry, so a
-     * verb-looking token without lemmas stands for itself.
+     * Lemmas of [token]. A form identical to its infinitive (wir/sie "fangen") has no table entry; when
+     * [allowSelf] the lowercased verb-looking token then stands for itself.
      */
-    private suspend fun lemmasWithSelf(token: String, lemmasOf: suspend (String) -> List<String>): List<String> {
+    private suspend fun lemmasWithSelf(
+        token: String,
+        allowSelf: Boolean,
+        lemmasOf: suspend (String) -> List<String>,
+    ): List<String> {
         val w = normalizeWord(token)
         val l = lemmasOf(w)
-        return if (l.isEmpty() && w.length >= 5 && isVerbLike(w) && w !in NOT_VERBS) listOf(w) else l
+        val lower = w.lowercase(Locale.ROOT)
+        return if (l.isEmpty() && allowSelf && isVerbLike(lower)) listOf(lower) else l
     }
 
     /**
@@ -46,15 +50,19 @@ object SeparableVerbs {
         if (tappedKey in PARTICLES) {
             val others = sentenceTokens.indices.filter { it != tappedIdx }
                 .sortedBy { if (tappedIdx < 0) it else kotlin.math.abs(it - tappedIdx) }
+            // Self-lemma only for the earliest pronoun-adjacent verb-looking token with no table entry
+            // (the finite verb in V2/V1 order), so "wir morgen an" does not yield "anmorgen".
+            val selfIdx = sentenceTokens.indices.filter { it != tappedIdx && nextToPronoun(sentenceTokens, it) }
+                .firstOrNull { lemmasWithSelf(sentenceTokens[it], true, lemmasOf).let { l -> l.isNotEmpty() && lemmasOf(normalizeWord(sentenceTokens[it])).isEmpty() } }
             for (i in others) {
-                for (l in lemmasWithSelf(sentenceTokens[i], lemmasOf)) {
+                for (l in lemmasWithSelf(sentenceTokens[i], i == selfIdx, lemmasOf)) {
                     if (isVerbLike(l)) out.add(tappedKey + l)
                 }
             }
         } else {
             val particles = if (tappedIdx < 0) emptyList() else
                 sentenceTokens.drop(tappedIdx + 1).map { key(it) }.filter { it in PARTICLES }
-            for (l in lemmasWithSelf(tapped, lemmasOf).filter(::isVerbLike)) {
+            for (l in lemmasWithSelf(tapped, true, lemmasOf).filter(::isVerbLike)) {
                 for (p in particles) out.add(p + l)
                 out.add(l)
             }

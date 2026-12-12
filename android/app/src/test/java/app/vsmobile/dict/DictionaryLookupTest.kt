@@ -71,4 +71,33 @@ class DictionaryLookupTest {
         assertEquals(2, firstFoundIndex(r))
         assertEquals(0, firstFoundIndex(listOf(LookupResult.NotFound("b"))))
     }
+
+    @Test fun translatorOnlyGetsLemmaForms() = runBlocking {
+        val tr = object : DictionarySource {
+            val terms = mutableListOf<String>()
+            override val name = "T"
+            override val usesSeparableCandidates = false
+            override suspend fun lookup(term: String): LookupResult {
+                terms += term
+                return LookupResult.NotFound("T")
+            }
+        }
+        DictionaryLookup(mapOf("T" to tr), lemmatizer)
+            .lookupGroup(listOf("T"), "läuft", listOf("Er", "läuft", "an"), LemmaPolicy.LEMMA_FIRST)
+        assertEquals(listOf("laufen", "läuft"), tr.terms)
+    }
+
+    @Test fun networkFailureStopsFurtherTerms() = runBlocking {
+        var calls = 0
+        val down = object : DictionarySource {
+            override val name = "D"
+            override suspend fun lookup(term: String): LookupResult {
+                calls++
+                return LookupResult.Unavailable("D", "timeout", network = true)
+            }
+        }
+        DictionaryLookup(mapOf("D" to down), lemmatizer)
+            .lookupGroup(listOf("D"), "läuft", listOf("Er", "läuft"), LemmaPolicy.LEMMA_FIRST)
+        assertEquals(1, calls)
+    }
 }

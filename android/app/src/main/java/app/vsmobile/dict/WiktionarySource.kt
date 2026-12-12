@@ -27,7 +27,7 @@ class WiktionarySource(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            LookupResult.Unavailable(name, reasonOf(e))
+            LookupResult.Unavailable(name, reasonOf(e), network = e is java.io.IOException)
         }
     }
 
@@ -43,7 +43,7 @@ class WiktionarySource(
             if (defs.isEmpty()) continue
             val pos = o["partOfSpeech"]?.jsonPrimitive?.contentOrNull.orEmpty()
             sb.append("<i>").append(escapeHtml(pos)).append("</i><ol>")
-            defs.forEach { sb.append("<li>").append(it).append("</li>") }
+            defs.forEach { sb.append("<li>").append(sanitizeDefinitionHtml(it)).append("</li>") }
             sb.append("</ol>")
         }
         return if (sb.isEmpty()) LookupResult.NotFound(name)
@@ -54,3 +54,11 @@ class WiktionarySource(
         const val NAME = "Wiktionary (English)"
     }
 }
+
+private val BLOCKS = Regex("<\\s*(script|style)\\b[^>]*>.*?<\\s*/\\s*\\1\\s*>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+private val LOOSE = Regex("<\\s*/?\\s*(script|style|link)\\b[^>]*>", RegexOption.IGNORE_CASE)
+private val DROPPED_ATTRS = Regex("\\s+(href|style|on[a-z]+)\\s*=\\s*(\"[^\"]*\"|'[^']*'|[^\\s>]+)", RegexOption.IGNORE_CASE)
+
+/** Removes script/style/link elements and href/style/on* attributes; link text is kept. */
+internal fun sanitizeDefinitionHtml(html: String): String =
+    DROPPED_ATTRS.replace(LOOSE.replace(BLOCKS.replace(html, ""), ""), "")

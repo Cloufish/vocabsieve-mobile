@@ -44,4 +44,22 @@ class WiktionarySourceTest {
         WiktionarySource(http).lookup("zu Hause")
         assertEquals("https://en.wiktionary.org/api/rest_v1/page/definition/zu_Hause", http.urls.single())
     }
+
+    @Test fun http500IsUnavailable() = runBlocking {
+        val r = WiktionarySource(FakeHttp { HttpResponse(500, "oops") }).lookup("laufen")
+        assertEquals(LookupResult.Unavailable("Wiktionary (English)", "HTTP 500"), r)
+    }
+
+    @Test fun umlautIsPercentEncoded() = runBlocking {
+        val http = FakeHttp { HttpResponse(404, "") }
+        WiktionarySource(http).lookup("läuft")
+        assertEquals("https://en.wiktionary.org/api/rest_v1/page/definition/l%C3%A4uft", http.urls.single())
+    }
+
+    @Test fun htmlIsSanitized() = runBlocking {
+        val body = """{"de":[{"partOfSpeech":"Verb","definitions":[{"definition":"to <a href=\"javascript:x()\" onclick=\"y()\" style=\"c:red\">walk</a><script>alert(1)</script><style>a{}</style><link rel=\"x\" href=\"u\">!"}]}]}"""
+        val html = (WiktionarySource(FakeHttp { HttpResponse(200, body) }).lookup("laufen") as LookupResult.Found)
+            .definitions.single().html
+        assertEquals("<i>Verb</i><ol><li>to <a>walk</a>!</li></ol>", html)
+    }
 }

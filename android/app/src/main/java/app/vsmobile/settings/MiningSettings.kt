@@ -84,7 +84,7 @@ class MiningSettings(private val dataStore: DataStore<Preferences>) {
     suspend fun setGroup2(l: List<String>) { dataStore.edit { it[group2Key] = l.joinToString("\n") } }
     suspend fun setGroup2Enabled(b: Boolean) { dataStore.edit { it[group2EnabledKey] = b } }
     suspend fun setLemmaPolicy(p: LemmaPolicy) { dataStore.edit { it[lemmaPolicyKey] = p.name } }
-    suspend fun setLingvaUrl(s: String) { dataStore.edit { it[lingvaUrlKey] = s.trim().trimEnd('/') } }
+    suspend fun setLingvaUrl(s: String) { dataStore.edit { it[lingvaUrlKey] = s.trim().trimEnd('/').ifEmpty { MiningPrefs().lingvaUrl } } }
     suspend fun setBoldWord(b: Boolean) { dataStore.edit { it[boldWordKey] = b } }
     suspend fun setCapitalizeFirst(b: Boolean) { dataStore.edit { it[capitalizeFirstKey] = b } }
     suspend fun setClipPaddingMs(n: Int) { dataStore.edit { it[clipPaddingKey] = n } }

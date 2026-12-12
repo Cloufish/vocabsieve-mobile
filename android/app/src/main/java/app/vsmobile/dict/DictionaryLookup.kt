@@ -23,11 +23,14 @@ class DictionaryLookup(
         useLemma: Boolean = true,
     ): List<LookupResult> = coroutineScope {
         val normalized = normalizeWord(word)
-        val terms = if (normalized.isEmpty()) emptyList() else termsFor(normalized, sentenceTokens, policy, useLemma)
+        val forms = if (normalized.isEmpty()) emptyList() else formTerms(normalized, policy, useLemma)
+        val separable = if (normalized.isEmpty() || !useLemma || policy == LemmaPolicy.ORIGINAL_ONLY) emptyList()
+        else SeparableVerbs.candidates(normalized, sentenceTokens, ::lemmasOf)
+        val allTerms = (separable + forms).distinct()
         names.map { name ->
             async {
                 val source = sources[name] ?: return@async LookupResult.NotInstalled(name)
-                lookupFirst(source, terms)
+                lookupFirst(source, if (source.usesSeparableCandidates) allTerms else forms)
             }
         }.awaitAll()
     }
@@ -41,24 +44,18 @@ class DictionaryLookup(
             emptyList()
         }
 
-    private suspend fun termsFor(
-        word: String,
-        sentenceTokens: List<String>,
-        policy: LemmaPolicy,
-        useLemma: Boolean,
-    ): List<String> {
-        if (!useLemma) return listOf(word)
-        val separable = if (policy == LemmaPolicy.ORIGINAL_ONLY) emptyList()
-        else SeparableVerbs.candidates(word, sentenceTokens, ::lemmasOf)
-        return (separable + lookupForms(word, lemmasOf(word), policy)).distinct()
-    }
+    private suspend fun formTerms(word: String, policy: LemmaPolicy, useLemma: Boolean): List<String> =
+        if (!useLemma) listOf(word) else lookupForms(word, lemmasOf(word), policy)
 
     private suspend fun lookupFirst(source: DictionarySource, terms: List<String>): LookupResult {
         var unavailable: LookupResult.Unavailable? = null
         for (t in terms) {
             when (val r = source.lookup(t)) {
                 is LookupResult.Found -> return r
-                is LookupResult.Unavailable -> unavailable = r
+                is LookupResult.Unavailable -> {
+                    unavailable = r
+                    if (r.network) return r
+                }
                 else -> {}
             }
         }

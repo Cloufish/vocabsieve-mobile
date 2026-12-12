@@ -37,13 +37,23 @@ class SeparableVerbsTest {
 
 class SeparableVerbsInfinitiveFormTest {
     private val none: suspend (String) -> List<String> = { emptyList() }
-    private val sentence = listOf("Sie", "fangen", "morgen", "an")
 
     @Test fun formEqualToInfinitiveIsItsOwnLemma() = runBlocking {
-        assertEquals(listOf("anfangen", "fangen"), SeparableVerbs.candidates("fangen", sentence, none))
+        assertEquals(listOf("anfangen", "fangen"),
+            SeparableVerbs.candidates("fangen", listOf("Sie", "fangen", "morgen", "an"), none))
     }
 
     @Test fun particleFindsFormEqualToInfinitive() = runBlocking {
-        assertEquals(listOf("anfangen"), SeparableVerbs.candidates("an", sentence, none))
+        assertEquals(listOf("anfangen"), SeparableVerbs.candidates("an", listOf("Sie", "fangen", "morgen", "an"), none))
+    }
+
+    @Test fun capitalisedSentenceInitialVerb() = runBlocking {
+        assertEquals(listOf("anfangen"), SeparableVerbs.candidates("an", listOf("Fangen", "wir", "morgen", "an"), none))
+        assertEquals(listOf("mitgehen"), SeparableVerbs.candidates("mit", listOf("Gehen", "wir", "mit?"), none))
+    }
+
+    @Test fun nonVerbBetweenIsNotUsed() = runBlocking {
+        val r = SeparableVerbs.candidates("an", listOf("Sie", "fangen", "gegen", "Abend", "an"), none)
+        assertEquals(listOf("anfangen"), r)
     }
 }

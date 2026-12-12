@@ -46,4 +46,10 @@ class MiningSettingsTest {
         assertEquals(400, p.clipPaddingMs)
         assertEquals(false, p.boldWord)
     }
+
+    @Test fun blankLingvaUrlStoresDefault() = runTest {
+        settings.setLingvaUrl("https://x.example")
+        settings.setLingvaUrl("  /")
+        assertEquals("https://lingva.lunar.icu", settings.prefs.first().lingvaUrl)
+    }
 }

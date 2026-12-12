@@ -1,7 +1,8 @@
 package app.vsmobile.dict
 
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
@@ -13,7 +14,8 @@ sealed class LookupResult {
 
     data class Found(override val source: String, val definitions: List<Definition>) : LookupResult()
     data class NotFound(override val source: String) : LookupResult()
-    data class Unavailable(override val source: String, val reason: String) : LookupResult()
+    /** [network] is true for IO failures (timeout, no connection): further terms are not worth trying. */
+    data class Unavailable(override val source: String, val reason: String, val network: Boolean = false) : LookupResult()
 
     /** A local dictionary name that has not been imported (A4 adds import). */
     data class NotInstalled(override val source: String) : LookupResult()
@@ -22,6 +24,9 @@ sealed class LookupResult {
 interface DictionarySource {
     val name: String
     suspend fun lookup(term: String): LookupResult
+
+    /** False for sources (translators) that return something for any string, so bogus separable terms must not be tried. */
+    val usesSeparableCandidates: Boolean get() = true
 }
 
 data class HttpResponse(val code: Int, val body: String)
@@ -32,10 +37,10 @@ interface HttpGet {
 }
 
 class HttpUrlGet : HttpGet {
-    override suspend fun get(url: String, timeoutMs: Int): HttpResponse = withContext(Dispatchers.IO) {
+    override suspend fun get(url: String, timeoutMs: Int): HttpResponse = coroutineScope {
         val conn = URL(url).openConnection() as? HttpURLConnection
             ?: throw IOException("Unsupported URL scheme: $url")
-        try {
+        val call = async(Dispatchers.IO) {
             conn.requestMethod = "GET"
             conn.connectTimeout = timeoutMs
             conn.readTimeout = timeoutMs
@@ -44,7 +49,11 @@ class HttpUrlGet : HttpGet {
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             HttpResponse(code, stream?.use { it.readBytes().toString(Charsets.UTF_8) } ?: "")
+        }
+        try {
+            call.await()
         } finally {
+            // On cancellation this also unblocks the IO thread stuck in connect/read.
             conn.disconnect()
         }
     }

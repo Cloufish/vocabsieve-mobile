@@ -32,4 +32,10 @@ class LingvaSourceTest {
         LingvaSource(http, { base }).lookup("zu Hause")
         assertEquals("https://lingva.lunar.icu/api/v1/de/en/zu%20Hause", http.urls.single())
     }
+
+    @Test fun umlautIsPercentEncoded() = runBlocking {
+        val http = FakeHttp { HttpResponse(200, """{"translation":"runs"}""") }
+        LingvaSource(http, { base }).lookup("läuft")
+        assertEquals("https://lingva.lunar.icu/api/v1/de/en/l%C3%A4uft", http.urls.single())
+    }
 }
