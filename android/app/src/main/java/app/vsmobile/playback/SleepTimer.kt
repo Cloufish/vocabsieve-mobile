@@ -14,3 +14,18 @@ class SleepTimer(private val clock: () -> Long) {
 
     fun isExpired(): Boolean = deadline?.let { clock() > it } ?: false
 }
+
+/** The timer plus the "end of chapter" flag, which exclude each other; a cancel (no duration, no flag) clears both. */
+class SleepState(clock: () -> Long) {
+    val timer = SleepTimer(clock)
+    var endOfChapter = false
+        private set
+
+    fun apply(durationMs: Long, endOfChapter: Boolean) {
+        timer.cancel()
+        this.endOfChapter = endOfChapter
+        if (!endOfChapter && durationMs > 0) timer.start(durationMs)
+    }
+
+    fun clearEndOfChapter() { endOfChapter = false }
+}

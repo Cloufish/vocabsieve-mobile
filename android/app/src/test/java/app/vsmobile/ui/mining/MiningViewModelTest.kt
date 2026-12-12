@@ -68,8 +68,8 @@ class MiningViewModelTest {
 
     private var cutGate: java.util.concurrent.CountDownLatch? = null
 
-    private fun vm(io: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.Unconfined): MiningViewModel = MiningViewModel(
-        request,
+    private fun vm(io: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.Unconfined, req: MiningRequest = request): MiningViewModel = MiningViewModel(
+        req,
         MiningDeps(
             miningPrefs = { miningPrefs },
             ankiPrefs = { AnkiPrefs() },
@@ -292,5 +292,46 @@ class MiningViewModelTest {
 
     @Test fun webLookupEncodesTheWord() {
         assertEquals("https://x/wiki/gro%C3%9F#German", webLookupUrl("https://x/wiki/@@@@#German", "groß"))
+    }
+
+    // ---- Task 7: selection, bookmarks, mine-this-moment ----
+
+    @Test fun multiWordSelectionPrefillsTheWordAndTurnsLemmaOff() = runTest {
+        val sel = request.copy(selection = "läuft schnell")
+        val vm = vm(req = sel)
+        advanceUntilIdle()
+        assertEquals("läuft schnell", vm.state.value.word)
+        assertFalse(vm.state.value.useLemma)
+        assertTrue(lookups.isNotEmpty() && lookups.all { it.word == "läuft schnell" && !it.useLemma })
+    }
+
+    @Test fun emptySelectionLeavesTheWordBlankAndSkipsLookups() = runTest {
+        val vm = vm(req = request.copy(selection = ""))
+        advanceUntilIdle()
+        assertEquals("", vm.state.value.word)
+        assertTrue(lookups.isEmpty())
+        assertFalse(vm.state.value.group1Loading)
+        assertFalse(vm.state.value.group2Loading)
+    }
+
+    @Test fun unverifiedRequestAddsTheTagOnceAndKeepsTheOthers() = runTest {
+        val vm = vm(req = request.copy(unverified = true))
+        advanceUntilIdle()
+        vm.setTags("vocabsieve extra")
+        vm.addNote(force = true)
+        advanceUntilIdle()
+        assertEquals(listOf("vocabsieve", "extra", "Testbuch", "vs-unverified"), enqueued.single().draft.tags)
+    }
+
+    @Test fun emptySentenceMomentStillCutsItsClipFromTheCueRange() = runTest {
+        val moment = request.copy(sentence = "", selection = "", cueStartMs = 0, cueEndMs = 5_000, unverified = true)
+        val vm = vm(req = moment)
+        advanceUntilIdle()
+        assertEquals(0L to 5_250L, cuts.last()) // start clamped at 0
+        assertNotNull(vm.state.value.file)
+        vm.setSentence("Hallo")
+        vm.addNote(force = true)
+        advanceUntilIdle()
+        assertNotNull(enqueued.single().draft.clipFile)
     }
 }

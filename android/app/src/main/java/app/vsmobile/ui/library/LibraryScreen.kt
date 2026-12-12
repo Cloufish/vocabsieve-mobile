@@ -42,6 +42,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import app.vsmobile.library.Book
+import app.vsmobile.library.embeddedCover
 import app.vsmobile.library.TranscriptStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -124,8 +125,13 @@ internal fun initials(title: String): String =
 private fun Cover(book: Book) {
     val context = LocalContext.current
     val bitmap by produceState<Bitmap?>(null, book.coverUri) {
-        val uri = book.coverUri ?: return@produceState
-        value = withContext(Dispatchers.IO) { loadThumbnail(context, Uri.parse(uri), 160) }
+        // Folder image first; otherwise the picture embedded in the first mp3, resolved here so the scan stays fast.
+        val uri = book.coverUri?.let(Uri::parse)
+            ?: book.chapters.firstOrNull()?.let { ch ->
+                embeddedCover(context, Uri.parse(ch.mp3Uri), context.cacheDir, book.id)?.let(Uri::fromFile)
+            }
+            ?: return@produceState
+        value = withContext(Dispatchers.IO) { loadThumbnail(context, uri, 160) }
     }
     val shape = RoundedCornerShape(8.dp)
     val bmp = bitmap

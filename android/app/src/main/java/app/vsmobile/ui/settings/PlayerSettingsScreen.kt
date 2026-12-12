@@ -26,14 +26,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.vsmobile.settings.MiningPrefs
+import app.vsmobile.settings.MiningSettings
 import app.vsmobile.settings.PlayerPrefs
 import app.vsmobile.settings.PlayerSettings
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 @Composable
-fun PlayerSettingsScreen(settings: PlayerSettings, onMessage: (String) -> Unit, modifier: Modifier = Modifier) {
+fun PlayerSettingsScreen(settings: PlayerSettings, miningSettings: MiningSettings, onMessage: (String) -> Unit, modifier: Modifier = Modifier) {
     val prefs by settings.prefs.collectAsStateWithLifecycle(initialValue = PlayerPrefs(emptyList()))
+    val mining by miningSettings.prefs.collectAsStateWithLifecycle(initialValue = MiningPrefs())
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val picker = rememberRootPicker(
@@ -43,6 +46,7 @@ fun PlayerSettingsScreen(settings: PlayerSettings, onMessage: (String) -> Unit, 
     // Local slider state so dragging is smooth; persisted when the drag finishes.
     var skip by remember(prefs.skipSeconds) { mutableFloatStateOf(prefs.skipSeconds.toFloat()) }
     var speed by remember(prefs.defaultSpeed) { mutableFloatStateOf(prefs.defaultSpeed) }
+    var lastN by remember(mining.lastNSeconds) { mutableFloatStateOf(mining.lastNSeconds.toFloat()) }
 
     Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Library folders", style = MaterialTheme.typography.titleMedium)
@@ -88,5 +92,19 @@ fun PlayerSettingsScreen(settings: PlayerSettings, onMessage: (String) -> Unit, 
             Text("Pause after tapping a word", Modifier.weight(1f))
             Switch(checked = prefs.autoPauseOnTap, onCheckedChange = { b -> scope.launch { settings.setAutoPause(b) } })
         }
+
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Headset \"next\" button mines the current sentence", Modifier.weight(1f))
+            Switch(checked = mining.headsetNextMines, onCheckedChange = { b -> scope.launch { miningSettings.setHeadsetNextMines(b) } })
+        }
+
+        Text("\"Mine this moment\" length: ${lastN.roundToInt()} s")
+        Slider(
+            value = lastN,
+            onValueChange = { lastN = it },
+            onValueChangeFinished = { scope.launch { miningSettings.setLastNSeconds(lastN.roundToInt()) } },
+            valueRange = 5f..60f,
+            steps = 54,
+        )
     }
 }

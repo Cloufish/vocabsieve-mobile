@@ -6,6 +6,8 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import app.vsmobile.transcript.WordSpan
 import app.vsmobile.transcript.Cue
 import app.vsmobile.transcript.tokenize
 import org.junit.Assert.assertEquals
@@ -57,5 +59,30 @@ class TranscriptViewTest {
         rule.onNodeWithText("Follow").performClick()
         rule.waitForIdle()
         rule.onAllNodesWithText("Follow").assertCountEquals(0)
+    }
+
+    @Test fun longPressAndDragSelectsAdjacentWordsAndReportsTheSpanOnRelease() {
+        val spans = mutableListOf<WordSpan>()
+        val taps = mutableListOf<String>()
+        rule.setContent {
+            TranscriptView(
+                cues, currentIndex = 0, follow = FollowState(), onSeekToCue = {},
+                onWordTap = { _, _, w -> taps += w }, onSelection = { spans += it },
+            )
+        }
+        val tokens = tokenize("Er fängt an.")
+        val first = tokens.indexOfFirst { it.text == "Er" }
+        val last = tokens.indexOfFirst { it.text == "an" }
+        val cue = rule.onNodeWithTag("cue-1").fetchSemanticsNode().boundsInRoot
+        val start = rule.onNodeWithTag("word-1-$first").fetchSemanticsNode().boundsInRoot.center - cue.topLeft
+        val end = rule.onNodeWithTag("word-1-$last").fetchSemanticsNode().boundsInRoot.center - cue.topLeft
+        rule.onNodeWithTag("cue-1").performTouchInput { down(start) }
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.onNodeWithTag("cue-1").performTouchInput { moveTo(end) }
+        rule.waitForIdle()
+        rule.onNodeWithTag("cue-1").performTouchInput { up() }
+        rule.waitForIdle()
+        assertEquals(listOf(WordSpan(1, 0, 2)), spans)
+        assertEquals(emptyList<String>(), taps)
     }
 }

@@ -1,0 +1,69 @@
+package app.vsmobile.ui.player
+
+import app.vsmobile.data.Bookmark
+import app.vsmobile.library.Book
+import app.vsmobile.library.Chapter
+import app.vsmobile.library.TranscriptStatus
+import app.vsmobile.transcript.Cue
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MiningRequestsTest {
+    private val book = Book(
+        "b", "Buch",
+        listOf(
+            Chapter("c0", "content://0.mp3", null, TranscriptStatus.MISSING),
+            Chapter("c1", "content://1.mp3", null, TranscriptStatus.READY),
+        ),
+        null,
+    )
+    private val cues = listOf(Cue(0, 4000, "Eins.", false), Cue(4000, 9000, "Er fängt an.", true))
+    private fun bookmark(pos: Long, chapter: Int = 1, name: String = "c1") =
+        Bookmark(1, "b", chapter, name, pos, null, 0)
+
+    @Test fun momentRequestCoversTheLastNSecondsAndIsUnverified() {
+        val r = momentRequest(book, 1, 30_000, 10)
+        assertEquals("", r.sentence)
+        assertEquals("", r.selection)
+        assertEquals(20_000L, r.cueStartMs)
+        assertEquals(30_000L, r.cueEndMs)
+        assertEquals(1, r.chapterIndex)
+        assertTrue(r.unverified)
+    }
+
+    @Test fun momentRequestClampsTheStartAtZero() {
+        val r = momentRequest(book, 0, 3_000, 10)
+        assertEquals(0L, r.cueStartMs)
+        assertEquals(3_000L, r.cueEndMs)
+    }
+
+    @Test fun bookmarkInsideACueOpensThatCueWithEmptySelection() {
+        val r = bookmarkRequest(book, bookmark(5_000), cues, 10)
+        assertEquals("Er fängt an.", r.sentence)
+        assertEquals(4000L, r.cueStartMs)
+        assertEquals(9000L, r.cueEndMs)
+        assertEquals("", r.selection)
+        assertTrue(r.maybePartial)
+        assertFalse(r.unverified)
+        assertEquals(1, r.chapterIndex)
+    }
+
+    @Test fun bookmarkWithoutACueFallsBackToMineThisMoment() {
+        val before = bookmark(5_000)
+        assertTrue(bookmarkRequest(book, before, null, 10).unverified)
+        val r = bookmarkRequest(book, bookmark(5_000), emptyList(), 10)
+        assertEquals("", r.sentence)
+        assertEquals(0L, r.cueStartMs)
+        assertEquals(5_000L, r.cueEndMs)
+        assertTrue(r.unverified)
+        val early = bookmarkRequest(book, bookmark(100), listOf(Cue(500, 900, "x", false)), 10)
+        assertTrue(early.unverified)
+    }
+
+    @Test fun bookmarkFindsItsChapterByNameWhenIndicesShifted() {
+        val r = bookmarkRequest(book, bookmark(5_000, chapter = 7, name = "c1"), cues, 10)
+        assertEquals(1, r.chapterIndex)
+    }
+}

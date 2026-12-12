@@ -145,6 +145,12 @@ fun MiningSheetContent(state: MiningUiState, request: MiningRequest, actions: Mi
             modifier = Modifier.fillMaxWidth().testTag("sentence"),
         )
         Text(boldSelection(state.sentence, request.selection), style = MaterialTheme.typography.bodyMedium)
+        if (request.unverified) {
+            Text(
+                "Check the sentence \u2014 no transcript for this moment",
+                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error,
+            )
+        }
         if (request.maybePartial) {
             Text("May be part of a sentence", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary)
         }
@@ -204,7 +210,7 @@ fun MiningSheetContent(state: MiningUiState, request: MiningRequest, actions: Mi
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Button(onClick = { actions.onAdd(false) }, enabled = !state.adding) { Text("Add note") }
+            Button(onClick = { actions.onAdd(false) }, enabled = !state.adding && state.sentence.isNotBlank()) { Text("Add note") }
             OutlinedButton(onClick = actions.onViewLast) { Text("View last note") }
             TextButton(onClick = actions.onClear) { Text("🗑") }
         }

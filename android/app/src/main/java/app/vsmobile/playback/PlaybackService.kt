@@ -30,6 +30,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
@@ -51,10 +53,10 @@ class PlaybackService : MediaSessionService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, e -> Log.e("PlaybackService", "coroutine failed", e) })
     private var session: MediaSession? = null
     private lateinit var player: ExoPlayer
-    private val sleepTimer = SleepTimer(SystemClock::elapsedRealtime)
-    private var sleepEndOfChapter = false
+    private val sleep = SleepState(SystemClock::elapsedRealtime)
     private var lastPublishedRemaining: Long? = -2
     private var lastPublishedFlag = false
+    @Volatile private var headsetNextMines = false
 
     private val container get() = (application as VsApp).container
 
@@ -90,12 +92,13 @@ class PlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
         player.addListener(playerListener)
+        scope.launch { container.miningSettings.prefs.map { it.headsetNextMines }.distinctUntilChanged().collect { headsetNextMines = it } }
 
         val bookmarkButton = CommandButton.Builder(CommandButton.ICON_BOOKMARK_UNFILLED)
             .setDisplayName("Bookmark")
             .setSessionCommand(SessionCommand(ACTION_BOOKMARK_SENTENCE, Bundle.EMPTY))
             .build()
-        session = MediaSession.Builder(this, player)
+        session = MediaSession.Builder(this, HeadsetNextPlayer(player, { headsetNextMines }, ::bookmarkFromHeadset))
             .setCallback(sessionCallback)
             .setSessionActivity(
                 PendingIntent.getActivity(
@@ -141,27 +144,27 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun clearEndOfChapterSleep() {
-        sleepEndOfChapter = false
+        sleep.clearEndOfChapter()
         player.pauseAtEndOfMediaItems = false
     }
 
     private suspend fun tick() {
         saver.onTick(player.isPlaying, player.currentMediaItemIndex, player.currentPosition)
-        if (sleepTimer.isExpired()) {
-            sleepTimer.cancel()
+        if (sleep.timer.isExpired()) {
+            sleep.timer.cancel()
             player.pause()
         }
         publishSleepState()
     }
 
     private fun publishSleepState() {
-        val remaining = sleepTimer.remainingMs()
-        if (remaining == lastPublishedRemaining && sleepEndOfChapter == lastPublishedFlag) return
+        val remaining = sleep.timer.remainingMs()
+        if (remaining == lastPublishedRemaining && sleep.endOfChapter == lastPublishedFlag) return
         lastPublishedRemaining = remaining
-        lastPublishedFlag = sleepEndOfChapter
+        lastPublishedFlag = sleep.endOfChapter
         session?.setSessionExtras(Bundle().apply {
             putLong(SESSION_EXTRA_SLEEP_REMAINING, remaining ?: -1L)
-            putBoolean(SESSION_EXTRA_SLEEP_END_OF_CHAPTER, sleepEndOfChapter)
+            putBoolean(SESSION_EXTRA_SLEEP_END_OF_CHAPTER, sleep.endOfChapter)
         })
     }
 
@@ -185,10 +188,8 @@ class PlaybackService : MediaSessionService() {
                 ACTION_SET_SLEEP -> {
                     val ms = args.getLong(EXTRA_SLEEP_MS, -1L)
                     val endOfChapter = args.getBoolean(EXTRA_SLEEP_END_OF_CHAPTER, false)
-                    sleepTimer.cancel()
-                    sleepEndOfChapter = endOfChapter
+                    sleep.apply(ms, endOfChapter)
                     player.pauseAtEndOfMediaItems = endOfChapter
-                    if (!endOfChapter && ms > 0) sleepTimer.start(ms)
                     publishSleepState()
                 }
                 else -> return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED))
@@ -203,6 +204,11 @@ class PlaybackService : MediaSessionService() {
         val name = chapterNameAt(chapter)
         val position = player.currentPosition
         scope.launch { container.bookStateRepository.addBookmark(bookId, chapter, name, position, cueText) }
+    }
+
+    private fun bookmarkFromHeadset() {
+        addBookmark(null)
+        android.widget.Toast.makeText(this, "Bookmarked", android.widget.Toast.LENGTH_SHORT).show()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session

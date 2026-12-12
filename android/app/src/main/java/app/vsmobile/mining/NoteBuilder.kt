@@ -64,7 +64,7 @@ object NoteBuilder {
             listOf(MediaAttachment(imageFilename, imageBase64, listOf(f.image)))
         } else emptyList()
 
-        val tags = draft.tags + if (draft.unverified) listOf(UNVERIFIED_TAG) else emptyList()
+        val tags = (draft.tags + if (draft.unverified) listOf(UNVERIFIED_TAG) else emptyList()).distinct()
         return NewNote(deck, anki.noteType, fields, tags, audio, picture)
     }
 }

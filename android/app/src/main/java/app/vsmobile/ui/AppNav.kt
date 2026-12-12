@@ -94,7 +94,7 @@ fun AppNav(container: AppContainer) {
                 val bookId = entry.arguments?.getString("bookId").orEmpty()
                 PlayerScreen(bookId, container, onMessage = showMessage)
             }
-            composable("settings/player") { PlayerSettingsScreen(container.playerSettings, onMessage = showMessage) }
+            composable("settings/player") { PlayerSettingsScreen(container.playerSettings, container.miningSettings, onMessage = showMessage) }
             composable("settings") {
                 SettingsHome(onOpenPlayer = { nav.navigate("settings/player") }, onOpenAnki = { nav.navigate("settings/anki") })
             }

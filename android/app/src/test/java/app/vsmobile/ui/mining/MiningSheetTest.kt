@@ -5,6 +5,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -89,5 +90,18 @@ class MiningSheetTest {
         rule.onNodeWithText("Deck: G::Deck").assertExists()
         rule.onNodeWithText("Possible duplicate \u2014 add anyway?").assertExists()
         rule.onNodeWithText("Add anyway").assertExists()
+    }
+
+    @Test fun unverifiedRequestShowsTheWarningAndAddNoteNeedsASentence() {
+        val moment = request().copy(sentence = "", selection = "", unverified = true)
+        show(moment, MiningUiState(sentence = "", group1Loading = false, group2Loading = false))
+        rule.onNodeWithText("Check the sentence \u2014 no transcript for this moment").assertExists()
+        rule.onNodeWithText("Add note").assertIsNotEnabled()
+    }
+
+    @Test fun addNoteIsEnabledWithASentenceAndNoWarningWhenVerified() {
+        show(initial = MiningUiState(sentence = "Er l\u00e4uft.", group1Loading = false, group2Loading = false))
+        rule.onAllNodesWithText("Check the sentence \u2014 no transcript for this moment").assertCountEquals(0)
+        rule.onNodeWithText("Add note").assertIsEnabled()
     }
 }

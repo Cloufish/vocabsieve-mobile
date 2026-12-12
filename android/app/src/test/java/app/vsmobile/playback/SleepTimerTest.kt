@@ -26,3 +26,24 @@ class SleepTimerTest {
         assertFalse(timer.isExpired())
     }
 }
+
+class SleepStateTest {
+    private var now = 0L
+    private val state = SleepState { now }
+
+    @Test fun endOfChapterFlagIsClearedByACancelAsSentWhenAnotherBookOpens() {
+        state.apply(durationMs = -1, endOfChapter = true)
+        assertTrue(state.endOfChapter)
+        state.apply(durationMs = -1, endOfChapter = false)
+        assertFalse(state.endOfChapter)
+        assertNull(state.timer.remainingMs())
+    }
+
+    @Test fun countdownAndEndOfChapterAreExclusive() {
+        state.apply(durationMs = 5_000, endOfChapter = false)
+        assertEquals(5_000L, state.timer.remainingMs())
+        state.apply(durationMs = 5_000, endOfChapter = true)
+        assertTrue(state.endOfChapter)
+        assertNull(state.timer.remainingMs())
+    }
+}

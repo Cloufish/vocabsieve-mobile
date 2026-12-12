@@ -12,6 +12,7 @@ import app.vsmobile.library.Book
 import app.vsmobile.mining.ClipResult
 import app.vsmobile.mining.NoteBuilder
 import app.vsmobile.mining.NoteDraft
+import app.vsmobile.mining.UNVERIFIED_TAG
 import app.vsmobile.mining.clipWindow
 import app.vsmobile.mining.resolveDeck
 import app.vsmobile.mining.suggestedBookDeck
@@ -54,7 +55,10 @@ data class MiningRequest(
     val sentenceTokens: List<String>,
     val maybePartial: Boolean,
     val unverified: Boolean = false,
-)
+) {
+    /** Two or more words selected (a phrase): no lemma, and the word field starts as the phrase itself. */
+    val isMultiWord: Boolean get() = app.vsmobile.transcript.tokenize(selection).count { it.isWord } >= 2
+}
 
 data class MiningUiState(
     val prefs: MiningPrefs = MiningPrefs(),
@@ -143,6 +147,8 @@ class MiningViewModel(
     private val _state = MutableStateFlow(
         MiningUiState(
             sentence = request.sentence,
+            // A selection of two or more words has no lemma.
+            useLemma = !request.isMultiWord,
             hasCover = request.book.coverUri != null,
             image = if (request.book.coverUri != null) ImageChoice.Cover else ImageChoice.None,
         ),
@@ -152,7 +158,9 @@ class MiningViewModel(
     private val _events = Channel<MiningEvent>(Channel.UNLIMITED)
     val events: Flow<MiningEvent> = _events.receiveAsFlow()
 
-    private val normalizedSelection = app.vsmobile.lang.normalizeWord(request.selection).ifEmpty { request.selection }
+    private val normalizedSelection =
+        if (request.isMultiWord) request.selection.trim()
+        else app.vsmobile.lang.normalizeWord(request.selection).ifEmpty { request.selection }
 
     /** The original-form text lookups start from: the selection, or what the user typed in the word field. */
     private var basis = normalizedSelection
@@ -164,7 +172,7 @@ class MiningViewModel(
             val prefs = deps.miningPrefs()
             val anki = deps.ankiPrefs()
             val override = runCatching { deps.bookPrefs.get(request.book.id)?.deckOverride }.getOrNull()
-            val firstWord = if (_state.value.useLemma) firstCandidate() else basis
+            val firstWord = if (_state.value.useLemma && basis.isNotBlank()) firstCandidate() else basis
             _state.update {
                 it.copy(prefs = prefs, tags = anki.tags, globalDeck = anki.deck, deckOverride = override, word = firstWord)
             }
@@ -221,6 +229,12 @@ class MiningViewModel(
         lookupJob?.cancel()
         lookupJob = viewModelScope.launch {
             if (delayMs > 0) delay(delayMs)
+            if (basis.isBlank()) { // bookmark / "Mine this moment": nothing to look up until the user types a word
+                _state.update {
+                    it.copy(group1 = emptyList(), group2 = emptyList(), group1Notice = null, group1Loading = false, group2Loading = false)
+                }
+                return@launch
+            }
             val s = _state.value
             _state.update { it.copy(group1Loading = true, group2Loading = it.prefs.group2Enabled) }
             val useLemma = _state.value.useLemma
@@ -396,7 +410,10 @@ class MiningViewModel(
             definition2 = if (s.prefs.group2Enabled) definitionOf(s.group2.getOrNull(s.group2Index), s.def2Edit).second else "",
             clipFile = s.file,
             imageFile = image,
-            tags = (s.tags.split(Regex("\\s+")).filter { it.isNotEmpty() } + NoteBuilder.bookTag(request.book.title)).distinct(),
+            tags = (
+                s.tags.split(Regex("\\s+")).filter { it.isNotEmpty() } + NoteBuilder.bookTag(request.book.title) +
+                    if (request.unverified) listOf(UNVERIFIED_TAG) else emptyList()
+                ).distinct(),
             unverified = request.unverified,
         )
         // The note keeps the book deck; the outbox falls back to the global deck at send time if Anki lacks it.

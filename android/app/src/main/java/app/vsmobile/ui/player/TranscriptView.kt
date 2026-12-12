@@ -33,6 +33,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.vsmobile.transcript.Cue
 import app.vsmobile.transcript.tokenize
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.toSize
+import app.vsmobile.transcript.WordSpan
+import kotlin.math.hypot
 
 internal fun formatTime(ms: Long): String {
     val total = (ms / 1000).coerceAtLeast(0)
@@ -50,9 +66,11 @@ fun TranscriptView(
     follow: FollowState,
     onSeekToCue: (Int) -> Unit,
     onWordTap: (cueIndex: Int, tokenIndex: Int, word: String) -> Unit,
+    onSelection: (WordSpan) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
+    var selected by remember { mutableStateOf<WordSpan?>(null) }
     // Only a finger drag/fling reaches onPreScroll with UserInput; our own animateScrollToItem does not.
     val userScrollDetector = remember(follow) {
         object : NestedScrollConnection {
@@ -86,24 +104,13 @@ fun TranscriptView(
                             .clickable { onSeekToCue(index) }
                             .padding(horizontal = 8.dp, vertical = 10.dp),
                     )
-                    FlowRow(Modifier.weight(1f).padding(end = 8.dp, top = 8.dp, bottom = 8.dp)) {
-                        remember(cue.text) { tokenize(cue.text) }.forEachIndexed { tokenIndex, token ->
-                            val style = MaterialTheme.typography.bodyLarge
-                            val weight = if (current) FontWeight.Bold else FontWeight.Normal
-                            if (token.isWord) {
-                                Text(
-                                    token.text,
-                                    style = style,
-                                    fontWeight = weight,
-                                    modifier = Modifier
-                                        .testTag("word-$index-$tokenIndex")
-                                        .clickable { onWordTap(index, tokenIndex, token.text) },
-                                )
-                            } else {
-                                Text(token.text, style = style, fontWeight = weight)
-                            }
-                        }
-                    }
+                    CueWords(
+                        cue = cue, cueIndex = index, current = current,
+                        selected = selected?.takeIf { it.cueIndex == index },
+                        onSelected = { selected = it },
+                        onWordTap = onWordTap, onSelection = onSelection,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
         }
@@ -112,6 +119,98 @@ fun TranscriptView(
                 onClick = { follow.onFollowTapped() },
                 modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
             ) { Text("Follow") }
+        }
+    }
+}
+
+/** Taps closer than this to a word count as hitting it (the gaps between lines are not otherwise tappable). */
+private val TAP_SLOP = 12.dp
+
+private fun Rect.distanceTo(p: Offset): Float {
+    val dx = maxOf(left - p.x, 0f, p.x - right)
+    val dy = maxOf(top - p.y, 0f, p.y - bottom)
+    return hypot(dx, dy)
+}
+
+/** Index of the word whose box is nearest [p]; with [maxDistance] set, null when none is that close. */
+private fun nearestWord(rects: Map<Int, Rect>, p: Offset, maxDistance: Float = Float.MAX_VALUE): Int? =
+    rects.minByOrNull { it.value.distanceTo(p) }?.takeIf { it.value.distanceTo(p) <= maxDistance }?.key
+
+/**
+ * One cue's words. A tap on a word reports it; a long press starts a selection that a drag extends over the
+ * adjacent words (clamped to this cue), and releasing reports it.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CueWords(
+    cue: Cue,
+    cueIndex: Int,
+    current: Boolean,
+    selected: WordSpan?,
+    onSelected: (WordSpan?) -> Unit,
+    onWordTap: (cueIndex: Int, tokenIndex: Int, word: String) -> Unit,
+    onSelection: (WordSpan) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = remember(cue.text) { tokenize(cue.text) }
+    val wordTokenIndices = remember(tokens) { tokens.indices.filter { tokens[it].isWord } }
+    // Word number -> its box inside this FlowRow, filled in as the words are laid out.
+    val rects = remember(cue.text) { HashMap<Int, Rect>() }
+    val slop = with(LocalDensity.current) { TAP_SLOP.toPx() }
+    val highlight = MaterialTheme.colorScheme.primaryContainer
+    val style = MaterialTheme.typography.bodyLarge
+    val weight = if (current) FontWeight.Bold else FontWeight.Normal
+
+    FlowRow(
+        modifier
+            .padding(end = 8.dp, top = 8.dp, bottom = 8.dp)
+            .testTag("cue-$cueIndex")
+            .pointerInput(cue.text) {
+                detectTapGestures { p ->
+                    nearestWord(rects, p, slop)?.let { w ->
+                        val t = wordTokenIndices[w]
+                        onWordTap(cueIndex, t, tokens[t].text)
+                    }
+                }
+            }
+            .pointerInput(cue.text) {
+                var anchor = -1
+                var span: WordSpan? = null
+                detectDragGesturesAfterLongPress(
+                    onDragStart = { p ->
+                        anchor = nearestWord(rects, p) ?: -1
+                        if (anchor >= 0) { span = WordSpan(cueIndex, anchor, anchor); onSelected(span) }
+                    },
+                    onDrag = { change, _ ->
+                        change.consume()
+                        if (anchor >= 0) nearestWord(rects, change.position)?.let { span = WordSpan(cueIndex, anchor, it); onSelected(span) }
+                    },
+                    onDragEnd = {
+                        span?.let(onSelection)
+                        onSelected(null)
+                    },
+                    onDragCancel = { onSelected(null) },
+                )
+            },
+    ) {
+        var word = 0
+        tokens.forEachIndexed { tokenIndex, token ->
+            if (token.isWord) {
+                val w = word++
+                val inSelection = selected != null && w in minOf(selected.fromToken, selected.toToken)..maxOf(selected.fromToken, selected.toToken)
+                Text(
+                    token.text,
+                    style = style,
+                    fontWeight = weight,
+                    modifier = Modifier
+                        .testTag("word-$cueIndex-$tokenIndex")
+                        .onGloballyPositioned { rects[w] = Rect(it.positionInParent(), it.size.toSize()) }
+                        .background(if (inSelection) highlight else Color.Transparent)
+                        .semantics { onClick(label = "Look up") { onWordTap(cueIndex, tokenIndex, token.text); true } },
+                )
+            } else {
+                Text(token.text, style = style, fontWeight = weight)
+            }
         }
     }
 }
