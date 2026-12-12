@@ -3,17 +3,20 @@ package app.vsmobile.playback
 import android.content.ComponentName
 import android.content.Context
 import android.os.Bundle
+import android.util.Log
 import androidx.core.content.ContextCompat
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackParameters
-import androidx.media3.common.C
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import app.vsmobile.VsApp
 import app.vsmobile.library.Book
+import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -23,8 +26,15 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+private const val TAG = "PlayerConnection"
 
 data class PlayerUiState(
     val bookId: String? = null,
@@ -35,16 +45,28 @@ data class PlayerUiState(
     val speed: Float = 1.0f,
     val sleepRemainingMs: Long? = null,
     val sleepEndOfChapter: Boolean = false,
+    /** Set if the connection to the playback service failed. */
+    val connectionError: String? = null,
 )
 
-/** UI-side wrapper around a [MediaController] bound to [PlaybackService]. Call [release] when done. */
+/**
+ * UI-side wrapper around a [MediaController] bound to [PlaybackService]. Call [release] when done.
+ *
+ * [state] is refreshed every 200 ms only while it has at least one collector, so collect it only while
+ * the UI is visible (e.g. collectAsStateWithLifecycle) and polling stops by itself in the background.
+ */
 class PlayerConnection(context: Context) {
     private val appContext = context.applicationContext
     private val container = (appContext as VsApp).container
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Main.immediate +
+            CoroutineExceptionHandler { _, e -> Log.e(TAG, "coroutine failed", e) },
+    )
     private val controller = CompletableDeferred<MediaController>()
+    private val future: ListenableFuture<MediaController>
+    private val openMutex = Mutex()
     private var pollJob: Job? = null
-    private var connected: MediaController? = null
+    private var released = false
     private var notificationPermissionAsked = false
 
     private val _state = MutableStateFlow(PlayerUiState())
@@ -55,19 +77,26 @@ class PlayerConnection(context: Context) {
 
     init {
         val token = SessionToken(appContext, ComponentName(appContext, PlaybackService::class.java))
-        val future = MediaController.Builder(appContext, token).buildAsync()
+        future = MediaController.Builder(appContext, token).buildAsync()
         future.addListener({
+            if (released) return@addListener // releaseFuture() already disposed the controller
             runCatching { future.get() }
-                .onSuccess { connected = it; controller.complete(it); startPolling(it) }
-                .onFailure { controller.completeExceptionally(it) }
+                .onSuccess { controller.complete(it); startPolling(it) }
+                .onFailure {
+                    Log.e(TAG, "MediaController connection failed", it)
+                    _state.value = _state.value.copy(connectionError = it.message ?: it.toString())
+                    controller.completeExceptionally(it)
+                }
         }, ContextCompat.getMainExecutor(appContext))
     }
 
     private fun startPolling(c: MediaController) {
         pollJob = scope.launch {
-            while (true) {
-                refresh(c)
-                delay(200)
+            _state.subscriptionCount.map { it > 0 }.distinctUntilChanged().collectLatest { active ->
+                while (active) {
+                    refresh(c)
+                    delay(200)
+                }
             }
         }
     }
@@ -75,7 +104,7 @@ class PlayerConnection(context: Context) {
     private fun refresh(c: MediaController) {
         val extras = c.sessionExtras
         val remaining = extras.getLong(SESSION_EXTRA_SLEEP_REMAINING, -1L).takeIf { it >= 0 }
-        _state.value = PlayerUiState(
+        _state.value = _state.value.copy(
             bookId = c.currentMediaItem?.mediaId?.let(::bookIdFromMediaId),
             chapterIndex = c.currentMediaItemIndex.coerceAtLeast(0),
             positionMs = c.currentPosition.coerceAtLeast(0),
@@ -95,30 +124,34 @@ class PlayerConnection(context: Context) {
         }
     }
 
-    /** Loads [book] into the player at its saved chapter/position/speed (or chapter 0, 0 ms, default speed). No-op if already loaded. */
+    /**
+     * Loads [book] into the player at its saved chapter/position/speed (see [restoreTarget]).
+     * No-op if already loaded. Calls are serialised.
+     */
     fun openBook(book: Book) {
         if (book.chapters.isEmpty()) return
         scope.launch {
-            val c = runCatching { controller.await() }.getOrNull() ?: return@launch
-            val alreadyLoaded = c.mediaItemCount == book.chapters.size &&
-                c.currentMediaItem?.mediaId?.let(::bookIdFromMediaId) == book.id
-            if (alreadyLoaded) { refresh(c); return@launch }
-            val saved = container.bookStateRepository.load(book.id)
-            val speed = saved?.speed ?: container.playerSettings.prefs.first().defaultSpeed
-            val index = (saved?.chapterIndex ?: 0).coerceIn(0, book.chapters.lastIndex)
-            val position = if (saved != null) saved.positionMs.coerceAtLeast(0) else 0L
-            val items = book.chapters.mapIndexed { i, ch ->
-                MediaItem.Builder()
-                    .setMediaId(mediaIdFor(book.id, i))
-                    .setUri(ch.mp3Uri)
-                    .setMediaMetadata(MediaMetadata.Builder().setTitle(ch.name).setAlbumTitle(book.title).build())
-                    .build()
+            openMutex.withLock {
+                val c = runCatching { controller.await() }.getOrNull() ?: return@launch
+                val alreadyLoaded = c.mediaItemCount == book.chapters.size &&
+                    c.currentMediaItem?.mediaId?.let(::bookIdFromMediaId) == book.id
+                if (alreadyLoaded) { refresh(c); return@launch }
+                val saved = container.bookStateRepository.load(book.id)
+                val target = restoreTarget(saved, book.chapters.size, container.playerSettings.prefs.first().defaultSpeed)
+                if (saved?.finished == true) container.bookStateRepository.setFinished(book.id, false)
+                val items = book.chapters.mapIndexed { i, ch ->
+                    MediaItem.Builder()
+                        .setMediaId(mediaIdFor(book.id, i))
+                        .setUri(ch.mp3Uri)
+                        .setMediaMetadata(MediaMetadata.Builder().setTitle(ch.name).setAlbumTitle(book.title).build())
+                        .build()
+                }
+                c.pause() // lets the service persist the previous book before the playlist is swapped
+                c.setMediaItems(items, target.chapterIndex, target.positionMs)
+                c.playbackParameters = PlaybackParameters(target.speed)
+                c.prepare()
+                refresh(c)
             }
-            c.pause() // lets the service persist the previous book before the playlist is swapped
-            c.setMediaItems(items, index, position)
-            c.playbackParameters = PlaybackParameters(speed)
-            c.prepare()
-            refresh(c)
         }
     }
 
@@ -159,8 +192,9 @@ class PlayerConnection(context: Context) {
     }
 
     fun release() {
+        released = true
         pollJob?.cancel()
         scope.cancel()
-        connected?.release()
+        MediaController.releaseFuture(future) // safe whether or not the connection has completed
     }
 }

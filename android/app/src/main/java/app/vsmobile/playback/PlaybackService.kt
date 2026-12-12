@@ -1,6 +1,7 @@
 package app.vsmobile.playback
 
 import android.os.Bundle
+import android.util.Log
 import android.os.SystemClock
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -17,6 +18,7 @@ import app.vsmobile.VsApp
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -40,7 +42,7 @@ fun mediaIdFor(bookId: String, index: Int) = "$bookId#$index"
 fun bookIdFromMediaId(mediaId: String): String? = mediaId.substringBeforeLast('#', "").ifEmpty { null }
 
 class PlaybackService : MediaSessionService() {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, e -> Log.e("PlaybackService", "coroutine failed", e) })
     private var session: MediaSession? = null
     private lateinit var player: ExoPlayer
     private val sleepTimer = SleepTimer(SystemClock::elapsedRealtime)
@@ -98,22 +100,27 @@ class PlaybackService : MediaSessionService() {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && reason != Player.MEDIA_ITEM_TRANSITION_REASON_SEEK) return
             scope.launch { saver.onChapterChanged(player.currentMediaItemIndex) }
-            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && sleepEndOfChapter) {
-                sleepEndOfChapter = false
-                player.pause()
-            }
+        }
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) clearEndOfChapterSleep()
         }
 
         override fun onPlaybackStateChanged(state: Int) {
             if (state != Player.STATE_ENDED) return
             // Last chapter finished (a following chapter would have caused a transition instead).
-            sleepEndOfChapter = false
+            clearEndOfChapterSleep()
             val bookId = currentBookId() ?: return
             scope.launch {
                 container.bookStateRepository.setFinished(bookId, true)
                 saver.onPauseOrStop(player.currentMediaItemIndex, player.currentPosition)
             }
         }
+    }
+
+    private fun clearEndOfChapterSleep() {
+        sleepEndOfChapter = false
+        player.pauseAtEndOfMediaItems = false
     }
 
     private suspend fun tick() {
@@ -158,6 +165,7 @@ class PlaybackService : MediaSessionService() {
                     val endOfChapter = args.getBoolean(EXTRA_SLEEP_END_OF_CHAPTER, false)
                     sleepTimer.cancel()
                     sleepEndOfChapter = endOfChapter
+                    player.pauseAtEndOfMediaItems = endOfChapter
                     if (!endOfChapter && ms > 0) sleepTimer.start(ms)
                     publishSleepState()
                 }
