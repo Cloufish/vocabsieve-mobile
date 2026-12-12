@@ -39,6 +39,8 @@ class DictionaryImporter(
     private val db: AppDatabase,
     private val dao: DictDao,
     private val now: () -> Long = System::currentTimeMillis,
+    /** Test seam: runs right after the final transaction commits, where a cancellation may land. */
+    private val afterCommit: suspend () -> Unit = {},
 ) {
     private val mutex = Mutex()
 
@@ -55,6 +57,7 @@ class DictionaryImporter(
         // name has a UNIQUE index, so a replace import is staged under a temporary name until the final swap.
         val tempName = "$name\u0000importing-${UUID.randomUUID()}"
         val id = dao.insertDictionary(DictionaryEntity(name = tempName, format = parser.format, entryCount = 0, importedAt = now(), complete = false))
+        var committed = false
         try {
             var total = 0
             val batch = ArrayList<DictEntryEntity>(IMPORT_BATCH)
@@ -77,12 +80,14 @@ class DictionaryImporter(
                 if (replace) dao.getByName(name)?.let { dao.deleteDictionary(it.id) }
                 dao.markComplete(id, name, total)
             }
+            committed = true
+            afterCommit()
             ImportResult.Success(name, total)
         } catch (e: CancellationException) {
-            withContext(NonCancellable) { dao.deleteDictionary(id) }
+            if (!committed) withContext(NonCancellable) { dao.deleteDictionary(id) }
             throw e
         } catch (e: Exception) {
-            withContext(NonCancellable) { dao.deleteDictionary(id) }
+            if (!committed) withContext(NonCancellable) { dao.deleteDictionary(id) }
             ImportResult.Failed((e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName).take(300))
         }
     }

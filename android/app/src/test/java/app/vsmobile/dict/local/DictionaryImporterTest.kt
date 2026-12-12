@@ -158,4 +158,22 @@ class DictionaryImporterTest {
         assertEquals(1, count("dictionaries"))
         assertEquals(1, count("dict_entries"))
     }
+
+    @Test fun cancelAfterCommitKeepsFinishedDictionaryAndOldOneIsGone() = runBlocking {
+        importer.import("D", FakeParser(listOf(DictEntry("alt", "old"))), noFiles, false) {}
+        val oldId = dao.getByName("D")!!.id
+        lateinit var job: kotlinx.coroutines.Job
+        val cancelling = DictionaryImporter(db, dao, afterCommit = {
+            job.cancel()
+            kotlinx.coroutines.yield()
+        })
+        job = launch { cancelling.import("D", FakeParser(entries(3)), noFiles, true) {} }
+        job.join()
+        val d = dao.getByName("D")!!
+        assertTrue(d.complete)
+        assertEquals(3, d.entryCount)
+        assertTrue(d.id != oldId)
+        assertEquals(1, count("dictionaries"))
+        assertEquals(3, count("dict_entries"))
+    }
 }
