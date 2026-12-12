@@ -55,4 +55,23 @@ class BookStateRepositoryTest {
         repo.deleteBookmark(list[0].id)
         assertEquals(listOf(1L), repo.bookmarks("b").first().map { it.createdAt })
     }
+
+    @Test fun setFinishedOnUnknownBookDoesNothing() = runTest {
+        repo.setFinished("nope", true)
+        assertNull(repo.load("nope"))
+    }
+
+    @Test fun setFinishedFalseAfterTrueWorks() = runTest {
+        repo.savePosition("b", 1, 1_000, 1.0f)
+        repo.setFinished("b", true)
+        repo.setFinished("b", false)
+        assertEquals(false, repo.load("b")!!.finished)
+    }
+
+    @Test fun savePositionAfterFinishedKeepsFlagAndUpdatesSpeed() = runTest {
+        repo.savePosition("b", 1, 1_000, 1.0f)
+        repo.setFinished("b", true)
+        repo.savePosition("b", 4, 9_000, 2.0f)
+        assertEquals(BookState("b", 4, 9_000, 2.0f, true, NOW), repo.load("b"))
+    }
 }
