@@ -43,6 +43,15 @@ class PlayerSettings(private val dataStore: DataStore<Preferences>) {
         dataStore.edit { p -> p[rootsKey] = p[rootsKey].toRoots().filter { it != uri }.joinToString("\n") }
     }
 
+    /** Swap [old] for [new] in place (new is dropped if already present). */
+    suspend fun replaceRoot(old: String, new: String) {
+        dataStore.edit { p ->
+            val roots = p[rootsKey].toRoots()
+            val swapped = if (old in roots) roots.map { if (it == old) new else it } else roots + new
+            p[rootsKey] = swapped.distinct().joinToString("\n")
+        }
+    }
+
     suspend fun setSkipSeconds(s: Int) { dataStore.edit { it[skipKey] = s.coerceIn(5, 60) } }
     suspend fun setDefaultSpeed(x: Float) { dataStore.edit { it[speedKey] = x.coerceIn(0.5f, 3.0f) } }
     suspend fun setAutoPause(b: Boolean) { dataStore.edit { it[autoPauseKey] = b } }

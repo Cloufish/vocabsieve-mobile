@@ -51,4 +51,13 @@ class PlayerSettingsTest {
         settings.setAutoPause(false)
         assertEquals(false, settings.prefs.first().autoPauseOnTap)
     }
+
+    @Test fun replaceRootSwapsInPlaceAndDeduplicates() = runTest {
+        settings.addRoot("content://a")
+        settings.addRoot("content://b")
+        settings.replaceRoot("content://a", "content://c")
+        assertEquals(listOf("content://c", "content://b"), settings.prefs.first().libraryRoots)
+        settings.replaceRoot("content://c", "content://b")
+        assertEquals(listOf("content://b"), settings.prefs.first().libraryRoots)
+    }
 }

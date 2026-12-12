@@ -1,11 +1,8 @@
 package app.vsmobile.ui.library
 
-import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -21,6 +18,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.vsmobile.ui.settings.rememberRootPicker
+import app.vsmobile.ui.settings.rootLabel
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -28,7 +34,6 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,39 +48,44 @@ import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LibraryScreen(viewModel: LibraryViewModel, onOpenBook: (Book) -> Unit, modifier: Modifier = Modifier) {
-    val books by viewModel.books.collectAsState()
-    val missing by viewModel.missingRoots.collectAsState()
-    val refreshing by viewModel.refreshing.collectAsState()
-    val context = LocalContext.current
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
-        if (uri != null) {
-            context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            viewModel.addRoot(uri.toString())
-        }
-    }
+fun LibraryScreen(
+    viewModel: LibraryViewModel,
+    onOpenBook: (Book) -> Unit,
+    onMessage: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val books by viewModel.books.collectAsStateWithLifecycle()
+    val loaded by viewModel.loaded.collectAsStateWithLifecycle()
+    val missing by viewModel.missingRoots.collectAsStateWithLifecycle()
+    val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
+    // The lost root a pick should replace, or null for a plain add.
+    var replacing by remember { mutableStateOf<String?>(null) }
+    val picker = rememberRootPicker(
+        onPicked = { uri -> viewModel.onRootPicked(uri, replacing); replacing = null },
+        onError = onMessage,
+    )
 
     PullToRefreshBox(isRefreshing = refreshing, onRefresh = viewModel::refresh, modifier = modifier.fillMaxSize()) {
-        if (books.isEmpty() && missing.isEmpty()) {
-            Column(
-                Modifier.fillMaxSize().padding(24.dp),
+        when {
+            !loaded -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            books.isEmpty() && missing.isEmpty() -> Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text("No books yet", style = MaterialTheme.typography.titleMedium)
                 Text("Add a folder containing audiobook mp3s and .srt transcripts.", Modifier.padding(vertical = 8.dp))
-                Button(onClick = { picker.launch(null) }) { Text("Add library folder") }
+                Button(onClick = { replacing = null; picker() }) { Text("Add library folder") }
             }
-        } else {
-            LazyColumn(Modifier.fillMaxSize()) {
+            else -> LazyColumn(Modifier.fillMaxSize()) {
                 items(missing, key = { "missing:$it" }) { root ->
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
                         Text(
-                            "Folder access lost, re-add: ${Uri.decode(root).substringAfterLast(':')}",
+                            "Folder access lost or unavailable, re-add: ${rootLabel(root)}",
                             color = MaterialTheme.colorScheme.error,
                         )
                         Row {
-                            Button(onClick = { picker.launch(null) }, modifier = Modifier.padding(end = 8.dp)) { Text("Re-add") }
+                            Button(onClick = { replacing = root; picker() }, modifier = Modifier.padding(end = 8.dp)) { Text("Re-add") }
                             Button(onClick = { viewModel.removeRoot(root) }) { Text("Remove") }
                         }
                     }

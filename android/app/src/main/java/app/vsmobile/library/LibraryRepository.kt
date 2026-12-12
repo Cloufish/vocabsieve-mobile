@@ -7,23 +7,41 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 class LibraryRepository(private val context: Context, private val settings: PlayerSettings) {
+    private val scanLock = Mutex()
+
     private val _books = MutableStateFlow<List<Book>>(emptyList())
     val books: StateFlow<List<Book>> = _books
 
-    /** Configured roots whose persisted read permission is gone (user must re-add them). */
+    /** False until the first scan has completed. */
+    private val _loaded = MutableStateFlow(false)
+    val loaded: StateFlow<Boolean> = _loaded
+
+    /** Configured roots that are unusable: permission gone, or the folder can't be queried. */
     private val _missingRoots = MutableStateFlow<List<String>>(emptyList())
     val missingRoots: StateFlow<List<String>> = _missingRoots
 
-    suspend fun rescan() = withContext(Dispatchers.IO) {
-        val roots = settings.prefs.first().libraryRoots
-        val granted = context.contentResolver.persistedUriPermissions
-            .filter { it.isReadPermission }.map { it.uri.toString() }.toSet()
-        val (ok, lost) = roots.partition { it in granted }
-        val nodes = ok.mapNotNull { runCatching { SafFileNode.root(context, Uri.parse(it)) }.getOrNull() }
-        _books.value = scanLibrary(nodes)
-        _missingRoots.value = lost
+    /** Scans are serialised so a slow older scan can't overwrite a newer result. */
+    suspend fun rescan() = scanLock.withLock {
+        withContext(Dispatchers.IO) {
+            val roots = settings.prefs.first().libraryRoots
+            val granted = context.contentResolver.persistedUriPermissions
+                .filter { it.isReadPermission }.map { it.uri.toString() }.toSet()
+            val nodes = ArrayList<FileNode>()
+            val lost = ArrayList<String>()
+            for (root in roots) {
+                val node = if (root in granted) {
+                    try { SafFileNode.root(context, Uri.parse(root)) } catch (e: Exception) { null }
+                } else null
+                if (node != null) nodes += node else lost += root
+            }
+            _books.value = scanLibrary(nodes)
+            _missingRoots.value = lost
+            _loaded.value = true
+        }
     }
 }

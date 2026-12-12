@@ -42,16 +42,17 @@ class SafFileNode(
     }
 
     companion object {
-        fun root(context: Context, treeUri: Uri): SafFileNode {
+        /** Root node for a granted tree, or null if the root document can't be queried (folder gone/unavailable). */
+        fun root(context: Context, treeUri: Uri): SafFileNode? {
             val id = DocumentsContract.getTreeDocumentId(treeUri)
             val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, id)
             val name = try {
                 context.contentResolver.query(
                     docUri, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null,
-                )?.use { if (it.moveToFirst()) it.getString(0) else null }
+                )?.use { if (it.moveToFirst()) it.getString(0) ?: "Library" else null }
             } catch (e: Exception) {
                 null
-            } ?: id.substringAfterLast('/').substringAfterLast(':').ifEmpty { "Library" }
+            } ?: return null
             return SafFileNode(context, treeUri, id, name, isDirectory = true, lastModified = 0L)
         }
     }
