@@ -1,6 +1,6 @@
 package app.vsmobile.status
 
-enum class Conn { UNKNOWN, CONNECTED, UNREACHABLE, ERROR }
+enum class Conn { UNKNOWN, CONNECTED, UNREACHABLE, ERROR, DISABLED }
 
 data class Check(val atMs: Long, val conn: Conn, val latencyMs: Long?)
 

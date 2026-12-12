@@ -23,7 +23,7 @@ val StatusAmber = Color(0xFFF9A825)
 fun connColor(conn: Conn, hasConfigIssues: Boolean = false): Color = when (conn) {
     Conn.CONNECTED -> if (hasConfigIssues) StatusAmber else StatusGreen
     Conn.UNREACHABLE, Conn.ERROR -> StatusRed
-    Conn.UNKNOWN -> StatusGrey
+    Conn.UNKNOWN, Conn.DISABLED -> StatusGrey
 }
 
 fun connWord(conn: Conn): String = when (conn) {
@@ -31,6 +31,7 @@ fun connWord(conn: Conn): String = when (conn) {
     Conn.UNREACHABLE -> "Unreachable"
     Conn.ERROR -> "Error"
     Conn.UNKNOWN -> "Checking"
+    Conn.DISABLED -> "Disabled"
 }
 
 @Composable

@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -58,21 +59,30 @@ class StatusMonitor(
     private var configJob: Job? = null
 
     @Volatile private var configDirty = true
+    @Volatile private var disabled = false
 
     fun start() {
         configDirty = true
         if (pollJob?.isActive != true) pollJob = scope.launch {
             // DataStore is read asynchronously; don't poll the default URL before the stored one is known.
             settings.awaitApiUrl()
-            while (true) {
-                try {
-                    checkNow()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    recordUnexpected(e)
+            settings.prefs.map { it.enabled }.distinctUntilChanged().collectLatest { enabled ->
+                if (!enabled) {
+                    markDisabled()
+                } else {
+                    disabled = false
+                    configDirty = true
+                    while (true) {
+                        try {
+                            checkNow()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            recordUnexpected(e)
+                        }
+                        delay(intervalMs)
+                    }
                 }
-                delay(intervalMs)
             }
         }
         if (configJob?.isActive != true) configJob = scope.launch {
@@ -81,7 +91,12 @@ class StatusMonitor(
                     .map { ConfigKey(it.apiUrl, it.deck, it.noteType, it.fields) }
                     .distinctUntilChanged()
                     .drop(1)
-                    .collect { recheckRecordingErrors() }
+                    .collectLatest { key ->
+                        // The client reads the URL from settings' cache, which trails the prefs flow by a hair:
+                        // wait until it holds the URL of the emission we react to (a newer emission cancels this).
+                        settings.awaitApiUrl(key.apiUrl)
+                        recheckRecordingErrors()
+                    }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -113,8 +128,14 @@ class StatusMonitor(
         configJob = null
     }
 
+    private suspend fun markDisabled() = checkLock.withLock {
+        disabled = true
+        _status.update { it.copy(conn = Conn.DISABLED, latencyMs = null, lastError = null) }
+    }
+
     /** One version check, plus a config check when connected and one is due. */
     suspend fun checkNow() = checkLock.withLock {
+        if (disabled) return@withLock
         val url = settings.apiUrlNow()
         val before = _status.value.conn
         val started = System.nanoTime()

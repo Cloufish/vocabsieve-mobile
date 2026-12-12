@@ -8,6 +8,9 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import org.junit.Assert.assertEquals
 import androidx.test.core.app.ApplicationProvider
 import app.vsmobile.anki.ConfigIssue
 import app.vsmobile.status.AnkiStatus
@@ -61,6 +64,50 @@ class StatusScreenTest {
     @Test fun connectedHasNoChecklist() {
         show(AnkiStatus(conn = Conn.CONNECTED))
         rule.onAllNodesWithText("Start service", substring = true).assertCountEquals(0)
+    }
+
+    @Test fun showsOutboxAndLastNote() {
+        rule.setContent {
+            StatusScreen(
+                AnkiStatus(conn = Conn.CONNECTED), TranscriptCounts(0, 0, 0), onRetry = {}, onRecheckConfig = {},
+                fixIt = FixIt(ApplicationProvider.getApplicationContext()),
+                outbox = OutboxSummary(queued = 1, failed = 1, latestError = "model was not found"),
+                lastNote = LastNote("kommen", System.currentTimeMillis(), 42),
+            )
+        }
+        rule.onNodeWithText("1 queued · 1 failed").assertExists()
+        rule.onNodeWithText("model was not found").assertExists()
+        rule.onNodeWithText("Retry now").assertExists()
+        rule.onNode(hasText("kommen", substring = true)).assertExists()
+        rule.onNodeWithText("Open in AnkiDroid").assertExists()
+    }
+
+    @Test fun noNotesYet() {
+        show(AnkiStatus(conn = Conn.CONNECTED))
+        rule.onNodeWithText("0 queued · 0 failed").assertExists()
+        rule.onNodeWithText("No notes sent yet").assertExists()
+    }
+
+    @Test fun disabledShowsKeptLocally() {
+        show(AnkiStatus(conn = Conn.DISABLED))
+        rule.onNodeWithText("Disabled — notes are kept locally").assertExists()
+    }
+
+    @Test fun retryAndOpenCallbacksFire() {
+        var retried = 0
+        var opened = 0L
+        rule.setContent {
+            StatusScreen(
+                AnkiStatus(conn = Conn.CONNECTED), TranscriptCounts(0, 0, 0), onRetry = {}, onRecheckConfig = {},
+                fixIt = FixIt(ApplicationProvider.getApplicationContext()),
+                lastNote = LastNote("kommen", System.currentTimeMillis(), 42),
+                onRetryOutbox = { retried++ }, onOpenInAnki = { opened = it },
+            )
+        }
+        rule.onNodeWithText("Retry now").performScrollTo().performClick()
+        rule.onNodeWithText("Open in AnkiDroid").performScrollTo().performClick()
+        assertEquals(1, retried)
+        assertEquals(42L, opened)
     }
 
     @Test fun dotDescription() {

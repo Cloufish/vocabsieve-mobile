@@ -38,11 +38,15 @@ interface NoteDao {
     @Query("UPDATE notes SET status = 'SENDING', attempts = attempts + 1, updatedAt = :now WHERE id = :id AND status IN ('PENDING', 'FAILED')")
     suspend fun claim(id: Long, now: Long): Int
 
-    @Query("UPDATE notes SET status = 'SENT', ankiNoteId = :ankiNoteId, lastError = NULL, updatedAt = :now WHERE id = :id")
-    suspend fun markSent(id: Long, ankiNoteId: Long, now: Long)
+    @Query("UPDATE notes SET status = 'SENT', ankiNoteId = :ankiNoteId, lastError = NULL, updatedAt = :now WHERE id = :id AND status = 'SENDING'")
+    suspend fun markSent(id: Long, ankiNoteId: Long, now: Long): Int
 
-    @Query("UPDATE notes SET status = 'FAILED', lastError = :error, updatedAt = :now WHERE id = :id")
-    suspend fun markFailed(id: Long, error: String, now: Long)
+    @Query("UPDATE notes SET status = 'FAILED', lastError = :error, updatedAt = :now WHERE id = :id AND status = 'SENDING'")
+    suspend fun markFailed(id: Long, error: String, now: Long): Int
+
+    /** Gives a claimed note back (SENDING to PENDING), e.g. when Anki was unreachable; a no-op for any other state. */
+    @Query("UPDATE notes SET status = 'PENDING', updatedAt = :now WHERE id = :id AND status = 'SENDING'")
+    suspend fun release(id: Long, now: Long): Int
 
     /** Run at app start: a SENDING note means the process died mid-send. */
     @Query("UPDATE notes SET status = 'PENDING', updatedAt = :now WHERE status = 'SENDING'")

@@ -65,6 +65,10 @@ fun StatusScreen(
     onRetry: () -> Unit,
     onRecheckConfig: () -> Unit,
     fixIt: FixIt,
+    outbox: OutboxSummary = OutboxSummary(),
+    lastNote: LastNote? = null,
+    onRetryOutbox: () -> Unit = {},
+    onOpenInAnki: (Long) -> Unit = {},
 ) {
     // Ticks once a second so "last seen" stays current; stops when the screen leaves composition.
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -82,6 +86,8 @@ fun StatusScreen(
     ) {
         AnkiConnectCard(status, now, onRetry)
         ConfigCard(status, onRecheckConfig)
+        OutboxCard(outbox, onRetryOutbox)
+        LastNoteCard(lastNote, now, onOpenInAnki)
             SectionCard("Transcripts") {
                 Text("${counts.ready} ready · ${counts.missing} missing · ${counts.stale} stale")
         }
@@ -113,6 +119,11 @@ fun StatusScreen(
             }
     }
 }
+
+/** Outbox counts for the Status page; queued includes notes being sent. */
+data class OutboxSummary(val queued: Int = 0, val failed: Int = 0, val localOnly: Int = 0, val latestError: String? = null)
+
+data class LastNote(val word: String, val sentAtMs: Long, val ankiNoteId: Long)
 
 @Composable
 private fun SectionCard(title: String, content: @Composable () -> Unit) {
@@ -146,6 +157,7 @@ private fun AnkiConnectCard(status: AnkiStatus, now: Long, onRetry: () -> Unit) 
                 fontWeight = FontWeight.Bold,
             )
         }
+        if (status.conn == Conn.DISABLED) Text("Disabled — notes are kept locally", color = MaterialTheme.colorScheme.onSurfaceVariant)
         InfoRow("API URL", status.apiUrl.ifEmpty { "—" })
         InfoRow("API version", status.apiVersion?.toString() ?: "—", tag = "version-row")
         InfoRow("Latency", status.latencyMs?.let { "$it ms" } ?: "—")
@@ -174,7 +186,7 @@ private fun HistoryStrip(checks: List<Check>) {
                         when (c.conn) {
                             Conn.CONNECTED -> StatusGreen
                             Conn.UNREACHABLE, Conn.ERROR -> StatusRed
-                            Conn.UNKNOWN -> StatusGrey
+                            Conn.UNKNOWN, Conn.DISABLED -> StatusGrey
                         },
                     ),
             )
@@ -193,5 +205,27 @@ private fun ConfigCard(status: AnkiStatus, onRecheck: () -> Unit) {
             status.configError == null -> Text("Not checked yet")
         }
         OutlinedButton(onClick = onRecheck) { Text("Re-check") }
+    }
+}
+
+@Composable
+private fun OutboxCard(outbox: OutboxSummary, onRetry: () -> Unit) {
+    SectionCard("Outbox") {
+        Text("${outbox.queued} queued · ${outbox.failed} failed")
+        if (outbox.localOnly > 0) Text("${outbox.localOnly} kept locally (Anki disabled)", style = MaterialTheme.typography.bodySmall)
+        outbox.latestError?.let { Text(it, color = StatusRed, style = MaterialTheme.typography.bodySmall) }
+        Button(onClick = onRetry) { Text("Retry now") }
+    }
+}
+
+@Composable
+private fun LastNoteCard(note: LastNote?, now: Long, onOpen: (Long) -> Unit) {
+    SectionCard("Last note added") {
+        if (note == null) {
+            Text("No notes sent yet")
+        } else {
+            Text("${note.word} · ${relativeAge(note.sentAtMs, now)}")
+            OutlinedButton(onClick = { onOpen(note.ankiNoteId) }) { Text("Open in AnkiDroid") }
+        }
     }
 }

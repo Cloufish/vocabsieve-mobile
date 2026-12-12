@@ -143,6 +143,39 @@ class StatusMonitorTest {
         assertEquals("http://10.0.0.9:8765", r.monitor.status.value.apiUrl)
     }
 
+    @Test fun disabledStopsPollingAndResumesWhenReenabled() = runTest {
+        val r = rig()
+        r.settings.setEnabled(false)
+        r.monitor.start()
+        advanceTimeBy(15_001)
+        assertEquals(Conn.DISABLED, r.monitor.status.value.conn)
+        assertEquals(0, r.t.count("version"))
+        r.monitor.checkNow() // "Check now" while disabled is a no-op
+        assertEquals(0, r.t.count("version"))
+        r.settings.setEnabled(true)
+        advanceTimeBy(1)
+        assertEquals(1, r.t.count("version"))
+        assertEquals(Conn.CONNECTED, r.monitor.status.value.conn)
+        advanceTimeBy(5_000)
+        assertEquals(2, r.t.count("version"))
+        r.settings.setEnabled(false)
+        advanceTimeBy(1)
+        assertEquals(Conn.DISABLED, r.monitor.status.value.conn)
+        advanceTimeBy(20_000)
+        assertEquals(2, r.t.count("version"))
+    }
+
+    @Test fun urlChangeRechecksConfigAgainstTheNewUrl() = runTest {
+        val r = rig()
+        r.monitor.start()
+        advanceTimeBy(1)
+        r.settings.setApiUrl("10.0.0.9:8765")
+        advanceTimeBy(1)
+        val lastDeck = r.t.calls.indexOfLast { it == "deckNames" }
+        assertEquals(2, r.t.count("deckNames"))
+        assertEquals("http://10.0.0.9:8765", r.t.urls[lastDeck])
+    }
+
     @Test fun customUrlStoredBeforeStartIsFirstRequest() = runTest {
         val r = rig()
         r.settings.setApiUrl("10.0.0.5:8765")

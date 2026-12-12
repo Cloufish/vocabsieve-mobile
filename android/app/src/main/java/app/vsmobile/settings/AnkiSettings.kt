@@ -71,6 +71,7 @@ class AnkiSettings(private val dataStore: DataStore<Preferences>) {
     private val fSentenceAudioKey = stringPreferencesKey("anki_field_sentence_audio")
 
     private val cachedUrl = MutableStateFlow<String?>(null)
+    @Volatile private var cachedEnabled: Boolean? = null
 
     val prefs: Flow<AnkiPrefs> = dataStore.data.map { p ->
         val d = AnkiPrefs()
@@ -95,13 +96,22 @@ class AnkiSettings(private val dataStore: DataStore<Preferences>) {
     /** Latest API URL seen by [track]; the default until the first emission. */
     fun apiUrlNow(): String = cachedUrl.value ?: DEFAULT_API_URL
 
+    /** Latest enabled flag seen by [track]; true (the default) until the first emission. */
+    fun enabledNow(): Boolean = cachedEnabled ?: AnkiPrefs().enabled
+
+    /** Suspends until the [track] cache holds exactly [expected]; callers cancel it if a newer URL supersedes. */
+    suspend fun awaitApiUrl(expected: String) { cachedUrl.first { it == expected } }
+
     /** Suspends until [track] has seen the stored prefs, then returns the API URL. */
     suspend fun awaitApiUrl(): String = cachedUrl.filterNotNull().first()
 
     fun track(scope: CoroutineScope) {
         scope.launch {
             try {
-                prefs.collect { cachedUrl.value = it.apiUrl }
+                prefs.collect {
+                    cachedEnabled = it.enabled
+                    cachedUrl.value = it.apiUrl
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

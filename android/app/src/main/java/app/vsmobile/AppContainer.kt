@@ -8,6 +8,7 @@ import app.vsmobile.data.AppDatabase
 import app.vsmobile.data.MIGRATION_1_2
 import app.vsmobile.data.BookStateRepository
 import app.vsmobile.library.LibraryRepository
+import app.vsmobile.mining.Outbox
 import app.vsmobile.playback.PlayerConnection
 import app.vsmobile.anki.AnkiConnect
 import app.vsmobile.anki.HttpTransport
@@ -24,6 +25,7 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import java.io.File
 
 private val Context.settingsDataStore by preferencesDataStore(name = "settings")
 
@@ -50,6 +52,9 @@ class AppContainer(context: Context) {
         .addMigrations(MIGRATION_1_2)
         .build()
     val bookStateRepository = BookStateRepository(database)
+    val outbox = Outbox(
+        database.noteDao(), ankiConnect, File(appContext.filesDir, "outbox"), System::currentTimeMillis, appScope, ankiSettings::enabledNow,
+    )
 
     /**
      * App-scoped and never released: the process owns it. [PlayerConnection] polls only while its state has

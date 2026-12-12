@@ -1,0 +1,173 @@
+package app.vsmobile.mining
+
+import app.vsmobile.anki.AnkiConnect
+import app.vsmobile.anki.AnkiError
+import app.vsmobile.anki.MediaAttachment
+import app.vsmobile.anki.NewNote
+import app.vsmobile.data.NoteDao
+import app.vsmobile.data.NoteEntity
+import app.vsmobile.data.NoteStatus
+import app.vsmobile.settings.AnkiPrefs
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import java.io.File
+import java.util.Base64
+import java.util.UUID
+
+/**
+ * Persistent queue of mined notes. A note is written to Room (with its media copied under [files]) before any
+ * network attempt, so it survives a crash or an unreachable Anki; [trySend] drains the queue, one drain at a time.
+ */
+class Outbox(
+    private val dao: NoteDao,
+    private val client: AnkiConnect,
+    private val files: File,
+    private val clock: () -> Long,
+    private val scope: CoroutineScope,
+    private val ankiEnabled: () -> Boolean,
+) {
+    private val drainLock = Mutex()
+    private val queueLock = Any()
+    private var queued: Job? = null
+    private var recovered = false
+
+    /** Stores the note (PENDING, or LOCAL_ONLY when Anki is disabled) and triggers a send. Returns the row id. */
+    suspend fun enqueue(draft: NoteDraft, anki: AnkiPrefs, deck: String, allowDuplicate: Boolean): Long {
+        val createdAt = clock()
+        val audioName = draft.clipFile?.let { "vsm_$createdAt.mp3" }
+        val imageName = draft.imageFile?.let { "vsm_$createdAt.jpg" }
+        val (audioPath, imagePath) = withContext(Dispatchers.IO) {
+            files.mkdirs()
+            val prefix = "$createdAt-${UUID.randomUUID().toString().take(8)}"
+            val a = draft.clipFile?.let { File(files, "$prefix-$audioName").also { dst -> it.copyTo(dst, overwrite = true) } }
+            val i = draft.imageFile?.let { File(files, "$prefix-$imageName").also { dst -> it.copyTo(dst, overwrite = true) } }
+            a?.path to i?.path
+        }
+        // Empty base64 describes the attachments (which fields they go to) without loading the files.
+        val note = NoteBuilder.build(
+            draft, anki, deck,
+            audioFilename = audioName, imageFilename = imageName,
+            audioBase64 = audioName?.let { "" }, imageBase64 = imageName?.let { "" },
+        )
+        val id = dao.insert(
+            NoteEntity(
+                createdAt = createdAt,
+                bookId = draft.bookId,
+                word = draft.word,
+                sentence = draft.sentence,
+                deck = deck,
+                model = note.model,
+                fieldsJson = JsonObject(note.fields.mapValues { JsonPrimitive(it.value) }).toString(),
+                tagsJson = strings(note.tags),
+                audioPath = audioPath,
+                audioFilename = audioName,
+                audioFieldsJson = strings(note.audio.firstOrNull()?.fields.orEmpty()),
+                imagePath = imagePath,
+                imageFilename = imageName,
+                imageFieldsJson = strings(note.picture.firstOrNull()?.fields.orEmpty()),
+                allowDuplicate = allowDuplicate,
+                status = if (ankiEnabled()) NoteStatus.PENDING else NoteStatus.LOCAL_ONLY,
+                ankiNoteId = null,
+                lastError = null,
+                updatedAt = createdAt,
+            ),
+        )
+        trySend()
+        return id
+    }
+
+    /** True when the note can be added, false for a duplicate, null when unknown (unreachable or error). */
+    suspend fun checkDuplicate(note: NewNote): Boolean? =
+        client.canAddNotes(listOf(note)).getOrNull()?.firstOrNull()
+
+    /**
+     * Starts a drain. A drain already waiting for the lock covers this trigger, so a burst of triggers causes at
+     * most one running plus one queued drain. The returned job completes when the covering drain is done.
+     */
+    fun trySend(): Job = synchronized(queueLock) {
+        queued?.let { return it }
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            drainLock.withLock {
+                synchronized(queueLock) { queued = null }
+                drain()
+            }
+        }
+        queued = job
+        job.start()
+        job
+    }
+
+    suspend fun retryNow() = trySend().join()
+
+    private suspend fun drain() {
+        if (!recovered) {
+            // A SENDING row can only be left over from a dead process; this runs before any claim of this one.
+            dao.resetSending(clock())
+            recovered = true
+        }
+        if (!ankiEnabled()) return
+        for (id in dao.pendingIds()) {
+            if (dao.claim(id, clock()) == 0) continue
+            val note = dao.get(id) ?: continue
+            val result = try {
+                client.addNote(toNewNote(note))
+            } catch (e: CancellationException) {
+                withContext(NonCancellable) { dao.release(id, clock()) }
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+            val err = result.exceptionOrNull()
+            when {
+                err == null -> {
+                    if (dao.markSent(id, result.getOrThrow(), clock()) == 1) {
+                        note.audioPath?.let { File(it).delete() }
+                        note.imagePath?.let { File(it).delete() }
+                    }
+                }
+                err is AnkiError.Unreachable -> {
+                    dao.release(id, clock())
+                    return
+                }
+                else -> dao.markFailed(id, err.message ?: err.javaClass.simpleName, clock())
+            }
+        }
+    }
+
+    private suspend fun toNewNote(n: NoteEntity): NewNote = withContext(Dispatchers.IO) {
+        fun media(path: String?, name: String?, fieldsJson: String): List<MediaAttachment> {
+            val file = path?.let(::File)?.takeIf { it.isFile } ?: return emptyList()
+            val fields = parseStrings(fieldsJson)
+            if (name == null || fields.isEmpty()) return emptyList()
+            return listOf(MediaAttachment(name, Base64.getEncoder().encodeToString(file.readBytes()), fields))
+        }
+        NewNote(
+            deck = n.deck,
+            model = n.model,
+            fields = Json.parseToJsonElement(n.fieldsJson).jsonObject.mapValues { it.value.jsonPrimitive.content },
+            tags = parseStrings(n.tagsJson),
+            audio = media(n.audioPath, n.audioFilename, n.audioFieldsJson),
+            picture = media(n.imagePath, n.imageFilename, n.imageFieldsJson),
+            allowDuplicate = n.allowDuplicate,
+        )
+    }
+
+    private fun strings(list: List<String>): String = JsonArray(list.map(::JsonPrimitive)).toString()
+    private fun parseStrings(json: String): List<String> =
+        Json.parseToJsonElement(json).jsonArray.map { it.jsonPrimitive.content }
+}

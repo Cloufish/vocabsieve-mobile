@@ -1,0 +1,238 @@
+package app.vsmobile.mining
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import app.vsmobile.anki.AnkiConnect
+import app.vsmobile.anki.Transport
+import app.vsmobile.data.AppDatabase
+import app.vsmobile.data.NoteDao
+import app.vsmobile.data.NoteEntity
+import app.vsmobile.data.NoteStatus
+import app.vsmobile.settings.AnkiPrefs
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import java.io.File
+import java.net.ConnectException
+import java.nio.file.Files
+import java.util.Collections
+import java.util.concurrent.atomic.AtomicInteger
+
+private class FakeAnki : Transport {
+    @Volatile var reachable = true
+    @Volatile var gate: CompletableDeferred<Unit>? = null
+    val entered = AtomicInteger()
+    val addBodies: MutableList<String> = Collections.synchronizedList(mutableListOf())
+    val requests = AtomicInteger()
+    private val nextId = AtomicInteger(1000)
+
+    /** Called for each addNote with the sentence; return an error message to answer with an API error. */
+    @Volatile var apiError: (String) -> String? = { null }
+
+    override suspend fun post(url: String, body: String, timeoutMs: Int): String {
+        requests.incrementAndGet()
+        val req = Json.parseToJsonElement(body).jsonObject
+        val action = req["action"]!!.jsonPrimitive.content
+        if (!reachable) throw ConnectException("refused")
+        return when (action) {
+            "addNote" -> {
+                entered.incrementAndGet()
+                gate?.await()
+                if (!reachable) throw ConnectException("refused")
+                addBodies += body
+                val sentence = req["params"]!!.jsonObject["note"]!!.jsonObject["fields"]!!.jsonObject["Sentence"]!!.jsonPrimitive.content
+                val err = apiError(sentence)
+                if (err != null) """{"result":null,"error":"$err"}""" else """{"result":${nextId.incrementAndGet()},"error":null}"""
+            }
+            "canAddNotes" -> """{"result":[false],"error":null}"""
+            else -> error(action)
+        }
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+class OutboxTest {
+    private lateinit var db: AppDatabase
+    private lateinit var dao: NoteDao
+    private lateinit var transport: FakeAnki
+    private lateinit var dir: File
+    private lateinit var scope: CoroutineScope
+    private var enabled = true
+    private var now = 1_000L
+
+    @Before fun setUp() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        db = Room.inMemoryDatabaseBuilder(ctx, AppDatabase::class.java).allowMainThreadQueries().build()
+        dao = db.noteDao()
+        transport = FakeAnki()
+        dir = Files.createTempDirectory("outbox").toFile()
+        scope = CoroutineScope(Dispatchers.Default + Job())
+        enabled = true
+    }
+
+    @After fun tearDown() {
+        scope.cancel()
+        db.close()
+        dir.deleteRecursively()
+    }
+
+    private fun outbox() = Outbox(dao, AnkiConnect(transport) { "http://x" }, File(dir, "outbox"), { ++now }, scope, { enabled })
+
+    private fun tmp(name: String, content: String = "data"): File = File(dir, name).also { it.writeText(content) }
+
+    private fun draft(sentence: String = "Er kommt heute.", clip: Boolean = true) = NoteDraft(
+        bookId = "b", bookTitle = "T", sentence = sentence, word = "kommen", definition1 = "d1", definition2 = "d2",
+        clipFile = if (clip) tmp("clip-${sentence.hashCode()}.mp3") else null, imageFile = null, tags = listOf("vocabsieve"),
+    )
+
+    private suspend fun add(d: NoteDraft) = outbox().enqueue(d, AnkiPrefs(), "Deck", false)
+
+    private fun <T> run(block: suspend () -> T): T = runBlocking { withTimeout(20_000) { block() } }
+
+    private suspend fun waitUntil(cond: () -> Boolean) { while (!cond()) kotlinx.coroutines.delay(5) }
+
+    private fun outboxFiles() = File(dir, "outbox").listFiles().orEmpty().toList()
+
+    @Test fun enqueueSendsWhenReachable() = run {
+        val ob = outbox()
+        val id = ob.enqueue(draft(), AnkiPrefs(), "Deck", false)
+        ob.retryNow()
+        val n = dao.get(id)!!
+        assertEquals(NoteStatus.SENT, n.status)
+        assertNotNull(n.ankiNoteId)
+        assertTrue(outboxFiles().isEmpty())
+        val sent = Json.parseToJsonElement(transport.addBodies.single()).jsonObject["params"]!!.jsonObject["note"]!!.jsonObject
+        assertEquals("Deck", sent["deckName"]!!.jsonPrimitive.content)
+        val audio = sent["audio"]!!.jsonArray.single().jsonObject
+        assertEquals("ZGF0YQ==", audio["data"]!!.jsonPrimitive.content)
+        assertEquals("Sentence", audio["fields"]!!.jsonArray.single().jsonPrimitive.content)
+        assertTrue(audio["filename"]!!.jsonPrimitive.content.matches(Regex("vsm_\\d+\\.mp3")))
+    }
+
+    @Test fun unreachableKeepsPending() = run {
+        transport.reachable = false
+        val ob = outbox()
+        val id = ob.enqueue(draft(), AnkiPrefs(), "Deck", false)
+        ob.retryNow()
+        assertEquals(NoteStatus.PENDING, dao.get(id)!!.status)
+        assertEquals(1, outboxFiles().size)
+        transport.reachable = true
+        ob.retryNow()
+        assertEquals(NoteStatus.SENT, dao.get(id)!!.status)
+        assertEquals(1, transport.addBodies.size)
+        assertTrue(outboxFiles().isEmpty())
+    }
+
+    @Test fun unreachableStopsTheDrain() = run {
+        transport.reachable = false
+        val ob = outbox()
+        dao.insert(row("A."))
+        dao.insert(row("B."))
+        ob.retryNow()
+        assertEquals(1, transport.requests.get()) // the first unreachable answer ends the drain
+        assertEquals(listOf(NoteStatus.PENDING, NoteStatus.PENDING), dao.pendingIds().map { dao.get(it)!!.status })
+    }
+
+    @Test fun apiErrorMarksFailedAndContinues() = run {
+        transport.apiError = { if (it == "A.") "model was not found" else null }
+        val ob = outbox()
+        val a = ob.enqueue(draft("A."), AnkiPrefs(), "Deck", false)
+        val b = ob.enqueue(draft("B."), AnkiPrefs(), "Deck", false)
+        ob.retryNow()
+        assertEquals(NoteStatus.FAILED, dao.get(a)!!.status)
+        assertEquals("model was not found", dao.get(a)!!.lastError)
+        assertEquals(NoteStatus.SENT, dao.get(b)!!.status)
+        assertEquals(1, outboxFiles().size) // the failed note keeps its clip for a retry
+        transport.apiError = { null }
+        ob.retryNow()
+        assertEquals(NoteStatus.SENT, dao.get(a)!!.status)
+    }
+
+    @Test fun concurrentTriggersSendOnce() = run {
+        val gate = CompletableDeferred<Unit>()
+        transport.gate = gate
+        val ob = outbox()
+        val a = dao.insert(row("A."))
+        val b = dao.insert(row("B."))
+        val jobs = List(3) { ob.trySend() }
+        waitUntil { transport.entered.get() >= 1 }
+        val more = List(3) { ob.trySend() } // while the first drain is suspended inside addNote
+        kotlinx.coroutines.delay(100)
+        assertEquals(1, transport.entered.get()) // the single in-flight request; nobody else got in
+        gate.complete(Unit)
+        (jobs + more).forEach { it.join() }
+        assertEquals(2, transport.addBodies.size)
+        assertEquals(setOf("A.", "B."), transport.addBodies.map {
+            Json.parseToJsonElement(it).jsonObject["params"]!!.jsonObject["note"]!!.jsonObject["fields"]!!.jsonObject["Sentence"]!!.jsonPrimitive.content
+        }.toSet())
+        assertEquals(NoteStatus.SENT, dao.get(a)!!.status)
+        assertEquals(NoteStatus.SENT, dao.get(b)!!.status)
+    }
+
+    @Test fun disabledStoresLocalOnly() = run {
+        enabled = false
+        val ob = outbox()
+        val id = ob.enqueue(draft(), AnkiPrefs(), "Deck", false)
+        ob.retryNow()
+        assertEquals(NoteStatus.LOCAL_ONLY, dao.get(id)!!.status)
+        assertEquals(0, transport.requests.get())
+        assertEquals(1, outboxFiles().size)
+    }
+
+    @Test fun survivesRestart() = run {
+        val id = dao.insert(row("A.").copy(status = NoteStatus.SENDING))
+        val ob = outbox() // a new process: nothing is in flight, the row was left SENDING
+        ob.retryNow()
+        assertEquals(NoteStatus.SENT, dao.get(id)!!.status)
+        assertEquals(1, transport.addBodies.size)
+    }
+
+    @Test fun enqueueIsPersistedBeforeAnyNetworkAttempt() = run {
+        val gate = CompletableDeferred<Unit>()
+        transport.gate = gate
+        val ob = outbox()
+        val id = ob.enqueue(draft(), AnkiPrefs(), "Deck", false)
+        waitUntil { transport.entered.get() >= 1 }
+        val n = dao.get(id)!!
+        assertEquals(NoteStatus.SENDING, n.status)
+        assertTrue(File(n.audioPath!!).isFile)
+        assertEquals("""["Sentence"]""", n.audioFieldsJson)
+        gate.complete(Unit)
+        ob.retryNow()
+        assertEquals(NoteStatus.SENT, dao.get(id)!!.status)
+    }
+
+    @Test fun checkDuplicateMapsCanAddNotes() = run {
+        val ob = outbox()
+        val note = NoteBuilder.build(draft(clip = false), AnkiPrefs(), "Deck", null, null, null, null)
+        assertEquals(false, ob.checkDuplicate(note))
+        transport.reachable = false
+        assertNull(ob.checkDuplicate(note))
+    }
+
+    private fun row(sentence: String) = NoteEntity(
+        createdAt = 1, bookId = "b", word = "w", sentence = sentence, deck = "Deck", model = "vocabsieve-notes",
+        fieldsJson = """{"Sentence":"$sentence"}""", tagsJson = """["vocabsieve"]""",
+        audioPath = null, audioFilename = null, audioFieldsJson = "[]", imagePath = null, imageFilename = null,
+        imageFieldsJson = "[]", allowDuplicate = false, status = NoteStatus.PENDING, ankiNoteId = null, lastError = null,
+        updatedAt = 1,
+    )
+}

@@ -28,7 +28,10 @@ import androidx.navigation.navArgument
 import app.vsmobile.AppContainer
 import app.vsmobile.status.FixIt
 import app.vsmobile.status.transcriptCounts
+import app.vsmobile.data.NoteStatus
 import app.vsmobile.ui.status.StatusDot
+import app.vsmobile.ui.status.LastNote
+import app.vsmobile.ui.status.OutboxSummary
 import app.vsmobile.ui.status.StatusScreen
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -112,6 +115,10 @@ fun AppNav(container: AppContainer) {
                 val books by container.libraryRepository.books.collectAsStateWithLifecycle()
                 val context = LocalContext.current
                 val fixIt = remember(context) { FixIt(context) }
+                val noteDao = remember { container.database.noteDao() }
+                val counts by remember { noteDao.observeCounts() }.collectAsStateWithLifecycle(emptyMap())
+                val lastSent by remember { noteDao.observeLastSent() }.collectAsStateWithLifecycle(null)
+                val latestError by remember { noteDao.observeLatestError() }.collectAsStateWithLifecycle(null)
                 LaunchedEffect(Unit) { container.libraryRepository.ensureLoaded() }
                 StatusScreen(
                     status = status,
@@ -119,6 +126,19 @@ fun AppNav(container: AppContainer) {
                     onRetry = { scope.launch { container.statusMonitor.checkNow() } },
                     onRecheckConfig = { scope.launch { container.statusMonitor.recheckConfig() } },
                     fixIt = fixIt,
+                    outbox = OutboxSummary(
+                        queued = (counts[NoteStatus.PENDING] ?: 0) + (counts[NoteStatus.SENDING] ?: 0),
+                        failed = counts[NoteStatus.FAILED] ?: 0,
+                        localOnly = counts[NoteStatus.LOCAL_ONLY] ?: 0,
+                        latestError = latestError,
+                    ),
+                    lastNote = lastSent?.let { n -> n.ankiNoteId?.let { LastNote(n.word, n.updatedAt, it) } },
+                    onRetryOutbox = { scope.launch { container.outbox.retryNow() } },
+                    onOpenInAnki = { nid ->
+                        scope.launch {
+                            container.ankiConnect.guiBrowse("nid:$nid").onFailure { showMessage("Couldn't open AnkiDroid: ${it.message}") }
+                        }
+                    },
                 )
             }
         }

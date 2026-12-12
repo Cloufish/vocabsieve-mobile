@@ -98,6 +98,31 @@ class NoteDaoTest {
         assertNull(dao.observeLatestError().first())
     }
 
+    @Test fun lateResultsCannotOverwriteAResetOrReclaimedRow() = runTest {
+        val id = dao.insert(note(NoteStatus.PENDING).copy(ankiNoteId = null, lastError = null))
+        dao.claim(id, 1)
+        dao.resetSending(2)
+        assertEquals(0, dao.markSent(id, 5, 3))
+        assertEquals(0, dao.markFailed(id, "late", 3))
+        assertEquals(NoteStatus.PENDING, dao.get(id)!!.status)
+        assertEquals(1, dao.claim(id, 4))
+        assertEquals(1, dao.markSent(id, 5, 5))
+        assertEquals(0, dao.markFailed(id, "late", 6))
+        assertEquals(NoteStatus.SENT, dao.get(id)!!.status)
+    }
+
+    @Test fun releaseOnlyAffectsSending() = runTest {
+        val sending = dao.insert(note(NoteStatus.SENDING))
+        val sent = dao.insert(note(NoteStatus.SENT))
+        val failed = dao.insert(note(NoteStatus.FAILED))
+        assertEquals(1, dao.release(sending, 9))
+        assertEquals(0, dao.release(sent, 9))
+        assertEquals(0, dao.release(failed, 9))
+        assertEquals(NoteStatus.PENDING, dao.get(sending)!!.status)
+        assertEquals(NoteStatus.SENT, dao.get(sent)!!.status)
+        assertEquals(NoteStatus.FAILED, dao.get(failed)!!.status)
+    }
+
     @Test fun bookPrefsUpsert() = runTest {
         val p = db.bookPrefsDao()
         assertNull(p.get("b"))
