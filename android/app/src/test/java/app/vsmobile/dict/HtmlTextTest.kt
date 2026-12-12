@@ -1,0 +1,17 @@
+package app.vsmobile.dict
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class HtmlTextTest {
+    @Test fun stripsTagsAndKeepsText() {
+        val s = htmlToPlain("<i>Verb</i><ol><li>to <a href='x'>walk</a></li></ol>")
+        assertTrue(s, s.contains("Verb"))
+        assertTrue(s, s.contains("to walk"))
+    }
+
+    @Test fun brAndEntities() {
+        assertEquals("a & b\nc <d> \"e\" é", htmlToPlain("a &amp; b<br>c &lt;d&gt; &quot;e&quot; &#233;"))
+    }
+}

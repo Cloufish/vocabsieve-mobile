@@ -11,6 +11,12 @@ import app.vsmobile.library.LibraryRepository
 import app.vsmobile.playback.PlayerConnection
 import app.vsmobile.anki.AnkiConnect
 import app.vsmobile.anki.HttpTransport
+import app.vsmobile.dict.DictionaryLookup
+import app.vsmobile.dict.HttpUrlGet
+import app.vsmobile.dict.LingvaSource
+import app.vsmobile.dict.WiktionarySource
+import app.vsmobile.lang.Lemmatizer
+import app.vsmobile.settings.MiningSettings
 import app.vsmobile.settings.AnkiSettings
 import app.vsmobile.settings.PlayerSettings
 import app.vsmobile.status.StatusMonitor
@@ -32,6 +38,13 @@ class AppContainer(context: Context) {
     val ankiSettings = AnkiSettings(appContext.settingsDataStore).also { it.track(appScope) }
     val ankiConnect = AnkiConnect(HttpTransport(), ankiSettings::apiUrlNow)
     val statusMonitor = StatusMonitor(ankiConnect, ankiSettings, appScope)
+    val miningSettings = MiningSettings(appContext.settingsDataStore).also { it.track(appScope) }
+    val lemmatizer = Lemmatizer { appContext.assets.open("lemmas-de.bin") }
+    private val httpGet = HttpUrlGet()
+    val dictionaryLookup = DictionaryLookup(
+        listOf(WiktionarySource(httpGet), LingvaSource(httpGet, miningSettings::lingvaUrlNow)).associateBy { it.name },
+        lemmatizer,
+    )
     val libraryRepository = LibraryRepository(appContext, playerSettings)
     val database = Room.databaseBuilder(appContext, AppDatabase::class.java, "vsmobile.db")
         .addMigrations(MIGRATION_1_2)

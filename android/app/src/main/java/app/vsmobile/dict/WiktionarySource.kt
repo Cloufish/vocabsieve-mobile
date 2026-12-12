@@ -1,0 +1,56 @@
+package app.vsmobile.dict
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import java.net.URLEncoder
+
+class WiktionarySource(
+    private val http: HttpGet,
+    private val targetLang: String = "de",
+) : DictionarySource {
+    override val name = NAME
+
+    override suspend fun lookup(term: String): LookupResult {
+        val enc = URLEncoder.encode(term.trim().replace(' ', '_'), "UTF-8").replace("+", "%20")
+        return try {
+            val r = http.get("https://en.wiktionary.org/api/rest_v1/page/definition/$enc", SOURCE_TIMEOUT_MS)
+            when {
+                r.code == 404 -> LookupResult.NotFound(name)
+                r.code !in 200..299 -> LookupResult.Unavailable(name, "HTTP ${r.code}")
+                else -> parse(term, r.body)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            LookupResult.Unavailable(name, reasonOf(e))
+        }
+    }
+
+    private fun parse(term: String, body: String): LookupResult {
+        val entries = Json.parseToJsonElement(body).jsonObject[targetLang] as? JsonArray
+            ?: return LookupResult.NotFound(name)
+        val sb = StringBuilder()
+        for (entry in entries) {
+            val o = entry as? JsonObject ?: continue
+            val defs = (o["definitions"] as? JsonArray).orEmpty()
+                .mapNotNull { (it as? JsonObject)?.get("definition")?.jsonPrimitive?.contentOrNull }
+                .filter { it.isNotBlank() }
+            if (defs.isEmpty()) continue
+            val pos = o["partOfSpeech"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            sb.append("<i>").append(escapeHtml(pos)).append("</i><ol>")
+            defs.forEach { sb.append("<li>").append(it).append("</li>") }
+            sb.append("</ol>")
+        }
+        return if (sb.isEmpty()) LookupResult.NotFound(name)
+        else LookupResult.Found(name, listOf(Definition(term, sb.toString())))
+    }
+
+    companion object {
+        const val NAME = "Wiktionary (English)"
+    }
+}

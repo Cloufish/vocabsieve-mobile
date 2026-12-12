@@ -1,0 +1,71 @@
+package app.vsmobile.dict
+
+import app.vsmobile.lang.LemmaPolicy
+import app.vsmobile.lang.Lemmatizer
+import app.vsmobile.lang.SeparableVerbs
+import app.vsmobile.lang.lookupForms
+import app.vsmobile.lang.normalizeWord
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+
+class DictionaryLookup(
+    private val sources: Map<String, DictionarySource>,
+    private val lemmatizer: Lemmatizer,
+) {
+    /** One result per name, in group order; the sources run concurrently. */
+    suspend fun lookupGroup(
+        names: List<String>,
+        word: String,
+        sentenceTokens: List<String>,
+        policy: LemmaPolicy,
+        useLemma: Boolean = true,
+    ): List<LookupResult> = coroutineScope {
+        val normalized = normalizeWord(word)
+        val terms = if (normalized.isEmpty()) emptyList() else termsFor(normalized, sentenceTokens, policy, useLemma)
+        names.map { name ->
+            async {
+                val source = sources[name] ?: return@async LookupResult.NotInstalled(name)
+                lookupFirst(source, terms)
+            }
+        }.awaitAll()
+    }
+
+    private suspend fun lemmasOf(w: String): List<String> =
+        try {
+            lemmatizer.lemmas(w)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            emptyList()
+        }
+
+    private suspend fun termsFor(
+        word: String,
+        sentenceTokens: List<String>,
+        policy: LemmaPolicy,
+        useLemma: Boolean,
+    ): List<String> {
+        if (!useLemma) return listOf(word)
+        val separable = if (policy == LemmaPolicy.ORIGINAL_ONLY) emptyList()
+        else SeparableVerbs.candidates(word, sentenceTokens, ::lemmasOf)
+        return (separable + lookupForms(word, lemmasOf(word), policy)).distinct()
+    }
+
+    private suspend fun lookupFirst(source: DictionarySource, terms: List<String>): LookupResult {
+        var unavailable: LookupResult.Unavailable? = null
+        for (t in terms) {
+            when (val r = source.lookup(t)) {
+                is LookupResult.Found -> return r
+                is LookupResult.Unavailable -> unavailable = r
+                else -> {}
+            }
+        }
+        return unavailable ?: LookupResult.NotFound(source.name)
+    }
+}
+
+/** Index the sheet's paging starts from: the first Found result, else 0. */
+fun firstFoundIndex(results: List<LookupResult>): Int =
+    results.indexOfFirst { it is LookupResult.Found }.coerceAtLeast(0)

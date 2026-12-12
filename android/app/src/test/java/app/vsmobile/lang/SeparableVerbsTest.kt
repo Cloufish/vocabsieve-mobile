@@ -34,3 +34,16 @@ class SeparableVerbsTest {
         assertEquals(emptyList<String>(), SeparableVerbs.candidates("Häuser", listOf("Häuser", "an"), { listOf("Haus") }))
     }
 }
+
+class SeparableVerbsInfinitiveFormTest {
+    private val none: suspend (String) -> List<String> = { emptyList() }
+    private val sentence = listOf("Sie", "fangen", "morgen", "an")
+
+    @Test fun formEqualToInfinitiveIsItsOwnLemma() = runBlocking {
+        assertEquals(listOf("anfangen", "fangen"), SeparableVerbs.candidates("fangen", sentence, none))
+    }
+
+    @Test fun particleFindsFormEqualToInfinitive() = runBlocking {
+        assertEquals(listOf("anfangen"), SeparableVerbs.candidates("an", sentence, none))
+    }
+}

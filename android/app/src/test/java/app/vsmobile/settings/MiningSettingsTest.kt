@@ -1,0 +1,49 @@
+package app.vsmobile.settings
+
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import app.vsmobile.lang.LemmaPolicy
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Test
+import java.io.File
+
+class MiningSettingsTest {
+    private lateinit var file: File
+    private lateinit var settings: MiningSettings
+
+    @Before fun setUp() {
+        file = File.createTempFile("mining", ".preferences_pb").also { it.delete() }
+        settings = MiningSettings(PreferenceDataStoreFactory.create(produceFile = { file }))
+    }
+
+    @After fun tearDown() { file.delete() }
+
+    @Test fun defaultsAreTheSpecDefaults() = runTest {
+        val p = settings.prefs.first()
+        assertEquals(MiningPrefs(), p)
+        assertEquals(listOf("duden", "Vicon_Ger_to_Eng_Dictionary", "Duden German Dictionary", "German - English"), p.group1)
+        assertEquals(listOf("Google Translate"), p.group2)
+        assertEquals(LemmaPolicy.LEMMA_FIRST, p.lemmaPolicy)
+        assertEquals(250, p.clipPaddingMs)
+        assertEquals(-1, p.imageQuality)
+    }
+
+    @Test fun changesRoundTrip() = runTest {
+        settings.setGroup1(listOf("A b", "C"))
+        settings.setGroup2(emptyList())
+        settings.setLemmaPolicy(LemmaPolicy.ORIGINAL_FIRST)
+        settings.setLingvaUrl("https://x.example/")
+        settings.setClipPaddingMs(400)
+        settings.setBoldWord(false)
+        val p = settings.prefs.first()
+        assertEquals(listOf("A b", "C"), p.group1)
+        assertEquals(emptyList<String>(), p.group2)
+        assertEquals(LemmaPolicy.ORIGINAL_FIRST, p.lemmaPolicy)
+        assertEquals("https://x.example", p.lingvaUrl)
+        assertEquals(400, p.clipPaddingMs)
+        assertEquals(false, p.boldWord)
+    }
+}
