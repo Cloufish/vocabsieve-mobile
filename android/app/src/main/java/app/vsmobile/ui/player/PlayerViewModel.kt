@@ -2,6 +2,7 @@ package app.vsmobile.ui.player
 
 import android.content.ContentResolver
 import android.net.Uri
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -26,6 +27,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -50,14 +52,35 @@ class PlayerViewModel(
         .map { books -> books.firstOrNull { it.id == bookId } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, library.books.value.firstOrNull { it.id == bookId })
 
-    /** Collect with collectAsStateWithLifecycle: the connection polls only while this has a collector. */
+    /** Raw connection state: collect only lifecycle-aware from the UI, since collecting it drives the 200 ms polling. */
     val player: StateFlow<PlayerUiState> = connection.state
 
-    private val _transcript = MutableStateFlow<TranscriptUi>(TranscriptUi.Loading)
-    val transcript: StateFlow<TranscriptUi> = _transcript
+    private val bookFlow = book
+
+    /**
+     * Reloads whenever the playing chapter of this book changes (latest wins). Collecting [PlayerConnection.state]
+     * starts its polling, so it happens only through this WhileSubscribed flow, which the UI collects lifecycle-aware.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val transcript: StateFlow<TranscriptUi> = combine(
+        bookFlow,
+        connection.state.map { if (it.bookId == bookId) it.chapterIndex else -1 }.distinctUntilChanged(),
+    ) { b, index -> b?.chapters?.getOrNull(index) }
+        .distinctUntilChanged()
+        .transformLatest { chapter ->
+            when {
+                chapter == null -> emit(TranscriptUi.Loading)
+                chapter.srtUri == null -> emit(TranscriptUi.Missing("${chapter.name}.srt"))
+                else -> {
+                    emit(TranscriptUi.Loading)
+                    emit(readTranscript(chapter.srtUri, stale = chapter.status == TranscriptStatus.STALE))
+                }
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TranscriptUi.Loading)
 
     /** Cue under the playback position; -1 before the first cue or without a transcript. */
-    val currentIndex: StateFlow<Int> = combine(_transcript, connection.state.map { it.positionMs }.distinctUntilChanged()) { t, pos ->
+    val currentIndex: StateFlow<Int> = combine(transcript, connection.state.map { it.positionMs }.distinctUntilChanged()) { t, pos ->
         (t as? TranscriptUi.Ready)?.transcript?.indexAt(pos) ?: -1
     }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), -1)
 
@@ -65,26 +88,8 @@ class PlayerViewModel(
     val wordTap: StateFlow<WordTap?> = _wordTap
 
     init {
+        // Library flow only (no connection.state), so this does not keep the player polling.
         viewModelScope.launch { book.collect { b -> if (b != null) connection.openBook(b) } }
-        viewModelScope.launch { loadTranscripts() }
-    }
-
-    /** Reloads whenever the playing chapter of this book changes. */
-    @OptIn(ExperimentalCoroutinesApi::class)
-    private suspend fun loadTranscripts() {
-        combine(book, connection.state.map { if (it.bookId == bookId) it.chapterIndex else -1 }.distinctUntilChanged()) { b, i -> b to i }
-            .distinctUntilChanged()
-            .collect { (b, index) ->
-                val chapter = b?.chapters?.getOrNull(index)
-                _transcript.value = when {
-                    chapter == null -> TranscriptUi.Loading
-                    chapter.srtUri == null -> TranscriptUi.Missing("${chapter.name}.srt")
-                    else -> {
-                        _transcript.value = TranscriptUi.Loading
-                        readTranscript(chapter.srtUri, stale = chapter.status == TranscriptStatus.STALE)
-                    }
-                }
-            }
     }
 
     private suspend fun readTranscript(uri: String, stale: Boolean): TranscriptUi = withContext(Dispatchers.IO) {
@@ -95,6 +100,7 @@ class PlayerViewModel(
                 else -> TranscriptUi.Unreadable
             }
         } catch (e: Exception) {
+            Log.w("PlayerViewModel", "Could not read transcript $uri", e)
             TranscriptUi.Unreadable
         }
     }
@@ -114,30 +120,30 @@ class PlayerViewModel(
     }
 
     fun previousSentence() {
-        val t = _transcript.value as? TranscriptUi.Ready ?: return
+        val t = transcript.value as? TranscriptUi.Ready ?: return
         t.transcript.previousStart(connection.state.value.positionMs)?.let(connection::seekTo)
     }
 
     fun nextSentence() {
-        val t = _transcript.value as? TranscriptUi.Ready ?: return
+        val t = transcript.value as? TranscriptUi.Ready ?: return
         t.transcript.nextStart(connection.state.value.positionMs)?.let(connection::seekTo)
     }
 
     fun seekToCue(index: Int) {
-        val t = _transcript.value as? TranscriptUi.Ready ?: return
+        val t = transcript.value as? TranscriptUi.Ready ?: return
         t.cues.getOrNull(index)?.let { connection.seekTo(it.startMs) }
     }
 
     fun bookmark() {
-        val cue = (_transcript.value as? TranscriptUi.Ready)?.cues?.getOrNull(currentIndex.value)
+        val cue = (transcript.value as? TranscriptUi.Ready)?.cues?.getOrNull(currentIndex.value)
         connection.bookmark(cue?.text)
     }
 
     fun onWordTap(cueIndex: Int, tokenIndex: Int, word: String) {
-        val ready = _transcript.value as? TranscriptUi.Ready ?: return
+        val ready = transcript.value as? TranscriptUi.Ready ?: return
         val cue = ready.cues.getOrNull(cueIndex) ?: return
         viewModelScope.launch {
-            if (settings.prefs.first().autoPauseOnTap && connection.state.value.isPlaying) connection.playPause()
+            if (settings.prefs.first().autoPauseOnTap) connection.pause()
             _wordTap.value = WordTap(connection.state.value.chapterIndex, cueIndex, cue, tokenIndex, word)
         }
     }
@@ -155,4 +161,10 @@ class PlayerViewModel(
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
             PlayerViewModel(bookId, connection, library, settings, contentResolver) as T
     }
+}
+
+/** "1.0x", "1.25x", "1.75x": at least one, at most two decimals. */
+fun formatSpeed(speed: Float): String {
+    val s = String.format(java.util.Locale.US, "%.2f", speed).removeSuffix("0")
+    return "${s}x"
 }

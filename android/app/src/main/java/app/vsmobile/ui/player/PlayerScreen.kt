@@ -49,7 +49,7 @@ fun PlayerScreen(bookId: String, container: AppContainer, modifier: Modifier = M
     val vm: PlayerViewModel = viewModel(
         key = "player:$bookId",
         factory = PlayerViewModel.Factory(
-            bookId, container.playerConnection, container.libraryRepository, container.playerSettings, context.contentResolver,
+            bookId, container.playerConnection, container.libraryRepository, container.playerSettings, context.applicationContext.contentResolver,
         ),
     )
     val requestNotifications = rememberNotificationPermissionRequester()
@@ -72,7 +72,6 @@ fun PlayerScreen(bookId: String, container: AppContainer, modifier: Modifier = M
     }
     val ready = state.bookId == b.id
     val chapterIndex = if (ready) state.chapterIndex else 0
-    val chapter = b.chapters.getOrNull(chapterIndex)
 
     Column(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -88,7 +87,7 @@ fun PlayerScreen(bookId: String, container: AppContainer, modifier: Modifier = M
                 is TranscriptUi.Missing -> StatusMessage("No transcript (${t.expectedName} not found)")
                 TranscriptUi.Unreadable -> StatusMessage("Transcript unreadable")
                 is TranscriptUi.Ready -> Column(Modifier.fillMaxSize()) {
-                    if (t.stale) AssistChip(onClick = {}, label = { Text("Transcript older than audio") }, modifier = Modifier.padding(horizontal = 16.dp))
+                    if (t.stale) AssistChip(onClick = {}, enabled = false, label = { Text("Transcript older than audio") }, modifier = Modifier.padding(horizontal = 16.dp))
                     TranscriptView(
                         cues = t.cues,
                         currentIndex = currentIndex,
@@ -100,7 +99,7 @@ fun PlayerScreen(bookId: String, container: AppContainer, modifier: Modifier = M
                 }
             }
         }
-        Controls(state, hasNext = chapterIndex < b.chapters.size - 1, vm = vm)
+        Controls(state, loaded = ready, hasNext = chapterIndex < b.chapters.size - 1, vm = vm)
     }
 
     wordTap?.let { WordTapSheet(it, onDismiss = vm::dismissWordTap) }
@@ -139,7 +138,7 @@ private fun ChapterPicker(chapters: List<Chapter>, selected: Int, onPick: (Int) 
 }
 
 @Composable
-private fun Controls(state: PlayerUiState, hasNext: Boolean, vm: PlayerViewModel) {
+private fun Controls(state: PlayerUiState, loaded: Boolean, hasNext: Boolean, vm: PlayerViewModel) {
     var seeking by remember { mutableStateOf<Float?>(null) }
     var showSpeed by remember { mutableStateOf(false) }
     var showSleep by remember { mutableStateOf(false) }
@@ -157,16 +156,16 @@ private fun Controls(state: PlayerUiState, hasNext: Boolean, vm: PlayerViewModel
             Text(formatTime(state.durationMs), style = MaterialTheme.typography.labelMedium)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-            ControlButton("\u23EE") { vm.seekChapter(state.chapterIndex - 1) }
+            ControlButton("\u23EE", enabled = loaded) { vm.seekChapter(state.chapterIndex - 1) }
             ControlButton("\u25C0\u25C0") { vm.skip(-1) }
             ControlButton("\u25C0|") { vm.previousSentence() }
             FilledIconButton(onClick = vm::playPause) { Text(if (state.isPlaying) "\u23F8" else "\u25B6") }
             ControlButton("|\u25B6") { vm.nextSentence() }
             ControlButton("\u25B6\u25B6") { vm.skip(1) }
-            ControlButton("\u23ED", enabled = hasNext) { vm.seekChapter(state.chapterIndex + 1) }
+            ControlButton("\u23ED", enabled = loaded && hasNext) { vm.seekChapter(state.chapterIndex + 1) }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            TextButton(onClick = { showSpeed = true }) { Text("%.2fx".format(state.speed).replace(Regex("0$"), "")) }
+            TextButton(onClick = { showSpeed = true }) { Text(formatSpeed(state.speed)) }
             TextButton(onClick = { showSleep = true }) { Text(sleepLabel(state)) }
             TextButton(onClick = vm::bookmark) { Text("Bookmark") }
         }
@@ -194,7 +193,7 @@ private fun SpeedDialog(speed: Float, onPick: (Float) -> Unit, onDismiss: () -> 
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
-        title = { Text("Speed %.1fx".format(speed)) },
+        title = { Text("Speed ${formatSpeed(speed)}") },
         text = {
             Column {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

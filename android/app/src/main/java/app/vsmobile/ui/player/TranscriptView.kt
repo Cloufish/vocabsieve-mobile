@@ -72,7 +72,7 @@ fun TranscriptView(
 
     Box(modifier.nestedScroll(userScrollDetector)) {
         LazyColumn(Modifier.fillMaxSize(), state = listState) {
-            itemsIndexed(cues, key = { i, _ -> i }) { index, cue ->
+            itemsIndexed(cues, key = { i, c -> "${c.startMs}:$i" }) { index, cue ->
                 val current = index == currentIndex
                 val barColor = if (current) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
@@ -87,7 +87,7 @@ fun TranscriptView(
                             .padding(horizontal = 8.dp, vertical = 10.dp),
                     )
                     FlowRow(Modifier.weight(1f).padding(end = 8.dp, top = 8.dp, bottom = 8.dp)) {
-                        tokenize(cue.text).forEachIndexed { tokenIndex, token ->
+                        remember(cue.text) { tokenize(cue.text) }.forEachIndexed { tokenIndex, token ->
                             val style = MaterialTheme.typography.bodyLarge
                             val weight = if (current) FontWeight.Bold else FontWeight.Normal
                             if (token.isWord) {

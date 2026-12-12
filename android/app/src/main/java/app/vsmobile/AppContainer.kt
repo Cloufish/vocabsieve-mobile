@@ -21,8 +21,8 @@ class AppContainer(context: Context) {
 
     /**
      * App-scoped and never released: the process owns it. [PlayerConnection] polls only while its state has
-     * a collector (the player screen, collected lifecycle-aware), so it is idle in the background, and the
-     * controller binding dies with the process.
+     * a collector. Only the player UI may collect it (lifecycle-aware, via the ViewModel's WhileSubscribed flows),
+     * so polling stops in the background; the controller binding dies with the process.
      */
     val playerConnection: PlayerConnection by lazy { PlayerConnection(appContext) }
 }

@@ -155,6 +155,9 @@ class PlayerConnection(context: Context) {
         }
     }
 
+    /** Pauses without ever starting playback (unlike [playPause]); does not trigger [onFirstPlayback]. */
+    fun pause() = withController { it.pause() }
+
     fun playPause() = withController { c ->
         if (c.isPlaying) c.pause() else {
             if (!notificationPermissionAsked) {
