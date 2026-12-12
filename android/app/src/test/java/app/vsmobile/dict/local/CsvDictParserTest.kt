@@ -43,4 +43,19 @@ class CsvDictParserTest {
     @Test fun lastRowWithoutNewline() {
         assertEquals(1, parseCsv("w.csv", "a,b").first.size)
     }
+
+    @Test fun unterminatedQuoteFailsInsteadOfExhaustingMemory() {
+        val sb = StringBuilder("Haus\t\"hello\n")
+        repeat(40_000) { sb.append("line number ").append(it).append(" of the rest of the file\n") }
+        try {
+            parseCsv("w.tsv", sb.toString())
+            org.junit.Assert.fail()
+        } catch (e: ImportException) {
+            assertEquals("CSV: unterminated quoted field near line 1", e.message)
+        }
+    }
+
+    @Test fun uppercaseExtensionAccepted() {
+        assertEquals(1, parseCsv("W.CSV", "a,b").first.size)
+    }
 }

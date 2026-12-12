@@ -19,7 +19,7 @@ class JsonDictParser(private val onElementParsed: () -> Unit = {}) : DictionaryP
     override val format = "json"
 
     override suspend fun parse(files: ImportFiles, emit: suspend (DictEntry) -> Unit): ParsedInfo {
-        val name = files.keys.firstOrNull { it.endsWith(".json") } ?: throw ImportException("Expected a .json file")
+        val name = files.keys.firstOrNull { it.endsWith(".json", ignoreCase = true) } ?: throw ImportException("Expected a .json file")
         files.getValue(name)().use { stream ->
             val t = Tokenizer(BufferedReader(InputStreamReader(stream, Charsets.UTF_8), 1 shl 16))
             t.skipBom()
@@ -49,7 +49,7 @@ class JsonDictParser(private val onElementParsed: () -> Unit = {}) : DictionaryP
                         val obj = parseElement(t.rawValue()) as? JsonObject
                         if (obj != null) {
                             val word = KEYS_WORD.firstNotNullOfOrNull { (obj[it] as? JsonPrimitive)?.contentOrNull }
-                            val def = KEYS_DEF.firstNotNullOfOrNull { obj[it] }?.let(::valueHtml)
+                            val def = KEYS_DEF.firstNotNullOfOrNull { k -> obj[k]?.let(::valueHtml) }
                             if (word != null && def != null) emit(DictEntry(word, sanitizeDefinitionHtml(def)))
                         }
                         when (t.skipWs()) {

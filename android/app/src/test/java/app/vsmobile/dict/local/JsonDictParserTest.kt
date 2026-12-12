@@ -58,4 +58,15 @@ class JsonDictParserTest {
         assertEquals(n, e.size)
         assertEquals(n, roots)
     }
+
+    @Test fun nonStringDefinitionFallsThroughToNextKey() {
+        val (e, _) = parseJson("""[{"word":"a","definition":{"x":1},"meaning":"m"},{"word":"b","definition":null,"definitions":["d"]}]""")
+        assertEquals(listOf(DictEntry("a", "m"), DictEntry("b", "d")), e)
+    }
+
+    @Test fun uppercaseExtensionAccepted() = runBlocking {
+        val out = mutableListOf<DictEntry>()
+        JsonDictParser().parse(mapOf("X.JSON" to { ByteArrayInputStream("""{"a":"b"}""".toByteArray()) })) { out += it }
+        assertEquals(1, out.size)
+    }
 }

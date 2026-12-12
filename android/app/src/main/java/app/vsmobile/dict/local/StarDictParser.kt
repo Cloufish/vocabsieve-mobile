@@ -19,7 +19,7 @@ class StarDictParser : DictionaryParser {
 
     override suspend fun parse(files: ImportFiles, emit: suspend (DictEntry) -> Unit): ParsedInfo {
         fun find(vararg suffixes: String): Pair<String, () -> InputStream>? =
-            suffixes.firstNotNullOfOrNull { s -> files.entries.firstOrNull { it.key.endsWith(s) }?.let { it.key to it.value } }
+            suffixes.firstNotNullOfOrNull { s -> files.entries.firstOrNull { it.key.endsWith(s, ignoreCase = true) }?.let { it.key to it.value } }
 
         val ifo = find(".ifo")
         val idx = find(".idx", ".idx.gz")
@@ -31,7 +31,7 @@ class StarDictParser : DictionaryParser {
         val offsetBits = if (props["idxoffsetbits"] == "64") 64 else 32
         val sametype = props["sametypesequence"]?.trim()?.takeIf { it.isNotEmpty() }
 
-        val recs = readIdx(idx.second, idx.first.endsWith(".gz"), offsetBits)
+        val recs = readIdx(idx.second, idx.first.endsWith(".gz", ignoreCase = true), offsetBits)
         val synonyms = syn?.let { readSyn(it.second, recs.size) } ?: emptyMap()
 
         val byOffset = recs.sortedBy { it.offset } // stable, so equal offsets keep idx order
@@ -41,7 +41,7 @@ class StarDictParser : DictionaryParser {
         var cacheHtml: String? = null
         val raw = dict.second()
         raw.use {
-            val s: InputStream = BufferedInputStream(if (dict.first.endsWith(".dz")) GZIPInputStream(raw, 1 shl 16) else raw, 1 shl 16)
+            val s: InputStream = BufferedInputStream(if (dict.first.endsWith(".dz", ignoreCase = true)) GZIPInputStream(raw, 1 shl 16) else raw, 1 shl 16)
             for (rec in byOffset) {
                 val html: String?
                 if (rec.offset == cacheOffset && rec.size == cacheSize) {
@@ -69,7 +69,7 @@ class StarDictParser : DictionaryParser {
         if (lines.firstOrNull()?.trimStart('\uFEFF')?.startsWith("StarDict's dict ifo file") != true) {
             throw ImportException("Not a StarDict .ifo file")
         }
-        return lines.drop(1).mapNotNull { l -> l.indexOf('=').takeIf { it > 0 }?.let { l.substring(0, it).trim() to l.substring(it + 1) } }.toMap()
+        return lines.drop(1).mapNotNull { l -> l.indexOf('=').takeIf { it > 0 }?.let { l.substring(0, it).trim().lowercase() to l.substring(it + 1).trim() } }.toMap()
     }
 
     private fun readIdx(open: () -> InputStream, gz: Boolean, bits: Int): List<Rec> {
@@ -109,7 +109,7 @@ class StarDictParser : DictionaryParser {
         while (true) {
             val b = din.read()
             if (b < 0) { if (bo.size() == 0) return null; throw ImportException("StarDict file is truncated") }
-            if (b == 0) return bo.toString(Charsets.UTF_8)
+            if (b == 0) return String(bo.toByteArray(), Charsets.UTF_8)
             bo.write(b)
         }
     }
@@ -152,7 +152,7 @@ class StarDictParser : DictionaryParser {
                 val text: String? = when {
                     last -> String(data, p, data.size - p, Charsets.UTF_8).also { p = data.size }
                     t.isLowerCase() -> cstr()
-                    else -> sized(data, p)?.also { p += 4 + it.size }?.let { null }
+                    else -> { val b = sized(data, p) ?: break; p += 4 + b.size; null }
                 }
                 if (text != null) add(t, text)
             }

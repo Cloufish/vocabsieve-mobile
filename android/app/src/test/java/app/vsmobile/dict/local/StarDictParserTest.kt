@@ -163,4 +163,23 @@ class StarDictParserTest {
             assertTrue(e.message!!.contains("ifo"))
         }
     }
+
+    @Test fun uppercaseExtensionsAndPaddedIfoValues() {
+        val b = build(words, bits = 64)
+        val i = String(ifo(count = 3, bits = 64)).replace("idxoffsetbits=64", "idxoffsetbits= 64 ").toByteArray()
+        val e = parse(files("T.IFO" to i, "T.IDX" to b.idx, "T.DICT.DZ" to gz(b.dict))).first
+        assertEquals(3, e.size)
+        assertEquals("dog", e[2].html)
+    }
+
+    @Test fun truncatedSizedFieldStopsRendering() {
+        val rec = ByteArrayOutputStream().also {
+            it.write("ok".toByteArray()); it.write(0)
+            it.write(byteArrayOf(0, 0, 0, 99)) // claims 99 bytes, none follow
+            it.write("garbage".toByteArray())
+        }.toByteArray()
+        val b = build(listOf("w" to rec))
+        val e = parse(files("t.ifo" to ifo(count = 1, sts = "mWm"), "t.idx" to b.idx, "t.dict" to b.dict)).first
+        assertEquals("ok", e.single().html)
+    }
 }
