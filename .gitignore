@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+/android/build/
+*.tmp
+.superpowers/
