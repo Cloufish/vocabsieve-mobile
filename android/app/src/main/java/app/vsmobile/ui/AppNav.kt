@@ -12,6 +12,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -25,6 +26,12 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import app.vsmobile.AppContainer
+import app.vsmobile.status.FixIt
+import app.vsmobile.status.transcriptCounts
+import app.vsmobile.ui.status.StatusDot
+import app.vsmobile.ui.status.StatusScreen
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.vsmobile.ui.library.LibraryScreen
 import app.vsmobile.ui.library.LibraryViewModel
 import app.vsmobile.ui.player.PlayerScreen
@@ -39,16 +46,30 @@ fun AppNav(container: AppContainer) {
     val route = backStack?.destination?.route
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val ankiStatus by container.statusMonitor.status.collectAsStateWithLifecycle()
     val showMessage: (String) -> Unit = { msg -> scope.launch { snackbar.showSnackbar(msg) } }
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
-                title = { Text(if (route == "settings/player") "Player settings" else "VocabSieve Mobile") },
+                title = {
+                    Text(
+                        when (route) {
+                            "settings/player" -> "Player settings"
+                            "status" -> "Anki status"
+                            else -> "VocabSieve Mobile"
+                        },
+                    )
+                },
                 navigationIcon = {
                     if (route != null && route != "library") TextButton(onClick = { nav.navigateUp() }) { Text("Back") }
                 },
                 actions = {
+                    StatusDot(
+                        ankiStatus.conn,
+                        hasConfigIssues = !ankiStatus.configIssues.isNullOrEmpty() || ankiStatus.configError != null,
+                        onClick = { if (route != "status") nav.navigate("status") },
+                    )
                     if (route == "library") TextButton(onClick = { nav.navigate("settings/player") }) { Text("Settings") }
                 },
             )
@@ -66,6 +87,20 @@ fun AppNav(container: AppContainer) {
                 PlayerScreen(bookId, container)
             }
             composable("settings/player") { PlayerSettingsScreen(container.playerSettings, onMessage = showMessage) }
+            composable("status") {
+                val status by container.statusMonitor.status.collectAsStateWithLifecycle()
+                val books by container.libraryRepository.books.collectAsStateWithLifecycle()
+                val context = LocalContext.current
+                val fixIt = remember(context) { FixIt(context) }
+                LaunchedEffect(Unit) { container.libraryRepository.ensureLoaded() }
+                StatusScreen(
+                    status = status,
+                    counts = transcriptCounts(books),
+                    onRetry = { scope.launch { container.statusMonitor.checkNow() } },
+                    onRecheckConfig = { scope.launch { container.statusMonitor.recheckConfig() } },
+                    fixIt = fixIt,
+                )
+            }
         }
     }
 }
