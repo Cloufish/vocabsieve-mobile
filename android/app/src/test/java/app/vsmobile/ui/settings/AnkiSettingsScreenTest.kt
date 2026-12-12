@@ -1,0 +1,78 @@
+package app.vsmobile.ui.settings
+
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import app.vsmobile.anki.AnkiConnect
+import app.vsmobile.anki.AnkiDroidGateway
+import app.vsmobile.anki.Transport
+import app.vsmobile.settings.AnkiSettings
+import app.vsmobile.settings.FieldMap
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import java.io.File
+import java.net.ConnectException
+
+private object NoGateway : AnkiDroidGateway {
+    override fun isInstalled() = false
+    override fun hasPermission() = false
+    override fun modelNames(): Map<Long, String>? = null
+    override fun deckNames(): Map<Long, String>? = null
+    override fun addCustomModel(name: String, fields: List<String>, front: String, back: String, css: String): Long? = null
+    override fun addDeck(name: String): Long? = null
+}
+
+@RunWith(RobolectricTestRunner::class)
+class AnkiSettingsScreenTest {
+    @get:Rule val rule = createComposeRule()
+    private lateinit var file: File
+    private lateinit var settings: AnkiSettings
+
+    @Before fun setUp() {
+        file = File.createTempFile("anki-screen", ".preferences_pb").also { it.delete() }
+        settings = AnkiSettings(PreferenceDataStoreFactory.create(produceFile = { file }))
+    }
+
+    @After fun tearDown() { file.delete() }
+
+    private fun client(reply: (String) -> String) = AnkiConnect(object : Transport {
+        override suspend fun post(url: String, body: String, timeoutMs: Int): String = reply(body)
+    }) { "http://x" }
+
+    private fun show(client: AnkiConnect) = rule.setContent {
+        AnkiSettingsScreen(settings, client, NoGateway, onRecheckConfig = {}, onMessage = {})
+    }
+
+    @Test fun unreachableShowsStoredValuesAndNotice() {
+        runBlocking { settings.setDeck("My::Stored Deck") }
+        show(client { throw ConnectException("refused") })
+        rule.waitUntil(5_000) { rule.onAllNodesWithText(LISTS_UNAVAILABLE).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("My::Stored Deck").assertExists()
+        rule.onNodeWithText("vocabsieve-notes").assertExists()
+    }
+
+    @Test fun mappingDropdownOffersDisabled() {
+        runBlocking { settings.setFields(FieldMap("Sentence", "Word", "Definition", "Definition#2", "Pronunciation", "Image", "Sentence audio")) }
+        show(client { body ->
+            when {
+                "modelFieldNames" in body -> """{"result":["Sentence","Word"],"error":null}"""
+                "deckNames" in body -> """{"result":["D"],"error":null}"""
+                else -> """{"result":["vocabsieve-notes"],"error":null}"""
+            }
+        })
+        rule.waitForIdle()
+        rule.onAllNodesWithText(DISABLED_LABEL).assertCountEquals(0)
+        rule.onNodeWithTag("map-Definition#2").performScrollTo().performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText(DISABLED_LABEL).fetchSemanticsNodes().size == 1 }
+    }
+}

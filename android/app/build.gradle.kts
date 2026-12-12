@@ -27,6 +27,11 @@ android {
         }
     }
 
+    lint {
+        // The AnkiDroid API aar ships AnkiDroid-internal lint rules that would flag our own code.
+        disable += "DirectSystemCurrentTimeMillisUsage"
+    }
+
     buildFeatures {
         compose = true
     }
@@ -61,6 +66,7 @@ dependencies {
     implementation(libs.androidx.documentfile)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.ankidroid.api)
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

@@ -1,0 +1,265 @@
+package app.vsmobile.ui.settings
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.vsmobile.anki.AnkiConnect
+import app.vsmobile.anki.AnkiDroidGateway
+import app.vsmobile.anki.DefaultModelResult
+import app.vsmobile.anki.DefaultNoteType
+import app.vsmobile.anki.createDefaultNoteType
+import app.vsmobile.settings.AnkiSettings
+import app.vsmobile.settings.FieldMap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+internal const val DISABLED_LABEL = "<disabled>"
+internal const val LISTS_UNAVAILABLE = "Can't reach AnkiConnect — lists unavailable"
+private const val ANKIDROID_PERMISSION = "com.ichi2.anki.permission.READ_WRITE_DATABASE"
+
+/** Decks, note types and the selected note type's fields, as reported by AnkiConnect. */
+private data class AnkiLists(
+    val decks: List<String> = emptyList(),
+    val models: List<String> = emptyList(),
+    val fields: List<String> = emptyList(),
+    val reachable: Boolean = true,
+)
+
+private suspend fun loadLists(client: AnkiConnect, noteType: String): AnkiLists {
+    val decks = client.deckNames()
+    val models = client.modelNames()
+    if (decks.isFailure || models.isFailure) return AnkiLists(reachable = false)
+    // A missing note type is a config problem the Status page reports, not an unreachable server.
+    val fields = client.modelFieldNames(noteType).getOrDefault(emptyList())
+    return AnkiLists(decks.getOrThrow(), models.getOrThrow(), fields)
+}
+
+@Composable
+fun AnkiSettingsScreen(
+    settings: AnkiSettings,
+    client: AnkiConnect,
+    gateway: AnkiDroidGateway,
+    onRecheckConfig: suspend () -> Unit,
+    onMessage: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val loaded by settings.prefs.collectAsStateWithLifecycle(initialValue = null)
+    val prefs = loaded ?: return
+    val scope = rememberCoroutineScope()
+    var refresh by remember { mutableIntStateOf(0) }
+    val lists by produceState(AnkiLists(), prefs.noteType, refresh) { value = loadLists(client, prefs.noteType) }
+
+    var apiUrl by remember(prefs.apiUrl) { mutableStateOf(prefs.apiUrl) }
+    var deck by remember(prefs.deck) { mutableStateOf(prefs.deck) }
+    var tags by remember(prefs.tags) { mutableStateOf(prefs.tags) }
+
+    fun saveFields(f: FieldMap) = scope.launch { settings.setFields(f); onRecheckConfig() }
+
+    // Declared before the launcher so the grant callback can retry; assigned right after.
+    var create: (Boolean) -> Unit = {}
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) create(true) else onMessage("AnkiDroid permission denied — can't create the note type")
+    }
+    create = { prompted ->
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { createDefaultNoteType(gateway, prefs.deck) }
+            when (result) {
+                is DefaultModelResult.Created, DefaultModelResult.AlreadyExists -> {
+                    settings.setNoteType(DefaultNoteType.NAME)
+                    settings.setFields(DefaultNoteType.fieldMap())
+                    onRecheckConfig()
+                    refresh++
+                    onMessage(
+                        when {
+                            result is DefaultModelResult.Created && result.deckCreated ->
+                                "Created note type ${DefaultNoteType.NAME} and deck \"${prefs.deck}\""
+                            result is DefaultModelResult.Created -> "Created note type ${DefaultNoteType.NAME}"
+                            else -> "Note type ${DefaultNoteType.NAME} already exists — now using it"
+                        },
+                    )
+                }
+                DefaultModelResult.AnkiDroidMissing -> onMessage("AnkiDroid isn't installed")
+                DefaultModelResult.PermissionNeeded ->
+                    if (prompted) onMessage("AnkiDroid permission denied — can't create the note type")
+                    else permissionLauncher.launch(ANKIDROID_PERMISSION)
+                is DefaultModelResult.Failed -> onMessage(result.message)
+            }
+        }
+    }
+
+    Column(
+        modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Enable sending notes to Anki", Modifier.weight(1f))
+            Switch(
+                checked = prefs.enabled,
+                onCheckedChange = { b -> scope.launch { settings.setEnabled(b) } },
+            )
+        }
+
+        OutlinedTextField(
+            value = apiUrl,
+            onValueChange = { apiUrl = it },
+            label = { Text("AnkiConnect API") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { scope.launch { settings.setApiUrl(apiUrl) } }),
+            modifier = Modifier.fillMaxWidth().testTag("api-url").onFocusChanged {
+                if (!it.isFocused && apiUrl != prefs.apiUrl) scope.launch { settings.setApiUrl(apiUrl) }
+            },
+        )
+
+        if (!lists.reachable) {
+            Text(LISTS_UNAVAILABLE, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        }
+
+        DropdownField(
+            label = "Deck",
+            value = deck,
+            options = lists.decks,
+            editable = true,
+            onValueChange = { deck = it },
+            onCommit = { v -> scope.launch { settings.setDeck(v); onRecheckConfig() } },
+        )
+
+        OutlinedTextField(
+            value = tags,
+            onValueChange = { tags = it },
+            label = { Text("Default tags") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { scope.launch { settings.setTags(tags) } }),
+            modifier = Modifier.fillMaxWidth().onFocusChanged {
+                if (!it.isFocused && tags != prefs.tags) scope.launch { settings.setTags(tags) }
+            },
+        )
+
+        DropdownField(
+            label = "Note type",
+            value = prefs.noteType,
+            options = lists.models,
+            onValueChange = {},
+            onCommit = { v -> scope.launch { settings.setNoteType(v); onRecheckConfig() } },
+        )
+        OutlinedButton(onClick = { create(false) }) { Text("Use default note type") }
+
+        Text("Field mapping", style = MaterialTheme.typography.titleMedium)
+        val options = lists.fields + DISABLED_LABEL
+        val f = prefs.fields
+        MappingDropdown("Sentence", f.sentence, options) { saveFields(f.copy(sentence = it)) }
+        MappingDropdown("Word", f.word, options) { saveFields(f.copy(word = it)) }
+        MappingDropdown("Definition", f.definition, options) { saveFields(f.copy(definition = it)) }
+        MappingDropdown("Definition#2", f.definition2, options) { saveFields(f.copy(definition2 = it)) }
+        MappingDropdown("Pronunciation", f.pronunciation, options) { saveFields(f.copy(pronunciation = it)) }
+        MappingDropdown("Image", f.image, options) { saveFields(f.copy(image = it)) }
+        MappingDropdown("Sentence audio", f.sentenceAudio, options) { saveFields(f.copy(sentenceAudio = it)) }
+
+        Button(onClick = {
+            scope.launch {
+                client.guiBrowse("deck:\"${prefs.deck}\"").onFailure { onMessage("Couldn't open AnkiDroid: ${it.message}") }
+            }
+        }) { Text("Preview in AnkiDroid") }
+    }
+}
+
+/** A role-to-field dropdown; the empty (disabled) mapping is shown and stored as [DISABLED_LABEL] / "". */
+@Composable
+private fun MappingDropdown(role: String, current: String, options: List<String>, onChange: (String) -> Unit) {
+    DropdownField(
+        label = role,
+        value = current.ifEmpty { DISABLED_LABEL },
+        options = options,
+        onValueChange = {},
+        onCommit = { onChange(if (it == DISABLED_LABEL) "" else it) },
+        tag = "map-$role",
+    )
+}
+
+/**
+ * Outlined dropdown. Read-only unless [editable]; then free text is allowed and committed on selection or
+ * focus loss. Non-editable dropdowns commit only on selection.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DropdownField(
+    label: String,
+    value: String,
+    options: List<String>,
+    onValueChange: (String) -> Unit,
+    onCommit: (String) -> Unit,
+    editable: Boolean = false,
+    tag: String = "dropdown-$label",
+) {
+    var expanded by remember { mutableStateOf(false) }
+    var hadFocus by remember { mutableStateOf(false) }
+    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            readOnly = !editable,
+            singleLine = true,
+            label = { Text(label) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag(tag)
+                .menuAnchor(if (editable) ExposedDropdownMenuAnchorType.PrimaryEditable else ExposedDropdownMenuAnchorType.PrimaryNotEditable)
+                .onFocusChanged {
+                    if (editable) {
+                        if (hadFocus && !it.isFocused) onCommit(value)
+                        hadFocus = it.isFocused
+                    }
+                },
+        )
+        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            options.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(option) },
+                    onClick = {
+                        expanded = false
+                        onValueChange(option)
+                        onCommit(option)
+                    },
+                )
+            }
+        }
+    }
+}

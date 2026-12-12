@@ -52,5 +52,8 @@ class AnkiSettingsTest {
         assertEquals("https://x:1", normalizeApiUrl("https://x:1/"))
         assertEquals("http://127.0.0.1:8765", normalizeApiUrl(""))
         assertEquals("http://127.0.0.1:8765", normalizeApiUrl("   "))
+        assertEquals("http://127.0.0.1:8765", normalizeApiUrl("http://"))
+        assertEquals("http://127.0.0.1:8765", normalizeApiUrl("///"))
+        assertEquals("http://127.0.0.1:8765", normalizeApiUrl("https:///"))
     }
 }

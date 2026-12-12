@@ -35,7 +35,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.vsmobile.ui.library.LibraryScreen
 import app.vsmobile.ui.library.LibraryViewModel
 import app.vsmobile.ui.player.PlayerScreen
+import app.vsmobile.anki.AddContentApiGateway
+import app.vsmobile.ui.settings.AnkiSettingsScreen
 import app.vsmobile.ui.settings.PlayerSettingsScreen
+import app.vsmobile.ui.settings.SettingsHome
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -55,7 +58,9 @@ fun AppNav(container: AppContainer) {
                 title = {
                     Text(
                         when (route) {
+                            "settings" -> "Settings"
                             "settings/player" -> "Player settings"
+                            "settings/anki" -> "Anki settings"
                             "status" -> "Anki status"
                             else -> "VocabSieve Mobile"
                         },
@@ -70,7 +75,7 @@ fun AppNav(container: AppContainer) {
                         hasConfigIssues = !ankiStatus.configIssues.isNullOrEmpty() || ankiStatus.configError != null,
                         onClick = { if (route != "status") nav.navigate("status") },
                     )
-                    if (route == "library") TextButton(onClick = { nav.navigate("settings/player") }) { Text("Settings") }
+                    if (route == "library") TextButton(onClick = { nav.navigate("settings") }) { Text("Settings") }
                 },
             )
         },
@@ -87,6 +92,20 @@ fun AppNav(container: AppContainer) {
                 PlayerScreen(bookId, container)
             }
             composable("settings/player") { PlayerSettingsScreen(container.playerSettings, onMessage = showMessage) }
+            composable("settings") {
+                SettingsHome(onOpenPlayer = { nav.navigate("settings/player") }, onOpenAnki = { nav.navigate("settings/anki") })
+            }
+            composable("settings/anki") {
+                val context = LocalContext.current
+                val gateway = remember(context) { AddContentApiGateway(context) }
+                AnkiSettingsScreen(
+                    settings = container.ankiSettings,
+                    client = container.ankiConnect,
+                    gateway = gateway,
+                    onRecheckConfig = { container.statusMonitor.recheckConfig() },
+                    onMessage = showMessage,
+                )
+            }
             composable("status") {
                 val status by container.statusMonitor.status.collectAsStateWithLifecycle()
                 val books by container.libraryRepository.books.collectAsStateWithLifecycle()

@@ -49,9 +49,10 @@ data class AnkiPrefs(
 /** Trim, add `http://` when there is no scheme, drop trailing slashes; blank gives the default. */
 fun normalizeApiUrl(raw: String): String {
     val t = raw.trim()
-    if (t.isEmpty()) return DEFAULT_API_URL
-    val withScheme = if ("://" in t) t else "http://$t"
-    return withScheme.trimEnd('/')
+    val hasScheme = "://" in t
+    val rest = t.substringAfter("://").trim('/')
+    if (rest.isEmpty()) return DEFAULT_API_URL
+    return (if (hasScheme) t else "http://$t").trimEnd('/')
 }
 
 class AnkiSettings(private val dataStore: DataStore<Preferences>) {

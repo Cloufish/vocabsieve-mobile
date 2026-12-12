@@ -16,6 +16,7 @@ junit = "4.13.2"
 robolectric = "4.18.1"
 androidxTest = "1.7.0"
 serializationJson = "1.10.0"
+ankidroidApi = "api-v1.1.0"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
@@ -41,6 +42,7 @@ androidx-documentfile = { module = "androidx.documentfile:documentfile", version
 kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serializationJson" }
 kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
+ankidroid-api = { module = "com.github.ankidroid:Anki-Android", version.ref = "ankidroidApi" }
 junit = { module = "junit:junit", version.ref = "junit" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 androidx-test-core = { module = "androidx.test:core", version.ref = "androidxTest" }
