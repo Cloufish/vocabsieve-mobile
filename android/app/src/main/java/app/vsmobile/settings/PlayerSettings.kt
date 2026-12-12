@@ -1,0 +1,51 @@
+package app.vsmobile.settings
+
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+data class PlayerPrefs(
+    val libraryRoots: List<String>,
+    val skipSeconds: Int = 15,
+    val defaultSpeed: Float = 1.0f,
+    val autoPauseOnTap: Boolean = true,
+)
+
+class PlayerSettings(private val dataStore: DataStore<Preferences>) {
+    private val rootsKey = stringPreferencesKey("library_roots") // newline-separated tree URIs
+    private val skipKey = intPreferencesKey("skip_seconds")
+    private val speedKey = floatPreferencesKey("default_speed")
+    private val autoPauseKey = booleanPreferencesKey("auto_pause_on_tap")
+
+    val prefs: Flow<PlayerPrefs> = dataStore.data.map { p ->
+        PlayerPrefs(
+            libraryRoots = p[rootsKey].toRoots(),
+            skipSeconds = p[skipKey] ?: 15,
+            defaultSpeed = p[speedKey] ?: 1.0f,
+            autoPauseOnTap = p[autoPauseKey] ?: true,
+        )
+    }
+
+    suspend fun addRoot(uri: String) {
+        dataStore.edit { p ->
+            val roots = p[rootsKey].toRoots()
+            if (uri !in roots) p[rootsKey] = (roots + uri).joinToString("\n")
+        }
+    }
+
+    suspend fun removeRoot(uri: String) {
+        dataStore.edit { p -> p[rootsKey] = p[rootsKey].toRoots().filter { it != uri }.joinToString("\n") }
+    }
+
+    suspend fun setSkipSeconds(s: Int) { dataStore.edit { it[skipKey] = s.coerceIn(5, 60) } }
+    suspend fun setDefaultSpeed(x: Float) { dataStore.edit { it[speedKey] = x.coerceIn(0.5f, 3.0f) } }
+    suspend fun setAutoPause(b: Boolean) { dataStore.edit { it[autoPauseKey] = b } }
+
+    private fun String?.toRoots(): List<String> = this?.split("\n")?.filter { it.isNotEmpty() } ?: emptyList()
+}
