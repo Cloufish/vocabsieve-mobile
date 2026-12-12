@@ -31,7 +31,7 @@ class SleepStateTest {
     private var now = 0L
     private val state = SleepState { now }
 
-    @Test fun endOfChapterFlagIsClearedByACancelAsSentWhenAnotherBookOpens() {
+    @Test fun aCancelClearsBothTheFlagAndTheCountdown() {
         state.apply(durationMs = -1, endOfChapter = true)
         assertTrue(state.endOfChapter)
         state.apply(durationMs = -1, endOfChapter = false)
@@ -45,5 +45,22 @@ class SleepStateTest {
         state.apply(durationMs = 5_000, endOfChapter = true)
         assertTrue(state.endOfChapter)
         assertNull(state.timer.remainingMs())
+    }
+}
+
+class SleepStateBookSwitchTest {
+    private var now = 0L
+    private val state = SleepState { now }
+
+    @Test fun switchingBooksClearsTheEndOfChapterFlagButKeepsARunningCountdown() {
+        state.apply(durationMs = -1, endOfChapter = true)
+        state.onBookSwitch()
+        assertFalse(state.endOfChapter)
+
+        state.apply(durationMs = 60_000, endOfChapter = false)
+        now = 10_000
+        state.onBookSwitch()
+        assertEquals(50_000L, state.timer.remainingMs())
+        assertFalse(state.endOfChapter)
     }
 }

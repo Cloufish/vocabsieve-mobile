@@ -2,6 +2,7 @@ package app.vsmobile.lang
 
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class SeparableVerbsTest {
@@ -55,5 +56,45 @@ class SeparableVerbsInfinitiveFormTest {
     @Test fun nonVerbBetweenIsNotUsed() = runBlocking {
         val r = SeparableVerbs.candidates("an", listOf("Sie", "fangen", "gegen", "Abend", "an"), none)
         assertEquals(listOf("anfangen"), r)
+    }
+}
+
+class SeparableVerbsClauseTest {
+    private val table = mapOf(
+        "warte" to listOf("warten"), "fängt" to listOf("fangen"), "kommt" to listOf("kommen"), "läuft" to listOf("laufen"),
+    )
+    private val lemmasOf: suspend (String) -> List<String> = { table.getOrDefault(it, emptyList()) }
+    private fun tokens(text: String) = app.vsmobile.transcript.tokenize(text).map { it.text }
+    private fun cands(tapped: String, text: String) = runBlocking { SeparableVerbs.candidates(tapped, tokens(text), lemmasOf) }
+
+    @Test fun prepositionIsNotAParticle() {
+        assertEquals(listOf("warten"), cands("warte", "Ich warte auf den Bus."))
+    }
+
+    @Test fun clauseFinalParticleStillCounts() {
+        assertEquals(listOf("anfangen", "fangen"), cands("fängt", "Er fängt morgen an."))
+    }
+
+    @Test fun onlyTheClauseFinalParticleCounts() {
+        val r = cands("kommt", "Er kommt heute Abend nach Hause zurück.")
+        assertEquals("zurückkommen", r.first())
+        assertFalse("nachkommen" in r)
+    }
+
+    @Test fun tappedPrepositionGivesNoParticleVerb() {
+        assertEquals(emptyList<String>(), cands("über", "Der Hund läuft schnell über die Straße."))
+    }
+
+    @Test fun tappedClauseFinalParticle() {
+        assertEquals(listOf("zurückkommen"), cands("zurück", "Er kommt heute Abend nach Hause zurück."))
+    }
+
+    @Test fun clauseBoundaryStopsTheSearch() {
+        assertFalse("anwarten" in cands("warte", "Ich warte. Er kommt an."))
+        assertEquals(listOf("ankommen"), cands("an", "Ich warte. Er kommt an."))
+    }
+
+    @Test fun commaEndsAClauseToo() {
+        assertEquals(listOf("anfangen", "fangen"), cands("fängt", "Er fängt an, und wir warten."))
     }
 }

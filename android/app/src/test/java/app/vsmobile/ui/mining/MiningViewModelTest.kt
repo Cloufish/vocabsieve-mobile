@@ -58,6 +58,7 @@ class MiningViewModelTest {
     private var enqueueFailure: Exception? = null
     private var conn = Conn.CONNECTED
     private var miningPrefs = MiningPrefs()
+    private var headword: String? = "laufen"
     private val overrides = HashMap<String, String?>()
 
     private val bookPrefs = object : BookPrefsDao {
@@ -73,11 +74,12 @@ class MiningViewModelTest {
         MiningDeps(
             miningPrefs = { miningPrefs },
             ankiPrefs = { AnkiPrefs() },
-            candidates = { w, _ -> if (w == "läuft") listOf("laufen") else emptyList() },
+            plainLemma = { w -> if (w == "läuft") "laufen" else null },
             lookup = { names, word, _, _: LemmaPolicy, useLemma ->
                 lookups += LookupCall(names, word, useLemma)
                 names.map { n ->
-                    if (n == WIKTIONARY_SOURCE) LookupResult.Found(n, listOf(Definition("laufen", "to <i>run</i>")))
+                    if (n == WIKTIONARY_SOURCE && headword != null) LookupResult.Found(n, listOf(Definition(headword!!, "to <i>run</i>")))
+                    else if (n == WIKTIONARY_SOURCE) LookupResult.NotFound(n)
                     else LookupResult.NotInstalled(n)
                 }
             },
@@ -333,5 +335,99 @@ class MiningViewModelTest {
         vm.addNote(force = true)
         advanceUntilIdle()
         assertNotNull(enqueued.single().draft.clipFile)
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class MiningViewModelFixesTest {
+    @get:Rule val tmp = TemporaryFolder()
+    @Before fun setMain() = Dispatchers.setMain(UnconfinedTestDispatcher())
+    @After fun resetMain() = Dispatchers.resetMain()
+
+    private val book = Book("b1", "Testbuch", listOf(Chapter("c1", "content://x/c1.mp3", null, TranscriptStatus.READY)), null)
+    private val request = MiningRequest(
+        book, 0, "Er kommt heute Abend nach Hause zurück.", 1000, 2000, "kommt",
+        listOf("Er", " ", "kommt", " ", "heute"), maybePartial = false,
+    )
+    private var headword: String? = "zurückkommen"
+    private val enqueued = mutableListOf<NoteDraft>()
+    private val cuts = mutableListOf<Pair<Long, Long>>()
+    private var cutGate: java.util.concurrent.CountDownLatch? = null
+    private var enqueueGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+
+    private fun vm(req: MiningRequest = request) = MiningViewModel(
+        req,
+        MiningDeps(
+            miningPrefs = { MiningPrefs() },
+            ankiPrefs = { AnkiPrefs() },
+            plainLemma = { w -> if (w == "kommt") "kommen" else null },
+            lookup = { names, _, _, _, _ ->
+                names.map { n ->
+                    if (n == WIKTIONARY_SOURCE && headword != null) LookupResult.Found(n, listOf(Definition(headword!!, "d")))
+                    else if (n == WIKTIONARY_SOURCE) LookupResult.NotFound(n)
+                    else LookupResult.NotInstalled(n)
+                }
+            },
+            cut = { s: Long, e: Long, out: OutputStream -> cutGate?.await(); cuts += s to e; out.write(ByteArray(10)); ClipResult(s, e, 10) },
+            prepareCover = { _, _ -> null },
+            outbox = object : MiningOutbox {
+                override suspend fun enqueue(draft: NoteDraft, anki: AnkiPrefs, deck: String, allowDuplicate: Boolean): Long {
+                    enqueueGate?.await()
+                    enqueued += draft
+                    return 1
+                }
+                override suspend fun checkDuplicate(note: NewNote) = true
+            },
+            bookPrefs = object : BookPrefsDao {
+                override suspend fun get(bookId: String): BookPrefs? = null
+                override fun observe(bookId: String) = kotlinx.coroutines.flow.flowOf(null as BookPrefs?)
+                override suspend fun upsert(prefs: BookPrefs) {}
+            },
+            deckNames = { listOf("Global") },
+            connection = { Conn.CONNECTED },
+            lastSentNoteId = { null },
+            openNote = { Result.success(Unit) },
+            clipFile = File(tmp.root, "clips/current.mp3"),
+            io = Dispatchers.Unconfined,
+        ),
+    )
+
+    @Test fun wordIsTheFoundHeadwordWhenItDiffersFromThePlainLemma() = runTest {
+        val vm = vm()
+        advanceUntilIdle()
+        assertEquals("zurückkommen", vm.state.value.word)
+    }
+
+    @Test fun wordFallsBackToThePlainLemmaWhenNothingIsFound() = runTest {
+        headword = null
+        val vm = vm()
+        advanceUntilIdle()
+        assertEquals("kommen", vm.state.value.word)
+    }
+
+    @Test fun typedWordIsNotReplacedByTheHeadword() = runTest {
+        val vm = vm()
+        advanceUntilIdle()
+        vm.setWord("Hause")
+        advanceUntilIdle()
+        assertEquals("Hause", vm.state.value.word)
+    }
+
+    @Test fun nudgesAreIgnoredWhileAdding() = runTest {
+        val vm = vm()
+        advanceUntilIdle()
+        val before = cuts.size
+        enqueueGate = kotlinx.coroutines.CompletableDeferred()
+        vm.addNote(force = true)
+        assertTrue(vm.state.value.adding)
+        vm.nudgeStart(-500)
+        vm.nudgeEnd(500)
+        advanceUntilIdle()
+        assertEquals(0L, vm.state.value.trimStartMs)
+        assertEquals(0L, vm.state.value.trimEndMs)
+        assertEquals(before, cuts.size)
+        enqueueGate!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(1, enqueued.size)
     }
 }

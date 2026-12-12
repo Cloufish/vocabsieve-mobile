@@ -52,6 +52,7 @@ data class MiningRequest(
     val cueStartMs: Long,
     val cueEndMs: Long,
     val selection: String,
+    /** The cue's tokens, punctuation included (see [app.vsmobile.transcript.tokenize]); empty without a cue. */
     val sentenceTokens: List<String>,
     val maybePartial: Boolean,
     val unverified: Boolean = false,
@@ -122,8 +123,8 @@ interface MiningOutbox {
 class MiningDeps(
     val miningPrefs: suspend () -> MiningPrefs,
     val ankiPrefs: suspend () -> AnkiPrefs,
-    /** Headword candidates for the tapped word, best first (separable verbs, then lemmas). */
-    val candidates: suspend (word: String, sentenceTokens: List<String>) -> List<String>,
+    /** The plain (non-separable) lemma of the tapped word, or null when the lemma table has none. */
+    val plainLemma: suspend (word: String) -> String?,
     val lookup: suspend (names: List<String>, word: String, tokens: List<String>, policy: LemmaPolicy, useLemma: Boolean) -> List<LookupResult>,
     val cut: (startMs: Long, endMs: Long, out: OutputStream) -> ClipResult,
     /** Decodes the cover and writes it as jpg at the given quality; null when that is not possible. */
@@ -164,6 +165,8 @@ class MiningViewModel(
 
     /** The original-form text lookups start from: the selection, or what the user typed in the word field. */
     private var basis = normalizedSelection
+    /** True once the user typed in the word field: a looked-up headword must not overwrite it. */
+    private var wordFromUser = false
     private var lookupJob: Job? = null
     private var cutJob: Job? = null
 
@@ -192,6 +195,7 @@ class MiningViewModel(
 
     fun setWord(w: String) {
         basis = w
+        wordFromUser = true
         _state.update { it.copy(word = w, duplicateWarning = false) }
         startLookup(delayMs = deps.wordDebounceMs)
     }
@@ -199,11 +203,11 @@ class MiningViewModel(
     fun setUseLemma(on: Boolean) {
         if (on == _state.value.useLemma) return
         _state.update { it.copy(useLemma = on) }
-        viewModelScope.launch {
+        wordFromUser = false
+        startLookup(delayMs = 0) {
             val w = if (on) firstCandidate() else basis
             _state.update { it.copy(word = w) }
         }
-        startLookup(delayMs = 0)
     }
 
     fun pageGroup1(delta: Int) = _state.update {
@@ -216,19 +220,21 @@ class MiningViewModel(
 
     // ---- lookup ----
 
+    /** The plain lemma (never an invented separable-verb form); the Group 1 headword replaces it once found. */
     private suspend fun firstCandidate(): String =
         try {
-            deps.candidates(basis, request.sentenceTokens).firstOrNull() ?: basis
+            deps.plainLemma(basis) ?: basis
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             basis
         }
 
-    private fun startLookup(delayMs: Long) {
+    private fun startLookup(delayMs: Long, prepare: (suspend () -> Unit)? = null) {
         lookupJob?.cancel()
         lookupJob = viewModelScope.launch {
             if (delayMs > 0) delay(delayMs)
+            prepare?.invoke()
             if (basis.isBlank()) { // bookmark / "Mine this moment": nothing to look up until the user types a word
                 _state.update {
                     it.copy(group1 = emptyList(), group2 = emptyList(), group1Notice = null, group1Loading = false, group2Loading = false)
@@ -256,6 +262,9 @@ class MiningViewModel(
                         group1Loading = false, def1Edit = null,
                     )
                 }
+                val headword = (results.getOrNull(firstFoundIndex(results)) as? LookupResult.Found)
+                    ?.definitions?.firstOrNull()?.headword?.takeIf { it.isNotBlank() }
+                if (useLemma && headword != null && !wordFromUser) _state.update { it.copy(word = headword) }
             }
             val g2 = launch {
                 if (!prefs.group2Enabled) return@launch
@@ -281,11 +290,13 @@ class MiningViewModel(
     // ---- clip ----
 
     fun nudgeStart(deltaMs: Int) {
+        if (_state.value.adding) return // the clip is being copied into the outbox
         _state.update { it.copy(trimStartMs = it.trimStartMs + deltaMs) }
         recut()
     }
 
     fun nudgeEnd(deltaMs: Int) {
+        if (_state.value.adding) return
         _state.update { it.copy(trimEndMs = it.trimEndMs + deltaMs) }
         recut()
     }
@@ -348,6 +359,7 @@ class MiningViewModel(
 
     /** Throws the cut clip away and closes the sheet without adding anything. */
     fun clear() {
+        if (_state.value.adding) return
         viewModelScope.launch {
             cutJob?.cancelAndJoin()
             withContext(deps.io) { deps.clipFile.delete() }

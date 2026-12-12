@@ -54,7 +54,7 @@ class AppContainer(context: Context) {
         .build()
     val bookStateRepository = BookStateRepository(database)
     val outbox = Outbox(
-        database.noteDao(), ankiConnect, File(appContext.filesDir, "outbox"), System::currentTimeMillis, appScope, ankiSettings::enabledNow,
+        database.noteDao(), ankiConnect, File(appContext.filesDir, "outbox"), System::currentTimeMillis, appScope, { ankiSettings.prefs.first().enabled },
         globalDeck = { ankiSettings.prefs.first().deck },
     )
 

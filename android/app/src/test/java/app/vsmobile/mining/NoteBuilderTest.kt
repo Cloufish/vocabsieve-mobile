@@ -88,3 +88,17 @@ class NoteBuilderTest {
         assertEquals("Deck::Testbuch", suggestedBookDeck("Deck", "Testbuch"))
     }
 }
+
+class NoteBuilderEscapeTest {
+    @Test fun sentenceAndWordAreEscapedBeforeBolding() {
+        assertEquals("<b>a &lt; b</b> &amp; c", NoteBuilder.formatSentence("a < b & c", "a < b", true, false))
+        assertEquals("a &lt; <b>b</b> &amp; c", NoteBuilder.formatSentence("a < b & c", "b", true, false))
+        assertEquals("a &lt; b &amp; c", NoteBuilder.formatSentence("a < b & c", "", false, false))
+        val d = NoteDraft(
+            bookId = "b", bookTitle = "T", sentence = "x", word = "a < b & c", definition1 = "", definition2 = "",
+            clipFile = null, imageFile = null, tags = emptyList(),
+        )
+        val note = NoteBuilder.build(d, AnkiPrefs(), "Deck", null, null, null, null)
+        assertEquals("a &lt; b &amp; c", note.fields["Word"])
+    }
+}

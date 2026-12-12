@@ -35,35 +35,78 @@ object SeparableVerbs {
         return if (l.isEmpty() && allowSelf && isVerbLike(lower)) listOf(lower) else l
     }
 
+
+    private const val CLAUSE_BREAKS = ".,;:!?"
+
+    private class Word(val text: String, var clauseFinal: Boolean = false, var clause: Int = 0)
+
+    private fun trailingBreak(token: String): Boolean {
+        val lastLetter = token.indexOfLast { it.isLetterOrDigit() }
+        return token.substring(lastLetter + 1).any { it in CLAUSE_BREAKS }
+    }
+
+    /**
+     * The words of [tokens] (word and non-word tokens alike, or words with their punctuation attached). A word is
+     * clause-final when it is the last one before . , ; : ! ? or the end of the text; [Word.clause] numbers the clauses.
+     */
+    private fun words(tokens: List<String>): List<Word> {
+        val out = ArrayList<Word>()
+        for (t in tokens) {
+            if (t.any { it.isLetterOrDigit() }) {
+                out.add(Word(t, trailingBreak(t)))
+            } else if (out.isNotEmpty() && t.any { it in CLAUSE_BREAKS }) {
+                out.last().clauseFinal = true
+            }
+        }
+        if (out.isNotEmpty()) out.last().clauseFinal = true
+        var clause = 0
+        for (w in out) {
+            w.clause = clause
+            if (w.clauseFinal) clause++
+        }
+        return out
+    }
+
     /**
      * Headword candidates for the tapped word, best first. A separated prefix verb ("fängt ... an")
-     * yields "anfangen" before "fangen". Empty when no verb-looking lemma is involved.
+     * yields "anfangen" before "fangen". A particle only counts when it is the last word of its clause, so
+     * prepositions ("läuft schnell über die Straße") never form a verb. [sentenceTokens] are the cue's tokens
+     * including punctuation. Empty when no verb-looking lemma is involved.
      */
     suspend fun candidates(
         tapped: String,
         sentenceTokens: List<String>,
         lemmasOf: suspend (String) -> List<String>,
     ): List<String> {
+        val ws = words(sentenceTokens)
+        val texts = ws.map { it.text }
         val tappedKey = key(tapped)
-        val tappedIdx = sentenceTokens.indexOfFirst { key(it) == tappedKey }
+        val tappedIdx = if (tappedKey in PARTICLES) {
+            ws.indexOfFirst { key(it.text) == tappedKey && it.clauseFinal }.takeIf { it >= 0 }
+                ?: ws.indexOfFirst { key(it.text) == tappedKey }
+        } else ws.indexOfFirst { key(it.text) == tappedKey }
         val out = LinkedHashSet<String>()
         if (tappedKey in PARTICLES) {
-            val others = sentenceTokens.indices.filter { it != tappedIdx }
-                .sortedBy { if (tappedIdx < 0) it else kotlin.math.abs(it - tappedIdx) }
+            if (tappedIdx < 0 || !ws[tappedIdx].clauseFinal) return emptyList()
+            val clause = ws[tappedIdx].clause
+            val others = ws.indices.filter { it != tappedIdx && ws[it].clause == clause }
+                .sortedBy { kotlin.math.abs(it - tappedIdx) }
             // Self-lemma only for the earliest pronoun-adjacent verb-looking token with no table entry
             // (the finite verb in V2/V1 order), so "wir morgen an" does not yield "anmorgen".
-            val selfIdx = sentenceTokens.indices.filter { it != tappedIdx && nextToPronoun(sentenceTokens, it) }
-                .firstOrNull { lemmasWithSelf(sentenceTokens[it], true, lemmasOf).let { l -> l.isNotEmpty() && lemmasOf(normalizeWord(sentenceTokens[it])).isEmpty() } }
+            val selfIdx = ws.indices.filter { it != tappedIdx && ws[it].clause == clause && nextToPronoun(texts, it) }
+                .firstOrNull { lemmasWithSelf(texts[it], true, lemmasOf).let { l -> l.isNotEmpty() && lemmasOf(normalizeWord(texts[it])).isEmpty() } }
             for (i in others) {
-                for (l in lemmasWithSelf(sentenceTokens[i], i == selfIdx, lemmasOf)) {
+                for (l in lemmasWithSelf(texts[i], i == selfIdx, lemmasOf)) {
                     if (isVerbLike(l)) out.add(tappedKey + l)
                 }
             }
         } else {
-            val particles = if (tappedIdx < 0) emptyList() else
-                sentenceTokens.drop(tappedIdx + 1).map { key(it) }.filter { it in PARTICLES }
+            // The particle, if any, is the last word of the verb's own clause.
+            val particle = if (tappedIdx < 0) null else
+                ws.drop(tappedIdx + 1).firstOrNull { it.clauseFinal && it.clause == ws[tappedIdx].clause }
+                    ?.let { key(it.text) }?.takeIf { it in PARTICLES }
             for (l in lemmasWithSelf(tapped, true, lemmasOf).filter(::isVerbLike)) {
-                for (p in particles) out.add(p + l)
+                if (particle != null) out.add(particle + l)
                 out.add(l)
             }
         }

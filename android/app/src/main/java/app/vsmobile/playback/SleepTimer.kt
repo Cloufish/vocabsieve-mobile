@@ -28,4 +28,7 @@ class SleepState(clock: () -> Long) {
     }
 
     fun clearEndOfChapter() { endOfChapter = false }
+
+    /** Opening another book ends "end of chapter" (it was for the old book); a running countdown carries on. */
+    fun onBookSwitch() { clearEndOfChapter() }
 }

@@ -1,6 +1,7 @@
 package app.vsmobile.mining
 
 import app.vsmobile.anki.MediaAttachment
+import app.vsmobile.dict.escapeHtml
 import app.vsmobile.anki.NewNote
 import app.vsmobile.settings.AnkiPrefs
 
@@ -8,8 +9,9 @@ const val UNVERIFIED_TAG = "vs-unverified"
 
 object NoteBuilder {
     /**
-     * Bolds the first case-insensitive whole-word occurrence of [selection] (as `<b>…</b>`, keeping the sentence's
-     * own casing) and capitalises the first letter if asked. A selection that isn't found leaves the text as is.
+     * HTML for the Sentence field: [sentence] escaped, with the first case-insensitive whole-word occurrence of
+     * [selection] in `<b>…</b>` (keeping the sentence's own casing) and the first letter capitalised if asked.
+     * A selection that isn't found leaves the text unbolded.
      */
     fun formatSentence(sentence: String, selection: String, bold: Boolean, capitalize: Boolean): String {
         var text = sentence
@@ -17,15 +19,15 @@ object NoteBuilder {
             val i = text.indexOfFirst { it.isLetter() }
             if (i >= 0) text = text.substring(0, i) + text[i].uppercase() + text.substring(i + 1)
         }
-        if (!bold || selection.isEmpty()) return text
+        if (!bold || selection.isEmpty()) return escapeHtml(text)
         var from = 0
         while (true) {
             val i = text.indexOf(selection, from, ignoreCase = true)
-            if (i < 0) return text
+            if (i < 0) return escapeHtml(text)
             val end = i + selection.length
             val startOk = i == 0 || !text[i - 1].isLetterOrDigit()
             val endOk = end == text.length || !text[end].isLetterOrDigit()
-            if (startOk && endOk) return text.substring(0, i) + "<b>" + text.substring(i, end) + "</b>" + text.substring(end)
+            if (startOk && endOk) return escapeHtml(text.substring(0, i)) + "<b>" + escapeHtml(text.substring(i, end)) + "</b>" + escapeHtml(text.substring(end))
             from = i + 1
         }
     }
@@ -49,7 +51,7 @@ object NoteBuilder {
         val fields = linkedMapOf<String, String>()
         fun put(name: String, value: String) { if (name.isNotEmpty()) fields[name] = value }
         put(f.sentence, draft.sentence)
-        put(f.word, draft.word)
+        put(f.word, escapeHtml(draft.word))
         put(f.definition, draft.definition1)
         put(f.definition2, draft.definition2)
         put(f.pronunciation, draft.pronunciationHtml)

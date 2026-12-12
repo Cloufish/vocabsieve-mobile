@@ -37,6 +37,8 @@ import kotlinx.coroutines.runBlocking
 
 const val ACTION_BOOKMARK_SENTENCE = "app.vsmobile.BOOKMARK_SENTENCE"
 const val ACTION_SET_SLEEP = "app.vsmobile.SET_SLEEP"
+/** Sent when another book is opened: clears only the "end of chapter" flag. */
+const val ACTION_BOOK_SWITCHED = "app.vsmobile.BOOK_SWITCHED"
 const val EXTRA_CUE_TEXT = "cueText"
 /** Sleep duration in ms; absent or negative cancels. */
 const val EXTRA_SLEEP_MS = "sleepMs"
@@ -173,6 +175,7 @@ class PlaybackService : MediaSessionService() {
             val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
                 .add(SessionCommand(ACTION_BOOKMARK_SENTENCE, Bundle.EMPTY))
                 .add(SessionCommand(ACTION_SET_SLEEP, Bundle.EMPTY))
+                .add(SessionCommand(ACTION_BOOK_SWITCHED, Bundle.EMPTY))
                 .build()
             return MediaSession.ConnectionResult.accept(commands, MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS)
         }
@@ -190,6 +193,11 @@ class PlaybackService : MediaSessionService() {
                     val endOfChapter = args.getBoolean(EXTRA_SLEEP_END_OF_CHAPTER, false)
                     sleep.apply(ms, endOfChapter)
                     player.pauseAtEndOfMediaItems = endOfChapter
+                    publishSleepState()
+                }
+                ACTION_BOOK_SWITCHED -> {
+                    sleep.onBookSwitch()
+                    player.pauseAtEndOfMediaItems = false
                     publishSleepState()
                 }
                 else -> return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED))

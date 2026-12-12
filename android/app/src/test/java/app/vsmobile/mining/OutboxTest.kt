@@ -200,9 +200,22 @@ class OutboxTest {
         val ob = outbox()
         val id = ob.enqueue(draft(), AnkiPrefs(), "Deck", false)
         ob.retryNow()
-        assertEquals(NoteStatus.LOCAL_ONLY, dao.get(id)!!.status)
+        val n = dao.get(id)!!
+        assertEquals(NoteStatus.LOCAL_ONLY, n.status)
         assertEquals(0, transport.requests.get())
-        assertEquals(1, outboxFiles().size)
+        assertEquals(0, outboxFiles().size) // no media is kept for a note that is never sent
+        assertNull(n.audioPath)
+        assertNull(n.imagePath)
+    }
+
+    @Test fun drainAsksTheSuspendingEnabledSourceBeforeSending() = run {
+        val id = dao.insert(row("A."))
+        var asked = 0
+        val ob = Outbox(dao, AnkiConnect(transport) { "http://x" }, File(dir, "outbox"), { ++now }, scope, { asked++; kotlinx.coroutines.delay(20); false })
+        ob.retryNow()
+        assertTrue(asked > 0)
+        assertEquals(0, transport.requests.get())
+        assertEquals(NoteStatus.PENDING, dao.get(id)!!.status)
     }
 
     @Test fun survivesRestart() = run {

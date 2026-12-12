@@ -163,8 +163,8 @@ class PlayerConnection(context: Context) {
                 }
                 _state.value = _state.value.copy(playbackError = null)
                 c.pause() // lets the service persist the previous book before the playlist is swapped
-                // A sleep timer or "end of chapter" set for the previous book must not carry over to this one.
-                c.sendCustomCommand(SessionCommand(ACTION_SET_SLEEP, Bundle.EMPTY), Bundle().apply { putLong(EXTRA_SLEEP_MS, -1L) })
+                // "End of chapter" was set for the previous book and must not carry over; a running countdown does.
+                c.sendCustomCommand(SessionCommand(ACTION_BOOK_SWITCHED, Bundle.EMPTY), Bundle.EMPTY)
                 c.setMediaItems(items, target.chapterIndex, target.positionMs)
                 c.playbackParameters = PlaybackParameters(target.speed)
                 c.prepare()

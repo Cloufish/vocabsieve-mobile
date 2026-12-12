@@ -105,3 +105,18 @@ class MiningSheetTest {
         rule.onNodeWithText("Add note").assertIsEnabled()
     }
 }
+
+@RunWith(RobolectricTestRunner::class)
+class MiningSheetBlankWordTest {
+    @get:Rule val rule = createComposeRule()
+
+    @Test fun blankWordSaysTypeAWordInBothPanels() {
+        val book = Book("b", "Testbuch", emptyList(), null)
+        val request = MiningRequest(book, 0, "", 0, 1000, "", emptyList(), false)
+        rule.setContent {
+            MiningSheetContent(MiningUiState(word = "", group1Loading = false, group2Loading = false), request, MiningActions())
+        }
+        rule.onAllNodesWithText("Type a word to look it up").assertCountEquals(2)
+        rule.onAllNodesWithText("No dictionary configured").assertCountEquals(0)
+    }
+}

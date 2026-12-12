@@ -244,7 +244,7 @@ fun miningRequestFor(book: Book, tap: WordTap): MiningRequest = MiningRequest(
     cueStartMs = tap.cue.startMs,
     cueEndMs = tap.cue.endMs,
     selection = tap.word,
-    sentenceTokens = tokenize(tap.cue.text).filter { it.isWord }.map { it.text },
+    sentenceTokens = tokenize(tap.cue.text).map { it.text },
     maybePartial = tap.cue.maybePartial,
 )
 
@@ -278,7 +278,7 @@ fun bookmarkRequest(book: Book, bookmark: Bookmark, cues: List<Cue>?, lastNSecon
         cueStartMs = cue.startMs,
         cueEndMs = cue.endMs,
         selection = "",
-        sentenceTokens = tokenize(cue.text).filter { it.isWord }.map { it.text },
+        sentenceTokens = tokenize(cue.text).map { it.text },
         maybePartial = cue.maybePartial,
     )
 }

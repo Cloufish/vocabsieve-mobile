@@ -9,9 +9,6 @@ import androidx.lifecycle.ViewModelProvider
 import app.vsmobile.AppContainer
 import app.vsmobile.anki.NewNote
 import app.vsmobile.data.NoteStatus
-import app.vsmobile.lang.lookupForms
-import app.vsmobile.lang.SeparableVerbs
-import app.vsmobile.lang.LemmaPolicy
 import app.vsmobile.lang.normalizeWord
 import app.vsmobile.mining.cutClip
 import app.vsmobile.settings.AnkiPrefs
@@ -40,10 +37,9 @@ class MiningViewModelFactory(
         return MiningDeps(
             miningPrefs = { container.miningSettings.prefs.first() },
             ankiPrefs = { container.ankiSettings.prefs.first() },
-            candidates = { word, tokens ->
+            plainLemma = { word ->
                 val w = normalizeWord(word).ifEmpty { word }
-                val lemmas: suspend (String) -> List<String> = { s -> container.lemmatizer.lemmas(s) }
-                SeparableVerbs.candidates(w, tokens, lemmas) + lookupForms(w, lemmas(w), LemmaPolicy.LEMMA_ONLY)
+                container.lemmatizer.lemmas(w).firstOrNull()
             },
             lookup = { names, word, tokens, policy, useLemma ->
                 container.dictionaryLookup.lookupGroup(names, word, tokens, policy, useLemma)

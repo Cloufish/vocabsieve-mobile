@@ -169,13 +169,13 @@ fun MiningSheetContent(state: MiningUiState, request: MiningRequest, actions: Mi
 
         DefinitionPanel(
             tag = "def1", title = "Definition 1", results = state.group1, index = state.group1Index,
-            notice = state.group1Notice, loading = state.group1Loading, edit = state.def1Edit,
+            notice = state.group1Notice, loading = state.group1Loading, blankWord = state.word.isBlank(), edit = state.def1Edit,
             allowEdit = state.prefs.allowEditDefinitions, onPage = actions.onPage1, onEdit = actions.onDef1,
         )
         if (state.prefs.group2Enabled) {
             DefinitionPanel(
                 tag = "def2", title = "Definition 2", results = state.group2, index = state.group2Index,
-                notice = null, loading = state.group2Loading, edit = state.def2Edit,
+                notice = null, loading = state.group2Loading, blankWord = state.word.isBlank(), edit = state.def2Edit,
                 allowEdit = state.prefs.allowEditDefinitions, onPage = actions.onPage2, onEdit = actions.onDef2,
             )
         }
@@ -250,6 +250,7 @@ private fun DefinitionPanel(
     index: Int,
     notice: String?,
     loading: Boolean,
+    blankWord: Boolean,
     edit: String?,
     allowEdit: Boolean,
     onPage: (Int) -> Unit,
@@ -261,7 +262,7 @@ private fun DefinitionPanel(
         Text(title, style = MaterialTheme.typography.titleSmall)
         notice?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary) }
         if (result == null) {
-            Text(if (loading) "Looking up…" else "No dictionary configured", style = MaterialTheme.typography.bodyMedium)
+            Text(if (blankWord) "Type a word to look it up" else if (loading) "Looking up…" else "No dictionary configured", style = MaterialTheme.typography.bodyMedium)
             return@Column
         }
         Row(verticalAlignment = Alignment.CenterVertically) {

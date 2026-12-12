@@ -42,7 +42,7 @@ class Outbox(
     private val files: File,
     private val clock: () -> Long,
     private val scope: CoroutineScope,
-    private val ankiEnabled: () -> Boolean,
+    private val ankiEnabled: suspend () -> Boolean,
     /** The current global deck; a note whose own deck Anki lacks is sent there. Null disables the fallback. */
     private val globalDeck: suspend () -> String? = { null },
 ) {
@@ -54,13 +54,15 @@ class Outbox(
     /** Stores the note (PENDING, or LOCAL_ONLY when Anki is disabled) and triggers a send. Returns the row id. */
     suspend fun enqueue(draft: NoteDraft, anki: AnkiPrefs, deck: String, allowDuplicate: Boolean): Long {
         val createdAt = clock()
-        val audioName = draft.clipFile?.let { "vsm_$createdAt.mp3" }
-        val imageName = draft.imageFile?.let { "vsm_$createdAt.jpg" }
+        val sendable = ankiEnabled()
+        // A note that is never sent (Anki off) keeps no media: the files would stay forever.
+        val audioName = draft.clipFile?.takeIf { sendable }?.let { "vsm_$createdAt.mp3" }
+        val imageName = draft.imageFile?.takeIf { sendable }?.let { "vsm_$createdAt.jpg" }
         val (audioPath, imagePath) = withContext(Dispatchers.IO) {
             files.mkdirs()
             val prefix = "$createdAt-${UUID.randomUUID().toString().take(8)}"
-            val a = draft.clipFile?.let { File(files, "$prefix-$audioName").also { dst -> it.copyTo(dst, overwrite = true) } }
-            val i = draft.imageFile?.let { File(files, "$prefix-$imageName").also { dst -> it.copyTo(dst, overwrite = true) } }
+            val a = draft.clipFile?.takeIf { audioName != null }?.let { File(files, "$prefix-$audioName").also { dst -> it.copyTo(dst, overwrite = true) } }
+            val i = draft.imageFile?.takeIf { imageName != null }?.let { File(files, "$prefix-$imageName").also { dst -> it.copyTo(dst, overwrite = true) } }
             a?.path to i?.path
         }
         // Empty base64 describes the attachments (which fields they go to) without loading the files.
@@ -86,7 +88,7 @@ class Outbox(
                 imageFilename = imageName,
                 imageFieldsJson = strings(note.picture.firstOrNull()?.fields.orEmpty()),
                 allowDuplicate = allowDuplicate,
-                status = if (ankiEnabled()) NoteStatus.PENDING else NoteStatus.LOCAL_ONLY,
+                status = if (sendable) NoteStatus.PENDING else NoteStatus.LOCAL_ONLY,
                 ankiNoteId = null,
                 lastError = null,
                 updatedAt = createdAt,
