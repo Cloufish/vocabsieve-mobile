@@ -91,7 +91,7 @@
   - `fun normalizeApiUrl(raw: String): String`
   - `sealed class ConfigIssue(val message: String)` with `DeckMissing(deck)` → `Deck "<deck>" not found in Anki`, `NoteTypeMissing(model)` → `Note type "<model>" not found in Anki`, and `FieldMissing(role, field, model)` → `Field "<field>" (<role>) not in note type "<model>"`
   - `suspend fun checkAnkiConfig(client: AnkiConnect, prefs: AnkiPrefs): Result<List<ConfigIssue>>`. It is a failure only if AnkiConnect itself fails. The note type's fields are fetched only when the note type exists. The pure core is `fun configIssues(decks: List<String>, models: List<String>, modelFields: List<String>?, prefs: AnkiPrefs): List<ConfigIssue>`.
-  - `AppContainer.ankiConnect = AnkiConnect(HttpTransport()) { currentApiUrl }`, where `currentApiUrl` is a `@Volatile var` kept up to date by collecting `ankiSettings.prefs` in an app-scoped coroutine (`SupervisorJob() + Dispatchers.Default`).
+  - `AnkiSettings.apiUrlNow(): String` reads a `@Volatile` cache that `fun track(scope: CoroutineScope)` keeps up to date by collecting `prefs`. It is the default URL until the first emission. `AppContainer` creates an app scope (`SupervisorJob() + Dispatchers.Default`), calls `ankiSettings.track(appScope)`, and sets `ankiConnect = AnkiConnect(HttpTransport(), ankiSettings::apiUrlNow)`. Tests build the client the same way.
 
 - [ ] **Step 1: Write the failing tests:**
   - `normalizeApiUrl`: `" 127.0.0.1:8765/ "` gives `"http://127.0.0.1:8765"`. `"http://192.168.1.5:8765"` is unchanged. `"https://x:1/"` gives `"https://x:1"`. `""` gives `"http://127.0.0.1:8765"`.
@@ -154,7 +154,7 @@
 - Test: `app/src/test/java/app/vsmobile/ui/status/StatusScreenTest.kt` (Robolectric + compose ui-test), `app/src/test/java/app/vsmobile/status/TranscriptCountsTest.kt`
 
 **Interfaces:**
-- Consumes: `StatusMonitor.status` (Task 3), `LibraryRepository` books (A1: `Book.chapters`, each `Chapter.transcript: TranscriptStatus`).
+- Consumes: `StatusMonitor.status` (Task 3), `LibraryRepository` books (A1: `Book.chapters`, each `Chapter.status: TranscriptStatus`; `LibraryRepository.books: StateFlow<List<Book>>`).
 - Produces:
   - `@Composable fun StatusDot(conn: Conn, hasConfigIssues: Boolean, onClick: () -> Unit)`: a 12 dp circle using the Global Constraints colours (amber when CONNECTED but there are config issues), with contentDescription `Anki status: <Connected|Unreachable|Error|Checking>`.
   - `data class TranscriptCounts(val ready: Int, val missing: Int, val stale: Int)` and `fun transcriptCounts(books: List<Book>): TranscriptCounts`, which counts chapters.
