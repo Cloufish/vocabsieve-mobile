@@ -133,4 +133,54 @@ class Mp3CutterTest {
         val (s2, e2) = clipWindow(9000, 9500, 250, 1000)
         assertTrue(s2 < e2 && e2 <= 1000 && s2 >= 0)
     }
+
+    @Test fun clipWindowZeroDurationIsUnbounded() {
+        assertEquals(750L to 2250L, clipWindow(1000, 2000, 250, 0))
+        val (s, e) = clipWindow(0, 0, 0, -5)
+        assertTrue(s < e)
+    }
+
+    @Test fun concatenatedMp3sSkipMidFileId3AndXing() {
+        val id3 = byteArrayOf('I'.code.toByte(), 'D'.code.toByte(), '3'.code.toByte(), 4, 0, 0, 0, 0, 0, 10) + ByteArray(10)
+        val x = frame().also { "Xing".toByteArray().copyInto(it, 36) }
+        assertEquals(10, scan(frames(5) + id3 + x + frames(5)).size)
+    }
+
+    @Test fun xingWithCrcAtEitherOffset() {
+        // MPEG-1 stereo with protection bit clear: FF FA 90 64
+        val h = byteArrayOf(0xFF.toByte(), 0xFA.toByte(), 0x90.toByte(), 0x64)
+        for (off in intArrayOf(36, 38)) {
+            val x = frame(h).also { "Xing".toByteArray().copyInto(it, off) }
+            assertEquals("offset $off", 3, scan(x + frame(h) + frame(h) + frame(h)).size)
+        }
+    }
+
+    @Test fun cutStopsScanningEarly() {
+        val data = frames(10_000)
+        var read = 0L
+        val counting = object : java.io.ByteArrayInputStream(data) {
+            override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, len).also { if (it > 0) read += it }
+        }
+        var opens = 0
+        val out = ByteArrayOutputStream()
+        val r = cutClip({ if (opens++ == 0) counting else ByteArrayInputStream(data) }, 1000, 2000, out)
+        assertTrue(r.bytes > 0)
+        assertTrue("read $read of ${data.size}", read < data.size / 10)
+    }
+
+    private class ShortReads(data: ByteArray) : java.io.ByteArrayInputStream(data) {
+        private var n = 0
+        override fun read(b: ByteArray, off: Int, len: Int) = super.read(b, off, minOf(len, 1 + (n++ % 7)))
+    }
+
+    @Test fun shortReadsScanAndCut() {
+        val data = frames(60) + ByteArray(5) { 0x22 } + frames(60)
+        val f = scanFrames(ShortReads(data))
+        assertEquals(120, f.size)
+        val a = ByteArrayOutputStream(); val b = ByteArrayOutputStream()
+        val ra = cutClip({ ShortReads(data) }, 500, 1500, a)
+        val rb = cutClip({ ByteArrayInputStream(data) }, 500, 1500, b)
+        assertEquals(rb, ra)
+        assertArrayEquals(b.toByteArray(), a.toByteArray())
+    }
 }
