@@ -26,8 +26,11 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
+import java.io.IOException
 import java.util.Base64
 import java.util.UUID
+
+private const val MAYBE_SENT = "May already be in Anki — an earlier send got no reply. Check Anki before retrying."
 
 /**
  * Persistent queue of mined notes. A note is written to Room (with its media copied under [files]) before any
@@ -123,35 +126,62 @@ class Outbox(
         if (!ankiEnabled()) return
         for (id in dao.pendingIds()) {
             if (dao.claim(id, clock()) == 0) continue
-            val note = dao.get(id) ?: continue
-            val result = try {
-                client.addNote(toNewNote(note))
+            val keepGoing = try {
+                send(id)
             } catch (e: CancellationException) {
-                withContext(NonCancellable) { dao.release(id, clock()) }
+                withContext(NonCancellable) { runCatching { dao.release(id, clock()) } }
                 throw e
             } catch (e: Exception) {
-                Result.failure(e)
-            }
-            val err = result.exceptionOrNull()
-            when {
-                err == null -> {
-                    if (dao.markSent(id, result.getOrThrow(), clock()) == 1) {
-                        note.audioPath?.let { File(it).delete() }
-                        note.imagePath?.let { File(it).delete() }
-                    }
+                // Never leave a claimed row SENDING: record the problem (or at least give the row back).
+                withContext(NonCancellable) {
+                    runCatching { dao.markFailed(id, e.message ?: e.javaClass.simpleName, clock()) }
+                        .onFailure { runCatching { dao.release(id, clock()) } }
                 }
-                err is AnkiError.Unreachable -> {
-                    dao.release(id, clock())
-                    return
-                }
-                else -> dao.markFailed(id, err.message ?: err.javaClass.simpleName, clock())
+                true
             }
+            if (!keepGoing) return
         }
     }
 
+    /** Sends one claimed row. Returns false when the drain should stop (Anki unreachable). */
+    private suspend fun send(id: Long): Boolean {
+        val row = dao.get(id) ?: return true
+        val note = toNewNote(row)
+        if (row.attempts > 1) {
+            // An earlier send may have reached Anki without us seeing the reply (timeout, killed process).
+            val canAdd = client.canAddNotes(listOf(note.copy(allowDuplicate = false))).getOrNull()?.firstOrNull()
+            if (canAdd == null) {
+                dao.release(id, clock())
+                return false
+            }
+            if (!canAdd) {
+                dao.markFailed(id, MAYBE_SENT, clock())
+                return true
+            }
+        }
+        val result = client.addNote(note)
+        val err = result.exceptionOrNull()
+        when {
+            err == null -> {
+                if (dao.markSent(id, result.getOrThrow(), clock()) == 1) {
+                    row.audioPath?.let { File(it).delete() }
+                    row.imagePath?.let { File(it).delete() }
+                }
+            }
+            err is AnkiError.Unreachable -> {
+                dao.release(id, clock())
+                return false
+            }
+            else -> dao.markFailed(id, err.message ?: err.javaClass.simpleName, clock())
+        }
+        return true
+    }
+
     private suspend fun toNewNote(n: NoteEntity): NewNote = withContext(Dispatchers.IO) {
-        fun media(path: String?, name: String?, fieldsJson: String): List<MediaAttachment> {
-            val file = path?.let(::File)?.takeIf { it.isFile } ?: return emptyList()
+        fun media(path: String?, name: String?, fieldsJson: String, kind: String): List<MediaAttachment> {
+            if (path == null) return emptyList()
+            val file = File(path)
+            if (!file.isFile) throw IOException("$kind missing: ${name ?: file.name}")
             val fields = parseStrings(fieldsJson)
             if (name == null || fields.isEmpty()) return emptyList()
             return listOf(MediaAttachment(name, Base64.getEncoder().encodeToString(file.readBytes()), fields))
@@ -161,8 +191,8 @@ class Outbox(
             model = n.model,
             fields = Json.parseToJsonElement(n.fieldsJson).jsonObject.mapValues { it.value.jsonPrimitive.content },
             tags = parseStrings(n.tagsJson),
-            audio = media(n.audioPath, n.audioFilename, n.audioFieldsJson),
-            picture = media(n.imagePath, n.imageFilename, n.imageFieldsJson),
+            audio = media(n.audioPath, n.audioFilename, n.audioFieldsJson, "Audio clip"),
+            picture = media(n.imagePath, n.imageFilename, n.imageFieldsJson, "Image"),
             allowDuplicate = n.allowDuplicate,
         )
     }

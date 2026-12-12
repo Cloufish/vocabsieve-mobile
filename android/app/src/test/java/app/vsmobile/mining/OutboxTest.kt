@@ -45,6 +45,9 @@ private class FakeAnki : Transport {
     private val nextId = AtomicInteger(1000)
 
     /** Called for each addNote with the sentence; return an error message to answer with an API error. */
+    /** After recording an addNote, throw a read timeout once (the reply was lost). */
+    @Volatile var loseNextReply = false
+    @Volatile var canAdd = true
     @Volatile var apiError: (String) -> String? = { null }
 
     override suspend fun post(url: String, body: String, timeoutMs: Int): String {
@@ -58,11 +61,12 @@ private class FakeAnki : Transport {
                 gate?.await()
                 if (!reachable) throw ConnectException("refused")
                 addBodies += body
+                if (loseNextReply) { loseNextReply = false; throw java.net.SocketTimeoutException("Read timed out") }
                 val sentence = req["params"]!!.jsonObject["note"]!!.jsonObject["fields"]!!.jsonObject["Sentence"]!!.jsonPrimitive.content
                 val err = apiError(sentence)
                 if (err != null) """{"result":null,"error":"$err"}""" else """{"result":${nextId.incrementAndGet()},"error":null}"""
             }
-            "canAddNotes" -> """{"result":[false],"error":null}"""
+            "canAddNotes" -> """{"result":[$canAdd],"error":null}"""
             else -> error(action)
         }
     }
@@ -102,8 +106,6 @@ class OutboxTest {
         bookId = "b", bookTitle = "T", sentence = sentence, word = "kommen", definition1 = "d1", definition2 = "d2",
         clipFile = if (clip) tmp("clip-${sentence.hashCode()}.mp3") else null, imageFile = null, tags = listOf("vocabsieve"),
     )
-
-    private suspend fun add(d: NoteDraft) = outbox().enqueue(d, AnkiPrefs(), "Deck", false)
 
     private fun <T> run(block: suspend () -> T): T = runBlocking { withTimeout(20_000) { block() } }
 
@@ -220,9 +222,54 @@ class OutboxTest {
         assertEquals(NoteStatus.SENT, dao.get(id)!!.status)
     }
 
+    @Test fun lostReplyDoesNotCreateADuplicate() = run {
+        transport.loseNextReply = true // Anki records the note, the reply times out
+        val ob = outbox()
+        val id = dao.insert(row("A."))
+        ob.retryNow()
+        assertEquals(NoteStatus.PENDING, dao.get(id)!!.status)
+        assertEquals(1, transport.addBodies.size)
+        transport.canAdd = false // Anki already holds the note
+        ob.retryNow()
+        assertEquals(1, transport.addBodies.size)
+        val n = dao.get(id)!!
+        assertEquals(NoteStatus.FAILED, n.status)
+        assertEquals("May already be in Anki — an earlier send got no reply. Check Anki before retrying.", n.lastError)
+    }
+
+    @Test fun resendAfterLostReplyGoesThroughWhenAnkiHasNoCopy() = run {
+        val id = dao.insert(row("A.").copy(attempts = 1))
+        val ob = outbox()
+        ob.retryNow()
+        assertEquals(NoteStatus.SENT, dao.get(id)!!.status)
+        assertEquals(1, transport.addBodies.size)
+    }
+
+    @Test fun missingClipFailsTheNoteInsteadOfSendingWithoutAudio() = run {
+        transport.reachable = false
+        val ob = outbox()
+        val id = ob.enqueue(draft(), AnkiPrefs(), "Deck", false)
+        ob.retryNow()
+        File(dao.get(id)!!.audioPath!!).delete()
+        transport.reachable = true
+        ob.retryNow()
+        val n = dao.get(id)!!
+        assertEquals(NoteStatus.FAILED, n.status)
+        assertTrue(n.lastError!!.startsWith("Audio clip missing: vsm_"))
+        assertEquals(0, transport.addBodies.size)
+    }
+
+    @Test fun anUnexpectedErrorNeverLeavesTheRowSending() = run {
+        val id = dao.insert(row("A.").copy(fieldsJson = "not json"))
+        val ob = outbox()
+        ob.retryNow()
+        assertEquals(NoteStatus.FAILED, dao.get(id)!!.status)
+    }
+
     @Test fun checkDuplicateMapsCanAddNotes() = run {
         val ob = outbox()
         val note = NoteBuilder.build(draft(clip = false), AnkiPrefs(), "Deck", null, null, null, null)
+        transport.canAdd = false
         assertEquals(false, ob.checkDuplicate(note))
         transport.reachable = false
         assertNull(ob.checkDuplicate(note))
