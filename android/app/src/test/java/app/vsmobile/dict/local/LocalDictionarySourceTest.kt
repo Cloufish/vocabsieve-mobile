@@ -1,0 +1,91 @@
+package app.vsmobile.dict.local
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import app.vsmobile.data.AppDatabase
+import app.vsmobile.data.DictDao
+import app.vsmobile.data.DictEntryEntity
+import app.vsmobile.data.DictionaryEntity
+import app.vsmobile.data.cleanupIncomplete
+import app.vsmobile.dict.Definition
+import app.vsmobile.dict.DictionarySource
+import app.vsmobile.dict.LookupResult
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class LocalDictionarySourceTest {
+    private lateinit var db: AppDatabase
+    private lateinit var dao: DictDao
+
+    @Before fun setUp() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        db = Room.inMemoryDatabaseBuilder(ctx, AppDatabase::class.java).allowMainThreadQueries().build()
+        dao = db.dictDao()
+    }
+
+    @After fun tearDown() { db.close() }
+
+    private suspend fun dict(name: String, complete: Boolean = true, vararg e: Pair<String, String>): Long {
+        val id = dao.insertDictionary(DictionaryEntity(name = name, format = "f", entryCount = e.size, importedAt = 1, complete = complete))
+        dao.insertEntries(e.map { DictEntryEntity(dictId = id, key = it.first.trim().lowercase(), headword = it.first, html = it.second) })
+        return id
+    }
+
+    @Test fun combinesSameKeyInInsertionOrder() = runBlocking {
+        val id = dict("D", true, "Bank" to "<p>bench</p>", "bank" to "<p>bank</p>", "Tisch" to "t")
+        val r = LocalDictionarySource("D", id, dao).lookup("bank")
+        assertEquals(LookupResult.Found("D", listOf(Definition("Bank", "<p>bench</p><hr><p>bank</p>"))), r)
+    }
+
+    @Test fun notFound() = runBlocking {
+        val id = dict("D", true, "Bank" to "x")
+        assertEquals(LookupResult.NotFound("D"), LocalDictionarySource("D", id, dao).lookup("zzz"))
+    }
+
+    @Test fun onlyOwnDictionary() = runBlocking {
+        val a = dict("A", true, "bank" to "a")
+        dict("B", true, "bank" to "b")
+        val r = LocalDictionarySource("A", a, dao).lookup("Bank") as LookupResult.Found
+        assertEquals("a", r.definitions.single().html)
+    }
+
+    @Test fun cascadeDeleteWorksWithForeignKeysOn() = runBlocking {
+        val id = dict("D", true, "bank" to "a")
+        dao.deleteDictionary(id)
+        db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM dict_entries").use { it.moveToFirst(); assertEquals(0, it.getInt(0)) }
+        db.openHelper.readableDatabase.query("PRAGMA foreign_keys").use { it.moveToFirst(); assertEquals(1, it.getInt(0)) }
+    }
+
+    private class Fake(override val name: String) : DictionarySource {
+        override suspend fun lookup(term: String): LookupResult = LookupResult.NotFound(name)
+    }
+
+    @Test fun registryReflectsCompletenessAndDeletes() = runBlocking {
+        val reg = DictionaryRegistry(listOf(Fake("Wiktionary (English)")), dao)
+        assertEquals(setOf("Wiktionary (English)"), reg.sources().keys)
+        dict("Inc", false, "bank" to "x")
+        assertTrue("Inc" !in reg.sources())
+        val id = dict("Duden", true, "bank" to "x")
+        val s = reg.sources()
+        assertTrue(s["Duden"] is LocalDictionarySource)
+        assertTrue(s["Duden"]!!.lookup("bank") is LookupResult.Found)
+        dao.deleteDictionary(id)
+        assertTrue("Duden" !in reg.sources())
+        assertEquals(emptyList<String>(), reg.installed.first().map { it.name })
+    }
+
+    @Test fun builtInsWinNameClashes() = runBlocking {
+        dict("Wiktionary (English)", true, "bank" to "x")
+        val reg = DictionaryRegistry(listOf(Fake("Wiktionary (English)")), dao)
+        assertTrue(reg.sources().getValue("Wiktionary (English)") is Fake)
+    }
+}

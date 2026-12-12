@@ -20,8 +20,8 @@ import org.robolectric.RobolectricTestRunner
 class MigrationTest {
     private val ctx = ApplicationProvider.getApplicationContext<Context>()
 
-    private fun createV1(name: String) {
-        val schema = JSONObject(File("schemas/app.vsmobile.data.AppDatabase/1.json").readText()).getJSONObject("database")
+    private fun createV1(name: String, version: Int = 1) {
+        val schema = JSONObject(File("schemas/app.vsmobile.data.AppDatabase/$version.json").readText()).getJSONObject("database")
         val path = ctx.getDatabasePath(name).also { it.parentFile!!.mkdirs() }
         val db = SQLiteDatabase.openOrCreateDatabase(path, null)
         val entities = schema.getJSONArray("entities")
@@ -31,18 +31,18 @@ class MigrationTest {
         }
         db.execSQL("CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY, identity_hash TEXT)")
         db.execSQL("INSERT OR REPLACE INTO room_master_table (id, identity_hash) VALUES (42, '${schema.getString("identityHash")}')")
-        db.execSQL("INSERT INTO BookState VALUES ('b', 1, '02 Kapitel', 12345, 1.2, 0, 1)")
-        db.execSQL("INSERT INTO Bookmark (bookId, chapterIndex, chapterName, positionMs, cueText, createdAt) VALUES ('b', 1, '02 Kapitel', 500, 'Hallo', 9)")
-        db.version = 1
+        if (version == 1) db.execSQL("INSERT INTO BookState VALUES ('b', 1, '02 Kapitel', 12345, 1.2, 0, 1)")
+        if (version == 1) db.execSQL("INSERT INTO Bookmark (bookId, chapterIndex, chapterName, positionMs, cueText, createdAt) VALUES ('b', 1, '02 Kapitel', 500, 'Hallo', 9)")
+        db.version = version
         db.close()
     }
 
     @Test fun v1DataSurvives() {
         createV1("mig.db")
-        val db = Room.databaseBuilder(ctx, AppDatabase::class.java, "mig.db").addMigrations(MIGRATION_1_2).allowMainThreadQueries().build()
+        val db = Room.databaseBuilder(ctx, AppDatabase::class.java, "mig.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3).allowMainThreadQueries().build()
         try {
             val sdb = db.openHelper.writableDatabase // opens, migrates and validates
-            assertEquals(2, sdb.version)
+            assertEquals(3, sdb.version)
             sdb.query("SELECT bookId, chapterIndex, chapterName, positionMs, speed, finished, updatedAt FROM BookState").use { c ->
                 assertEquals(1, c.count); c.moveToFirst()
                 assertEquals("b", c.getString(0)); assertEquals(1, c.getInt(1)); assertEquals("02 Kapitel", c.getString(2))
@@ -54,6 +54,26 @@ class MigrationTest {
                 assertEquals("b", c.getString(0)); assertEquals(500L, c.getLong(1)); assertEquals("Hallo", c.getString(2))
             }
             for (t in listOf("notes", "book_prefs")) {
+                sdb.query("SELECT COUNT(*) FROM $t").use { c -> c.moveToFirst(); assertEquals(t, 0, c.getInt(0)) }
+            }
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test fun v2DataSurvivesAndDictionaryTablesExist() {
+        createV1("mig2.db", version = 2)
+        val raw = SQLiteDatabase.openOrCreateDatabase(ctx.getDatabasePath("mig2.db"), null)
+        raw.execSQL("INSERT INTO notes (createdAt, bookId, word, sentence, deck, model, fieldsJson, tagsJson, audioFieldsJson, imageFieldsJson, allowDuplicate, status, attempts, updatedAt) VALUES (1, 'b', 'Haus', 's', 'd', 'm', '{}', '[]', '[]', '[]', 0, 'PENDING', 0, 2)")
+        raw.execSQL("INSERT INTO book_prefs (bookId, deckOverride) VALUES ('b', 'Deck')")
+        raw.close()
+        val db = Room.databaseBuilder(ctx, AppDatabase::class.java, "mig2.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3).allowMainThreadQueries().build()
+        try {
+            val sdb = db.openHelper.writableDatabase
+            assertEquals(3, sdb.version)
+            sdb.query("SELECT word FROM notes").use { c -> assertEquals(1, c.count); c.moveToFirst(); assertEquals("Haus", c.getString(0)) }
+            sdb.query("SELECT deckOverride FROM book_prefs").use { c -> assertEquals(1, c.count); c.moveToFirst(); assertEquals("Deck", c.getString(0)) }
+            for (t in listOf("dictionaries", "dict_entries")) {
                 sdb.query("SELECT COUNT(*) FROM $t").use { c -> c.moveToFirst(); assertEquals(t, 0, c.getInt(0)) }
             }
         } finally {

@@ -33,8 +33,8 @@ data class Bookmark(
 )
 
 @Database(
-    entities = [BookState::class, Bookmark::class, NoteEntity::class, BookPrefs::class],
-    version = 2,
+    entities = [BookState::class, Bookmark::class, NoteEntity::class, BookPrefs::class, DictionaryEntity::class, DictEntryEntity::class],
+    version = 3,
     exportSchema = true,
 )
 @TypeConverters(NoteStatusConverters::class)
@@ -43,6 +43,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun bookmarkDao(): BookmarkDao
     abstract fun noteDao(): NoteDao
     abstract fun bookPrefsDao(): BookPrefsDao
+    abstract fun dictDao(): DictDao
 }
 
 val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -59,5 +60,22 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
         db.execSQL(
             "CREATE TABLE IF NOT EXISTS `book_prefs` (`bookId` TEXT NOT NULL, `deckOverride` TEXT, PRIMARY KEY(`bookId`))",
         )
+    }
+}
+
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `dictionaries` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`name` TEXT NOT NULL, `format` TEXT NOT NULL, `entryCount` INTEGER NOT NULL, " +
+                "`importedAt` INTEGER NOT NULL, `complete` INTEGER NOT NULL)",
+        )
+        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_dictionaries_name` ON `dictionaries` (`name`)")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `dict_entries` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`dictId` INTEGER NOT NULL, `key` TEXT NOT NULL, `headword` TEXT NOT NULL, `html` TEXT NOT NULL, " +
+                "FOREIGN KEY(`dictId`) REFERENCES `dictionaries`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_dict_entries_dictId_key` ON `dict_entries` (`dictId`, `key`)")
     }
 }

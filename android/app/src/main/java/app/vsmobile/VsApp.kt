@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
+import app.vsmobile.data.cleanupIncomplete
 import kotlinx.coroutines.launch
 
 class VsApp : Application() {
@@ -13,6 +14,7 @@ class VsApp : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        container.appScope.launch { container.database.dictDao().cleanupIncomplete() }
         // Not only on a fresh connect: `connected` doesn't re-emit when the status was already CONNECTED.
         container.appScope.launch { container.statusMonitor.connected.collect { container.outbox.trySend() } }
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {

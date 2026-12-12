@@ -11,7 +11,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 
 class DictionaryLookup(
-    private val sources: Map<String, DictionarySource>,
+    private val sources: suspend () -> Map<String, DictionarySource>,
     private val lemmatizer: Lemmatizer,
 ) {
     /** One result per name, in group order; the sources run concurrently. */
@@ -22,6 +22,7 @@ class DictionaryLookup(
         policy: LemmaPolicy,
         useLemma: Boolean = true,
     ): List<LookupResult> = coroutineScope {
+        val available = sources()
         val normalized = normalizeWord(word)
         val forms = if (normalized.isEmpty()) emptyList() else formTerms(normalized, policy, useLemma)
         val separable = if (normalized.isEmpty() || !useLemma || policy == LemmaPolicy.ORIGINAL_ONLY) emptyList()
@@ -29,7 +30,7 @@ class DictionaryLookup(
         val allTerms = (separable + forms).distinct()
         names.map { name ->
             async {
-                val source = sources[name] ?: return@async LookupResult.NotInstalled(name)
+                val source = available[name] ?: return@async LookupResult.NotInstalled(name)
                 lookupFirst(source, if (source.usesSeparableCandidates) allTerms else forms)
             }
         }.awaitAll()

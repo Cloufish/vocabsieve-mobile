@@ -1,0 +1,22 @@
+package app.vsmobile.dict.local
+
+import app.vsmobile.data.DictDao
+import app.vsmobile.data.DictionaryEntity
+import app.vsmobile.dict.DictionarySource
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+
+/** Built-in sources plus one [LocalDictionarySource] per complete imported dictionary. Built-ins win name clashes. */
+class DictionaryRegistry(
+    private val builtIns: List<DictionarySource>,
+    private val dao: DictDao,
+) {
+    val installed: Flow<List<DictionaryEntity>> = dao.observeComplete()
+
+    suspend fun sources(): Map<String, DictionarySource> {
+        val out = LinkedHashMap<String, DictionarySource>()
+        for (d in installed.first()) out[d.name] = LocalDictionarySource(d.name, d.id, dao)
+        for (b in builtIns) out[b.name] = b
+        return out
+    }
+}

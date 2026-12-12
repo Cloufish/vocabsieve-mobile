@@ -6,6 +6,10 @@ import androidx.datastore.preferences.preferencesDataStore
 import androidx.room.Room
 import app.vsmobile.data.AppDatabase
 import app.vsmobile.data.MIGRATION_1_2
+import app.vsmobile.data.MIGRATION_2_3
+import app.vsmobile.data.cleanupIncomplete
+import app.vsmobile.dict.local.DictionaryImporter
+import app.vsmobile.dict.local.DictionaryRegistry
 import app.vsmobile.data.BookStateRepository
 import app.vsmobile.library.LibraryRepository
 import app.vsmobile.mining.Outbox
@@ -44,14 +48,16 @@ class AppContainer(context: Context) {
     val miningSettings = MiningSettings(appContext.settingsDataStore).also { it.track(appScope) }
     val lemmatizer = Lemmatizer { appContext.assets.open("lemmas-de.bin") }
     private val httpGet = HttpUrlGet()
-    val dictionaryLookup = DictionaryLookup(
-        listOf(WiktionarySource(httpGet), LingvaSource(httpGet, miningSettings::lingvaUrlNow)).associateBy { it.name },
-        lemmatizer,
-    )
     val libraryRepository = LibraryRepository(appContext, playerSettings)
     val database = Room.databaseBuilder(appContext, AppDatabase::class.java, "vsmobile.db")
-        .addMigrations(MIGRATION_1_2)
+        .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
         .build()
+    val dictionaryRegistry = DictionaryRegistry(
+        listOf(WiktionarySource(httpGet), LingvaSource(httpGet, miningSettings::lingvaUrlNow)),
+        database.dictDao(),
+    )
+    val dictionaryLookup = DictionaryLookup(dictionaryRegistry::sources, lemmatizer)
+    val dictionaryImporter = DictionaryImporter(database, database.dictDao())
     val bookStateRepository = BookStateRepository(database)
     val outbox = Outbox(
         database.noteDao(), ankiConnect, File(appContext.filesDir, "outbox"), System::currentTimeMillis, appScope, { ankiSettings.prefs.first().enabled },
