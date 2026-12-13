@@ -1,5 +1,8 @@
 package app.vsmobile.lang
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -22,11 +25,12 @@ class LanguagePacksTest {
 
     private val sample = "\uFEFFaller\tvais\r\naller\tva\r\n\r\nno tab here\r\nAller\tALLONS\r\n" +
         "être\tsuis\r\nêtre\test\r\nêtre\tÊtes\r\nzèbre\tzèbre\r\nvoir\tvois\r\nvoir\tvois\r\n" +
-        "avoir\tai\r\nœuvre\tœuvres\r\nstraße\tstraßen\r\n\tleer\r\nx\t\r\n"
+        "avoir\tai\r\n\u00A0voir\u00A0\t\u00A0vu\u00A0\r\nœuvre\tœuvres\r\nstraße\tstraßen\r\n\tleer\r\nx\t\r\n"
 
     private class FakeHttp(val body: () -> InputStream) : PackHttp {
+        var length = -1L
         val urls = mutableListOf<String>()
-        override fun open(url: String): InputStream { urls += url; return body() }
+        override fun open(url: String): PackBody { urls += url; return PackBody(body(), length) }
     }
 
     private fun packs(http: PackHttp, onChanged: (String) -> Unit = {}) =
@@ -36,13 +40,13 @@ class LanguagePacksTest {
     private fun reference(text: String): ByteArray {
         val map = HashMap<String, LinkedHashSet<String>>()
         var first = true
-        for (l in text.lineSequence().let { Regex("\r\n|\r|\n").split(text) }.let { if (it.lastOrNull() == "") it.dropLast(1) else it }) {
+        for (l in Regex("\r\n|\r|\n").split(text).let { if (it.lastOrNull() == "") it.dropLast(1) else it }) {
             var line = l
             if (first) { first = false; if (line.startsWith("\uFEFF")) line = line.substring(1) }
             val tab = line.indexOf('\t')
             if (tab <= 0) continue
-            val lemma = line.substring(0, tab).trim()
-            val form = line.substring(tab + 1).trim().lowercase(Locale.ROOT)
+            val lemma = line.substring(0, tab).trim { it <= ' ' }
+            val form = line.substring(tab + 1).trim { it <= ' ' }.lowercase(Locale.ROOT)
             if (lemma.isEmpty() || form.isEmpty() || form == lemma) continue
             map.getOrPut(form) { LinkedHashSet() }.add(lemma)
         }
@@ -153,5 +157,52 @@ class LanguagePacksTest {
         File(tmp.root, "lang").mkdirs()
         FileOutputStream(File(tmp.root, "lang/lemmas-it.bin")).use { it.write(1) }
         assertEquals(PackState.Installed, packs(FakeHttp { throw IOException() }).state.value["it"])
+    }
+
+    @Test fun deleteDuringDownloadWaitsAndEndsConsistent() = runBlocking {
+        val opened = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val http = FakeHttp {
+            object : InputStream() {
+                val src = ByteArrayInputStream(sample.toByteArray())
+                override fun read(): Int { opened.countDown(); release.await(); return src.read() }
+                override fun read(b: ByteArray, off: Int, len: Int): Int { opened.countDown(); release.await(); return src.read(b, off, len) }
+            }
+        }
+        val p = packs(http)
+        val d = async(Dispatchers.IO) { p.download("fr") {} }
+        opened.await()
+        assertTrue(p.download("fr") {}.isFailure) // second download while one runs
+        val del = async(Dispatchers.IO) { p.delete("fr") }
+        delay(100)
+        assertTrue(del.isActive) // waits for the download
+        release.countDown()
+        assertTrue(d.await().isSuccess)
+        del.await()
+        assertFalse(p.installed("fr"))
+        assertEquals(PackState.NotInstalled, p.state.value["fr"])
+        assertEquals(emptyList<String>(), File(tmp.root, "lang").list()!!.toList())
+    }
+
+    @Test fun failedRedownloadKeepsInstalledPack() = runBlocking {
+        var fail = false
+        val p = packs(FakeHttp { if (fail) throw IOException("HTTP 500") else ByteArrayInputStream(sample.toByteArray()) })
+        p.download("fr") {}
+        val before = p.file("fr").readBytes()
+        fail = true
+        assertTrue(p.download("fr") {}.isFailure)
+        assertEquals(PackState.Installed, p.state.value["fr"])
+        assertArrayEquals(before, p.file("fr").readBytes())
+        assertEquals(listOf("lemmas-fr.bin"), File(tmp.root, "lang").list()!!.toList())
+    }
+
+    @Test fun knownContentLengthStillMatches() = runBlocking {
+        val bytes = sample.toByteArray()
+        for (len in listOf(bytes.size.toLong(), 10L)) {
+            val http = FakeHttp { ByteArrayInputStream(bytes) }.also { it.length = len }
+            val p = packs(http)
+            assertTrue(p.download("it") {}.isSuccess)
+            assertArrayEquals(reference(sample), p.file("it").readBytes())
+        }
     }
 }

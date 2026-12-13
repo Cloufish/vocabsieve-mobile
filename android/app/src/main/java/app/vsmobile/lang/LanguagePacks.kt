@@ -8,6 +8,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.BufferedOutputStream
 import java.io.File
@@ -17,16 +19,22 @@ import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.Locale
 import java.util.zip.GZIPOutputStream
 
+/** A response body; [length] is the Content-Length when known (used to pre-size the build buffer), else -1. */
+class PackBody(val stream: InputStream, val length: Long = -1)
+
 /** Opens [url] for reading; throws [IOException] on anything but a 2xx answer. */
 fun interface PackHttp {
-    fun open(url: String): InputStream
+    fun open(url: String): PackBody
 }
 
 class UrlPackHttp : PackHttp {
-    override fun open(url: String): InputStream {
+    override fun open(url: String): PackBody {
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 15_000
         c.readTimeout = 30_000
@@ -36,7 +44,7 @@ class UrlPackHttp : PackHttp {
             c.disconnect()
             throw IOException("HTTP $status")
         }
-        return c.inputStream
+        return PackBody(c.inputStream, c.contentLengthLong)
     }
 }
 
@@ -51,13 +59,17 @@ sealed class PackState {
  * Downloadable lemma packs. A pack is built on the device from michmech's `lemma TAB form` list into the same
  * gz format as assets/lemmas-de.bin (see tools/BuildLemmas.java) at filesDir/lang/lemmas-<code>.bin.
  *
- * Build strategy (memory): lines are read one at a time, normalised exactly like BuildLemmas, and appended as
- * records (two int lengths + form bytes + lemma bytes) to one growing byte buffer, with an IntArray of record
- * offsets. The offsets are sorted with a stable merge sort comparing form bytes unsigned, so equal forms keep
- * source order (which gives BuildLemmas' "lemmas in source order"). Then each run of equal forms is written
- * with its de-duplicated lemmas. No per-pair Strings are retained.
- * Ambiguity choice: the output is written only after the whole download parsed; an empty result (e.g. an
- * HTML error page served with 200) is a failure.
+ * Build strategy (memory): lines are read one at a time, normalised exactly like BuildLemmas (Java trim semantics:
+ * chars <= ' '), and appended as records (two int lengths + form bytes + lemma bytes) to one byte buffer, with an
+ * IntArray of record offsets. The buffer is pre-sized from Content-Length (x1.3) when known, else grown 1.5x, and
+ * trimmed when much is unused. The offsets are sorted with a stable merge sort comparing form bytes unsigned, so
+ * equal forms keep source order. Then each run of equal forms is written with its de-duplicated lemmas.
+ * Estimated peak for a 30 MB list (~1.5M lines): records ~39 MB + offsets ~6-9 MB + sort scratch ~6 MB, about 55-60 MB.
+ *
+ * Operations on one code are serialised by a per-code mutex: a second download while one runs fails at once;
+ * delete waits for a running download. Each attempt writes its own tmp file and installs it with an atomic move,
+ * so a failed attempt never damages an installed pack. A failed re-download of an installed pack keeps it Installed.
+ * An empty result (e.g. an HTML error page served with 200) is a failure.
  */
 class LanguagePacks(
     private val filesDir: File,
@@ -66,6 +78,7 @@ class LanguagePacks(
     private val onChanged: (String) -> Unit = {},
 ) {
     private val dir get() = File(filesDir, "lang")
+    private val locks = PACK_CODES.associateWith { Mutex() }
     private val _state = MutableStateFlow(
         PACK_CODES.associateWith { if (installed(it)) PackState.Installed else PackState.NotInstalled },
     )
@@ -75,68 +88,84 @@ class LanguagePacks(
 
     fun installed(code: String): Boolean = file(code).isFile
 
+    private fun tmpFiles(code: String): List<File> =
+        dir.listFiles { _, n -> n.startsWith("lemmas-$code.bin.") && n.endsWith(".tmp") }?.toList() ?: emptyList()
+
+    private fun settle(code: String) =
+        _state.update { it + (code to if (installed(code)) PackState.Installed else PackState.NotInstalled) }
+
     suspend fun download(code: String, progress: (Long) -> Unit): Result<Unit> {
-        if (languageInfo(code).lemmaSource !is LemmaSource.Downloadable) {
+        val lock = locks[code]
+        if (languageInfo(code).lemmaSource !is LemmaSource.Downloadable || lock == null) {
             return Result.failure(IllegalArgumentException("No language pack for $code"))
         }
-        var already = false
-        _state.update { m ->
-            if (m[code] is PackState.Downloading) { already = true; m } else m + (code to PackState.Downloading(0))
-        }
-        if (already) return Result.failure(IllegalStateException("Already downloading $code"))
-        val out = file(code)
-        val tmp = File(dir, "lemmas-$code.bin.tmp")
+        if (!lock.tryLock()) return Result.failure(IllegalStateException("Already downloading $code"))
         try {
-            withContext(Dispatchers.IO) {
-                dir.mkdirs()
-                val url = "https://raw.githubusercontent.com/michmech/lemmatization-lists/master/lemmatization-$code.txt"
-                var total = 0L
-                var lastReported = 0L
-                val counting = object : FilterInputStream(http.open(url)) {
-                    private fun add(n: Int) {
-                        if (n <= 0) return
-                        total += n
-                        if (total - lastReported >= 64 * 1024) {
-                            lastReported = total
-                            _state.update { it + (code to PackState.Downloading(total)) }
-                            progress(total)
+            _state.update { it + (code to PackState.Downloading(0)) }
+            val out = file(code)
+            val tmp = File(dir, "lemmas-$code.bin.${System.nanoTime()}.tmp")
+            try {
+                withContext(Dispatchers.IO) {
+                    dir.mkdirs()
+                    tmpFiles(code).forEach { it.delete() } // leftovers of a killed process
+                    val url = "https://raw.githubusercontent.com/michmech/lemmatization-lists/master/lemmatization-$code.txt"
+                    var total = 0L
+                    var lastReported = 0L
+                    val body = http.open(url)
+                    val counting = object : FilterInputStream(body.stream) {
+                        private fun add(n: Int) {
+                            if (n <= 0) return
+                            total += n
+                            if (total - lastReported >= 64 * 1024) {
+                                lastReported = total
+                                _state.update { it + (code to PackState.Downloading(total)) }
+                                progress(total)
+                            }
                         }
+                        override fun read(): Int = super.read().also { if (it >= 0) add(1) }
+                        override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, len).also { add(it) }
                     }
-                    override fun read(): Int = super.read().also { if (it >= 0) add(1) }
-                    override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, len).also { add(it) }
+                    val forms = counting.use { build(it, tmp, body.length) }
+                    progress(total)
+                    if (forms == 0) throw IOException("The language list is empty")
+                    try {
+                        Files.move(tmp.toPath(), out.toPath(), StandardCopyOption.ATOMIC_MOVE)
+                    } catch (e: AtomicMoveNotSupportedException) {
+                        Files.move(tmp.toPath(), out.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                    }
                 }
-                val forms = counting.use { build(it, tmp) }
-                progress(total)
-                if (forms == 0) throw IOException("The language list is empty")
-                if (out.exists() && !out.delete()) throw IOException("Cannot replace the old pack")
-                if (!tmp.renameTo(out)) throw IOException("Cannot install the pack")
+            } catch (e: Throwable) {
+                tmp.delete()
+                if (e is CancellationException) { settle(code); throw e }
+                _state.update {
+                    it + (code to if (installed(code)) PackState.Installed else PackState.Failed(e.message ?: e.javaClass.simpleName))
+                }
+                return Result.failure(e)
             }
-        } catch (e: Throwable) {
-            tmp.delete()
-            if (e is CancellationException) {
-                _state.update { it + (code to if (installed(code)) PackState.Installed else PackState.NotInstalled) }
-                throw e
-            }
-            _state.update { it + (code to PackState.Failed(e.message ?: e.javaClass.simpleName)) }
-            return Result.failure(e)
+            onChanged(code)
+            _state.update { it + (code to PackState.Installed) }
+            return Result.success(Unit)
+        } finally {
+            lock.unlock()
         }
-        onChanged(code)
-        _state.update { it + (code to PackState.Installed) }
-        return Result.success(Unit)
     }
 
+    /** Waits for a running download of [code] to finish, then removes the pack. */
     suspend fun delete(code: String) {
-        withContext(Dispatchers.IO) {
-            file(code).delete()
-            File(dir, "lemmas-$code.bin.tmp").delete()
+        val lock = locks[code] ?: return
+        lock.withLock {
+            withContext(Dispatchers.IO) {
+                file(code).delete()
+                tmpFiles(code).forEach { it.delete() }
+            }
+            onChanged(code)
+            _state.update { it + (code to PackState.NotInstalled) }
         }
-        onChanged(code)
-        _state.update { it + (code to PackState.NotInstalled) }
     }
 
     /** Parses [input], writes the gz pack to [dest], returns the number of forms written. */
-    private suspend fun build(input: InputStream, dest: File): Int {
-        val buf = Records()
+    private suspend fun build(input: InputStream, dest: File, contentLength: Long): Int {
+        val buf = Records(if (contentLength > 0) minOf(contentLength + contentLength / 3, 1_800_000_000L).toInt() else 1 shl 20)
         input.bufferedReader(Charsets.UTF_8).let { r ->
             var first = true
             while (true) {
@@ -145,8 +174,8 @@ class LanguagePacks(
                 if (first) { first = false; if (line.startsWith("\uFEFF")) line = line.substring(1) }
                 val tab = line.indexOf('\t')
                 if (tab <= 0) continue
-                val lemma = line.substring(0, tab).trim()
-                val form = line.substring(tab + 1).trim().lowercase(Locale.ROOT)
+                val lemma = line.substring(0, tab).trim { it <= ' ' }
+                val form = line.substring(tab + 1).trim { it <= ' ' }.lowercase(Locale.ROOT)
                 if (lemma.isEmpty() || form.isEmpty() || form == lemma) continue
                 buf.add(form.toByteArray(Charsets.UTF_8), lemma.toByteArray(Charsets.UTF_8))
             }
@@ -179,8 +208,8 @@ class LanguagePacks(
     }
 
     /** Records [formLen:int][lemmaLen:int][form][lemma] in one byte array; offsets index the records. */
-    private class Records {
-        var data = ByteArray(1 shl 20)
+    private class Records(capacity: Int) {
+        var data = ByteArray(capacity)
         private var size = 0
         private var offsets = IntArray(1 shl 14)
         private var count = 0
@@ -188,8 +217,8 @@ class LanguagePacks(
         fun add(form: ByteArray, lemma: ByteArray) {
             val need = 8 + form.size + lemma.size
             if (size + need < 0) throw IOException("The language list is too large")
-            if (size + need > data.size) data = data.copyOf(maxOf(size + need, minOf(data.size.toLong() * 2, Int.MAX_VALUE - 16L).toInt()))
-            if (count == offsets.size) offsets = offsets.copyOf(count * 2)
+            if (size + need > data.size) data = data.copyOf(maxOf(size + need, minOf(data.size.toLong() * 3 / 2, Int.MAX_VALUE - 16L).toInt()))
+            if (count == offsets.size) offsets = offsets.copyOf(count + count / 2 + 16)
             offsets[count++] = size
             putInt(size, form.size); putInt(size + 4, lemma.size)
             System.arraycopy(form, 0, data, size + 8, form.size)
@@ -231,7 +260,9 @@ class LanguagePacks(
 
         /** Record offsets in unsigned-byte form order; stable, so equal forms stay in source order. */
         fun sortedOffsets(): IntArray {
+            if (data.size - size > size / 8) data = data.copyOf(size)
             var src = offsets.copyOf(count)
+            offsets = IntArray(0)
             var dst = IntArray(count)
             var width = 1
             while (width < count) {
