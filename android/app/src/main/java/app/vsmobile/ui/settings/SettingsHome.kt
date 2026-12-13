@@ -19,6 +19,7 @@ fun SettingsHome(
     onOpenNetwork: () -> Unit,
     onOpenMisc: () -> Unit,
     onOpenSources: () -> Unit,
+    onOpenProcessing: () -> Unit,
     onOpenLocalResources: () -> Unit,
     modifier: Modifier = Modifier,
     /** The active profile's name, shown under "Profiles". */
@@ -34,6 +35,7 @@ fun SettingsHome(
         for ((label, open) in listOf(
             "General" to onOpenGeneral,
             "Sources" to onOpenSources,
+            "Processing" to onOpenProcessing,
             "Anki" to onOpenAnki,
             "Network" to onOpenNetwork,
             "Interface" to onOpenInterface,

@@ -60,6 +60,28 @@ class DictionaryLookupTest {
         assertEquals(listOf("anlaufen"), s.terms)
     }
 
+    @Test fun policyForAppliesPerSource() = runBlocking {
+        val a = FakeSource("A", emptySet())
+        val b = FakeSource("B", emptySet())
+        DictionaryLookup({ mapOf("A" to a, "B" to b) }).lookupGroup(
+            listOf("A", "B"), "läuft", listOf("Er", "läuft"), LemmaPolicy.LEMMA_FIRST, DE, "en", lemmatizer,
+            policyFor = { if (it == "A") LemmaPolicy.ORIGINAL_ONLY else LemmaPolicy.LEMMA_ONLY },
+        )
+        assertEquals(listOf("läuft"), a.terms)
+        assertEquals(listOf("laufen"), b.terms)
+    }
+
+    @Test fun originalOnlySourceGetsNoSeparableCandidates() = runBlocking {
+        val a = FakeSource("A", emptySet())
+        val b = FakeSource("B", emptySet())
+        DictionaryLookup({ mapOf("A" to a, "B" to b) }).lookupGroup(
+            listOf("A", "B"), "läuft", listOf("Er", "läuft", "an"), LemmaPolicy.LEMMA_FIRST, DE, "en", lemmatizer,
+            policyFor = { if (it == "A") LemmaPolicy.ORIGINAL_ONLY else LemmaPolicy.LEMMA_FIRST },
+        )
+        assertEquals(listOf("läuft"), a.terms)
+        assertEquals("anlaufen", b.terms.first())
+    }
+
     @Test fun unavailableIsKeptWhenNothingFound() = runBlocking {
         val bad = object : DictionarySource {
             override val name = "B"

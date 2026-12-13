@@ -58,6 +58,7 @@ import app.vsmobile.ui.settings.PlayerSettingsScreen
 import app.vsmobile.ui.settings.BUILT_IN_NAMES
 import app.vsmobile.ui.settings.LocalResourcesScreen
 import app.vsmobile.ui.settings.LocalResourcesViewModel
+import app.vsmobile.ui.settings.ProcessingScreen
 import app.vsmobile.ui.settings.SourcesScreen
 import app.vsmobile.ui.settings.SettingsHome
 import app.vsmobile.ui.profiles.ProfileEditDialog
@@ -137,6 +138,7 @@ fun AppNav(container: AppContainer) {
                             "settings/network" -> "Network"
                             "settings/misc" -> "Misc"
                             "settings/sources" -> "Sources"
+                            "settings/processing" -> "Processing"
                             "settings/local" -> "Local resources"
                             "settings/profiles" -> "Profiles"
                             "status" -> "Anki status"
@@ -197,6 +199,7 @@ fun AppNav(container: AppContainer) {
                     onOpenNetwork = { nav.navigate("settings/network") },
                     onOpenMisc = { nav.navigate("settings/misc") },
                     onOpenSources = { nav.navigate("settings/sources") },
+                    onOpenProcessing = { nav.navigate("settings/processing") },
                     onOpenLocalResources = { nav.navigate("settings/local") },
                 )
             }
@@ -216,6 +219,10 @@ fun AppNav(container: AppContainer) {
             composable("settings/sources") {
                 val names = remember { container.dictionaryRegistry.installed.map { l -> l.map { it.name } } }
                 SourcesScreen(container.miningSettings, names, BUILT_IN_NAMES, profileName = activeProfile?.name)
+            }
+            composable("settings/processing") {
+                val names = remember { container.dictionaryRegistry.installed.map { l -> l.map { it.name } } }
+                ProcessingScreen(container.processingSettings, container.miningSettings, names, BUILT_IN_NAMES)
             }
             composable("settings/profiles") {
                 ProfilesScreen(

@@ -34,6 +34,7 @@ class MiningViewModelFactory(
         return MiningDeps(
             miningPrefs = { container.miningSettings.prefs.first() },
             ankiPrefs = { container.ankiSettings.prefs.first() },
+            processing = { MiningProcessing(container.processingSettings.rules.first(), container.processingSettings.processing.first()) },
             profile = {
                 val p = container.profileStore.active.first()
                 MiningProfile(languageInfo(p.lang), p.translateTo, container.lemmatizers.forLanguage(p.lang), p.id)
@@ -42,9 +43,9 @@ class MiningViewModelFactory(
                 val w = normalizeWord(word).ifEmpty { word }
                 profile.lemmatizer?.lemmas(w)?.firstOrNull()
             },
-            lookup = { profile, names, word, tokens, policy, useLemma ->
+            lookup = { profile, names, word, tokens, policy, useLemma, policyFor ->
                 container.dictionaryLookup.lookupGroup(
-                    names, word, tokens, policy, profile.language, profile.translateTo, profile.lemmatizer, useLemma,
+                    names, word, tokens, policy, profile.language, profile.translateTo, profile.lemmatizer, useLemma, policyFor,
                 )
             },
             cut = { start, end, out ->

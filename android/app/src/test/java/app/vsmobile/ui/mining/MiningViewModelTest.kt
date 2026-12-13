@@ -53,6 +53,7 @@ class MiningViewModelTest {
     )
 
     private val lookups = mutableListOf<LookupCall>()
+    private val policiesSeen = mutableListOf<(String) -> LemmaPolicy>()
     private val lookupProfiles = mutableListOf<MiningProfile>()
     private var profileSource: suspend () -> MiningProfile = { testProfile() }
     private val cuts = mutableListOf<Pair<Long, Long>>()
@@ -62,6 +63,7 @@ class MiningViewModelTest {
     private var enqueueFailure: Exception? = null
     private var conn = Conn.CONNECTED
     private var miningPrefs = MiningPrefs()
+    private var processingCfg = MiningProcessing()
     private var headword: String? = "laufen"
     private val overrides = HashMap<String, String?>()
 
@@ -77,10 +79,12 @@ class MiningViewModelTest {
         req,
         MiningDeps(
             miningPrefs = { miningPrefs },
+            processing = { processingCfg },
             profile = { profileSource() },
             ankiPrefs = { AnkiPrefs() },
             plainLemma = { _, w -> if (w == "läuft") "laufen" else null },
-            lookup = { p, names, word, _, _: LemmaPolicy, useLemma ->
+            lookup = { p, names, word, _, _: LemmaPolicy, useLemma, pf ->
+                policiesSeen += pf
                 lookupProfiles += p
                 lookups += LookupCall(names, word, useLemma)
                 names.map { n ->
@@ -155,6 +159,34 @@ class MiningViewModelTest {
         advanceUntilIdle()
         assertEquals("laufen", vm.state.value.word)
         assertTrue(lookups.takeLast(2).all { it.useLemma })
+    }
+
+    @Test fun preprocessingRulesRewriteTheTappedWordBeforeLookup() = runTest {
+        processingCfg = MiningProcessing(rules = listOf(app.vsmobile.dict.PreprocessRule("ä", "a"), app.vsmobile.dict.PreprocessRule("(", "")))
+        val vm = vm()
+        advanceUntilIdle()
+        assertTrue(lookups.isNotEmpty() && lookups.all { it.word == "lauft" })
+        vm.setUseLemma(false)
+        advanceUntilIdle()
+        assertEquals("lauft", vm.state.value.word)
+    }
+
+    @Test fun definitionsAreProcessedPerSourceForDisplayAndNote() = runTest {
+        processingCfg = MiningProcessing(perSource = mapOf(WIKTIONARY_SOURCE to app.vsmobile.dict.DictProcessing(mode = app.vsmobile.dict.DisplayMode.PLAINTEXT)))
+        val vm = vm()
+        advanceUntilIdle()
+        assertEquals("to run", vm.state.value.definitionText(1))
+        vm.addNote()
+        advanceUntilIdle()
+        assertEquals("to run", enqueued.single().draft.definition1)
+    }
+
+    @Test fun perSourcePolicyIsPassedToTheLookup() = runTest {
+        processingCfg = MiningProcessing(perSource = mapOf(WIKTIONARY_SOURCE to app.vsmobile.dict.DictProcessing(policy = LemmaPolicy.ORIGINAL_ONLY)))
+        vm()
+        advanceUntilIdle()
+        assertEquals(LemmaPolicy.ORIGINAL_ONLY, policiesSeen.first()(WIKTIONARY_SOURCE))
+        assertEquals(LemmaPolicy.LEMMA_FIRST, policiesSeen.first()("other"))
     }
 
     @Test fun nudgeStartRecutsWithTheTrim() = runTest {
@@ -418,7 +450,7 @@ class MiningViewModelFixesTest {
             profile = { testProfile() },
             ankiPrefs = { AnkiPrefs() },
             plainLemma = { _, w -> if (w == "kommt") "kommen" else null },
-            lookup = { _, names, _, _, _, _ ->
+            lookup = { _, names, _, _, _, _, _ ->
                 names.map { n ->
                     if (n == WIKTIONARY_SOURCE && headword != null) LookupResult.Found(n, listOf(Definition(headword!!, "d")))
                     else if (n == WIKTIONARY_SOURCE) LookupResult.NotFound(n)

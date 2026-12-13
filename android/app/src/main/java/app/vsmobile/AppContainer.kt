@@ -25,6 +25,7 @@ import app.vsmobile.dict.WiktionarySource
 import app.vsmobile.lang.LemmatizerRegistry
 import app.vsmobile.settings.InterfaceSettings
 import app.vsmobile.settings.MiningSettings
+import app.vsmobile.settings.ProcessingSettings
 import app.vsmobile.settings.AnkiSettings
 import app.vsmobile.settings.PlayerSettings
 import app.vsmobile.settings.ProfileStore
@@ -77,6 +78,7 @@ class AppContainer(context: Context) {
     val ankiConnect = AnkiConnect(HttpTransport(), ankiSettings::apiUrlNow)
     val statusMonitor = StatusMonitor(ankiConnect, ankiSettings, appScope, awaitReady = ready::await)
     val miningSettings = MiningSettings(dataStore).also { it.track(appScope) }
+    val processingSettings = ProcessingSettings(dataStore)
     val lemmatizers: LemmatizerRegistry = LemmatizerRegistry(openAsset = { appContext.assets.open(it) })
 
     init {

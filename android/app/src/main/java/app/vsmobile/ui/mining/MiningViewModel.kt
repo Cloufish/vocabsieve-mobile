@@ -4,7 +4,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.vsmobile.data.BookPrefs
 import app.vsmobile.data.BookPrefsDao
+import app.vsmobile.dict.DictProcessing
 import app.vsmobile.dict.LookupResult
+import app.vsmobile.dict.PreprocessRule
+import app.vsmobile.dict.applyPreprocessing
+import app.vsmobile.dict.processDefinition
 import app.vsmobile.dict.escapeHtml
 import app.vsmobile.dict.firstFoundIndex
 import app.vsmobile.lang.LanguageInfo
@@ -137,13 +141,20 @@ class MiningProfile(
     val profileId: String? = null,
 )
 
+/** Word preprocessing rules and per-source display processing, resolved once per sheet session. */
+class MiningProcessing(
+    val rules: List<PreprocessRule> = emptyList(),
+    val perSource: Map<String, DictProcessing> = emptyMap(),
+)
+
 class MiningDeps(
     val profile: suspend () -> MiningProfile,
     val miningPrefs: suspend () -> MiningPrefs,
+    val processing: suspend () -> MiningProcessing = { MiningProcessing() },
     val ankiPrefs: suspend () -> AnkiPrefs,
     /** The plain (non-separable) lemma of the tapped word, or null when the lemma table has none. */
     val plainLemma: suspend (profile: MiningProfile, word: String) -> String?,
-    val lookup: suspend (profile: MiningProfile, names: List<String>, word: String, tokens: List<String>, policy: LemmaPolicy, useLemma: Boolean) -> List<LookupResult>,
+    val lookup: suspend (profile: MiningProfile, names: List<String>, word: String, tokens: List<String>, policy: LemmaPolicy, useLemma: Boolean, policyFor: (String) -> LemmaPolicy) -> List<LookupResult>,
     val cut: (startMs: Long, endMs: Long, out: OutputStream) -> ClipResult,
     /** Decodes the cover and writes it in [format] (jpg, png or webp) at the given quality; null when that is not possible. */
     val prepareCover: suspend (coverUri: String, format: String, quality: Int) -> File?,
@@ -189,10 +200,13 @@ class MiningViewModel(
     private var cutJob: Job? = null
     /** Completed in init together with the prefs; every lookup of the session uses this one profile. */
     private val profile = kotlinx.coroutines.CompletableDeferred<MiningProfile>()
+    private var processing = MiningProcessing()
 
     init {
         viewModelScope.launch {
             val prefs = deps.miningPrefs()
+            processing = try { deps.processing() } catch (e: CancellationException) { throw e } catch (e: Exception) { MiningProcessing() }
+            basis = applyPreprocessing(basis, processing.rules)
             profile.complete(deps.profile())
             // CJK words come from the tap's dictionary match (or deinflection), never from a lemma table.
             if (profile.await().language.tokenizer == TokenizerMode.CJK) _state.update { it.copy(useLemma = false) }
@@ -303,7 +317,14 @@ class MiningViewModel(
         names: List<String>, word: String, tokens: List<String>, policy: LemmaPolicy, useLemma: Boolean,
     ): List<LookupResult> =
         try {
-            deps.lookup(profile.await(), names, word, tokens, policy, useLemma)
+            val perSource = processing.perSource
+            deps.lookup(profile.await(), names, word, tokens, policy, useLemma) { n -> perSource[n]?.policy ?: policy }.map { r ->
+                if (r !is LookupResult.Found) r
+                else {
+                    val p = perSource[r.source] ?: DictProcessing()
+                    r.copy(definitions = r.definitions.map { d -> d.copy(html = processDefinition(d.html, p)) })
+                }
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

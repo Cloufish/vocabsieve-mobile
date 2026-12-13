@@ -29,6 +29,8 @@ class DictionaryLookup(
         translateTo: String,
         lemmatizer: Lemmatizer?,
         useLemma: Boolean = true,
+        /** The lemma policy of each source (by name); the Sources tab's [policy] unless a source overrides it. */
+        policyFor: (String) -> LemmaPolicy = { policy },
     ): List<LookupResult> = coroutineScope {
         val available = sources()
         val lang = LookupLang(language.code, translateTo)
@@ -36,17 +38,23 @@ class DictionaryLookup(
         val normalized = normalizeWord(word)
         val useLemmas = useLemma && lemmatizer != null
         val rest = elisionRest(normalized, language)?.let(::normalizeWord)?.takeIf { it.isNotEmpty() }
-        // An elided token ("l'homme") is rarely an entry itself: its remainder goes first, the whole token stays as fallback.
-        val forms = if (normalized.isEmpty()) emptyList()
-        else (rest?.let { formTerms(it, policy, useLemmas, lemmasOf) }.orEmpty() + formTerms(normalized, policy, useLemmas, lemmasOf)).distinct()
-        val separable =
-            if (normalized.isEmpty() || !useLemma || policy == LemmaPolicy.ORIGINAL_ONLY || !language.hasSeparableVerbs) emptyList()
-            else SeparableVerbs.candidates(normalized, sentenceTokens, lemmasOf)
-        val allTerms = (separable + forms).distinct()
+        // Forms depend on the policy, so they are built once per distinct policy, before the sources run concurrently.
+        val formsByPolicy = HashMap<LemmaPolicy, List<String>>()
+        val separableByPolicy = HashMap<LemmaPolicy, List<String>>()
+        for (p in names.map(policyFor).distinct()) {
+            // An elided token ("l'homme") is rarely an entry itself: its remainder goes first, the whole token stays as fallback.
+            formsByPolicy[p] = if (normalized.isEmpty()) emptyList()
+            else (rest?.let { formTerms(it, p, useLemmas, lemmasOf) }.orEmpty() + formTerms(normalized, p, useLemmas, lemmasOf)).distinct()
+            separableByPolicy[p] =
+                if (normalized.isEmpty() || !useLemma || p == LemmaPolicy.ORIGINAL_ONLY || !language.hasSeparableVerbs) emptyList()
+                else SeparableVerbs.candidates(normalized, sentenceTokens, lemmasOf)
+        }
         names.map { name ->
+            val p = policyFor(name)
             async {
                 val source = available[name] ?: return@async LookupResult.NotInstalled(name)
-                lookupFirst(source, if (source.usesSeparableCandidates) allTerms else forms, lang)
+                val forms = formsByPolicy.getValue(p)
+                lookupFirst(source, if (source.usesSeparableCandidates) (separableByPolicy.getValue(p) + forms).distinct() else forms, lang)
             }
         }.awaitAll()
     }
