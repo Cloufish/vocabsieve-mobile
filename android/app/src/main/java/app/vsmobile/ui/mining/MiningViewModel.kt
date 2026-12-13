@@ -7,7 +7,9 @@ import app.vsmobile.data.BookPrefsDao
 import app.vsmobile.dict.LookupResult
 import app.vsmobile.dict.escapeHtml
 import app.vsmobile.dict.firstFoundIndex
+import app.vsmobile.lang.LanguageInfo
 import app.vsmobile.lang.LemmaPolicy
+import app.vsmobile.lang.Lemmatizer
 import app.vsmobile.library.Book
 import app.vsmobile.mining.ClipResult
 import app.vsmobile.mining.NoteBuilder
@@ -120,12 +122,16 @@ interface MiningOutbox {
     suspend fun checkDuplicate(note: app.vsmobile.anki.NewNote): Boolean?
 }
 
+/** The active profile's language setup, resolved once per sheet session so Group 1, Group 2 and the headword never mix profiles. */
+class MiningProfile(val language: LanguageInfo, val translateTo: String, val lemmatizer: Lemmatizer?)
+
 class MiningDeps(
+    val profile: suspend () -> MiningProfile,
     val miningPrefs: suspend () -> MiningPrefs,
     val ankiPrefs: suspend () -> AnkiPrefs,
     /** The plain (non-separable) lemma of the tapped word, or null when the lemma table has none. */
-    val plainLemma: suspend (word: String) -> String?,
-    val lookup: suspend (names: List<String>, word: String, tokens: List<String>, policy: LemmaPolicy, useLemma: Boolean) -> List<LookupResult>,
+    val plainLemma: suspend (profile: MiningProfile, word: String) -> String?,
+    val lookup: suspend (profile: MiningProfile, names: List<String>, word: String, tokens: List<String>, policy: LemmaPolicy, useLemma: Boolean) -> List<LookupResult>,
     val cut: (startMs: Long, endMs: Long, out: OutputStream) -> ClipResult,
     /** Decodes the cover and writes it as jpg at the given quality; null when that is not possible. */
     val prepareCover: suspend (coverUri: String, quality: Int) -> File?,
@@ -169,10 +175,13 @@ class MiningViewModel(
     private var wordFromUser = false
     private var lookupJob: Job? = null
     private var cutJob: Job? = null
+    /** Completed in init together with the prefs; every lookup of the session uses this one profile. */
+    private val profile = kotlinx.coroutines.CompletableDeferred<MiningProfile>()
 
     init {
         viewModelScope.launch {
             val prefs = deps.miningPrefs()
+            profile.complete(deps.profile())
             val anki = deps.ankiPrefs()
             val override = runCatching { deps.bookPrefs.get(request.book.id)?.deckOverride }.getOrNull()
             val firstWord = if (_state.value.useLemma && basis.isNotBlank()) firstCandidate() else basis
@@ -223,7 +232,7 @@ class MiningViewModel(
     /** The plain lemma (never an invented separable-verb form); the Group 1 headword replaces it once found. */
     private suspend fun firstCandidate(): String =
         try {
-            deps.plainLemma(basis) ?: basis
+            deps.plainLemma(profile.await(), basis) ?: basis
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -280,7 +289,7 @@ class MiningViewModel(
         names: List<String>, word: String, tokens: List<String>, policy: LemmaPolicy, useLemma: Boolean,
     ): List<LookupResult> =
         try {
-            deps.lookup(names, word, tokens, policy, useLemma)
+            deps.lookup(profile.await(), names, word, tokens, policy, useLemma)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

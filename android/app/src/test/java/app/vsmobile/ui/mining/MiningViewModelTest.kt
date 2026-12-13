@@ -36,6 +36,8 @@ import java.io.File
 import java.io.OutputStream
 
 @OptIn(ExperimentalCoroutinesApi::class)
+internal fun testProfile() = MiningProfile(app.vsmobile.lang.languageInfo("de"), "en", null)
+
 class MiningViewModelTest {
     @get:Rule val tmp = TemporaryFolder()
 
@@ -51,6 +53,8 @@ class MiningViewModelTest {
     )
 
     private val lookups = mutableListOf<LookupCall>()
+    private val lookupProfiles = mutableListOf<MiningProfile>()
+    private var profileSource: suspend () -> MiningProfile = { testProfile() }
     private val cuts = mutableListOf<Pair<Long, Long>>()
     private val enqueued = mutableListOf<Enqueued>()
     private var cutBytes = 100L
@@ -73,9 +77,11 @@ class MiningViewModelTest {
         req,
         MiningDeps(
             miningPrefs = { miningPrefs },
+            profile = { profileSource() },
             ankiPrefs = { AnkiPrefs() },
-            plainLemma = { w -> if (w == "läuft") "laufen" else null },
-            lookup = { names, word, _, _: LemmaPolicy, useLemma ->
+            plainLemma = { _, w -> if (w == "läuft") "laufen" else null },
+            lookup = { p, names, word, _, _: LemmaPolicy, useLemma ->
+                lookupProfiles += p
                 lookups += LookupCall(names, word, useLemma)
                 names.map { n ->
                     if (n == WIKTIONARY_SOURCE && headword != null) LookupResult.Found(n, listOf(Definition(headword!!, "to <i>run</i>")))
@@ -107,6 +113,20 @@ class MiningViewModelTest {
             io = io,
         ),
     )
+
+    @Test fun sessionUsesOneProfileEvenIfTheActiveProfileChanges() = runTest {
+        var reads = 0
+        val fr = MiningProfile(app.vsmobile.lang.languageInfo("fr"), "en", null)
+        val pl = MiningProfile(app.vsmobile.lang.languageInfo("de"), "pl", null)
+        profileSource = { if (reads++ == 0) fr else pl } // the "active profile" flips after the first read
+        val vm = vm()
+        advanceUntilIdle()
+        vm.setUseLemma(false)
+        advanceUntilIdle()
+        assertEquals(1, reads)
+        assertTrue(lookupProfiles.size >= 3)
+        assertTrue(lookupProfiles.all { it === fr })
+    }
 
     @Test fun initialWordIsFirstLemmaAndToggleRerunsWithTheOriginal() = runTest {
         val vm = vm()
@@ -359,9 +379,10 @@ class MiningViewModelFixesTest {
         req,
         MiningDeps(
             miningPrefs = { MiningPrefs() },
+            profile = { testProfile() },
             ankiPrefs = { AnkiPrefs() },
-            plainLemma = { w -> if (w == "kommt") "kommen" else null },
-            lookup = { names, _, _, _, _ ->
+            plainLemma = { _, w -> if (w == "kommt") "kommen" else null },
+            lookup = { _, names, _, _, _, _ ->
                 names.map { n ->
                     if (n == WIKTIONARY_SOURCE && headword != null) LookupResult.Found(n, listOf(Definition(headword!!, "d")))
                     else if (n == WIKTIONARY_SOURCE) LookupResult.NotFound(n)

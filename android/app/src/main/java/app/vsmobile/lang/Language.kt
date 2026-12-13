@@ -21,7 +21,7 @@ data class LanguageInfo(
 )
 
 fun languageInfo(code: String): LanguageInfo {
-    val name = Locale(code).getDisplayLanguage(Locale.ENGLISH).ifBlank { code }
+    val name = Locale.forLanguageTag(code).getDisplayLanguage(Locale.ENGLISH).ifBlank { code }
     return when (code) {
         "de" -> LanguageInfo(code, name, true, TokenizerMode.SPACED, LemmaSource.Bundled("lemmas-de.bin"))
         "fr", "es", "it", "ru" -> LanguageInfo(code, name, false, TokenizerMode.SPACED, LemmaSource.Downloadable(code))

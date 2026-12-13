@@ -38,15 +38,17 @@ class MiningViewModelFactory(
         return MiningDeps(
             miningPrefs = { container.miningSettings.prefs.first() },
             ankiPrefs = { container.ankiSettings.prefs.first() },
-            plainLemma = { word ->
-                val w = normalizeWord(word).ifEmpty { word }
-                container.lemmatizers.forLanguage(container.profileStore.active.first().lang)?.lemmas(w)?.firstOrNull()
+            profile = {
+                val p = container.profileStore.active.first()
+                MiningProfile(languageInfo(p.lang), p.translateTo, container.lemmatizers.forLanguage(p.lang))
             },
-            lookup = { names, word, tokens, policy, useLemma ->
-                val profile = container.profileStore.active.first()
+            plainLemma = { profile, word ->
+                val w = normalizeWord(word).ifEmpty { word }
+                profile.lemmatizer?.lemmas(w)?.firstOrNull()
+            },
+            lookup = { profile, names, word, tokens, policy, useLemma ->
                 container.dictionaryLookup.lookupGroup(
-                    names, word, tokens, policy, languageInfo(profile.lang), profile.translateTo,
-                    container.lemmatizers.forLanguage(profile.lang), useLemma,
+                    names, word, tokens, policy, profile.language, profile.translateTo, profile.lemmatizer, useLemma,
                 )
             },
             cut = { start, end, out ->
