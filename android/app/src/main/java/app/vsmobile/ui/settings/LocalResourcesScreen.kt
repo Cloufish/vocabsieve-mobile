@@ -1,0 +1,147 @@
+package app.vsmobile.ui.settings
+
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.vsmobile.dict.local.ImportException
+
+private fun displayName(context: Context, uri: Uri): String =
+    try {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst() && !c.isNull(0)) c.getString(0) else null
+        }
+    } catch (e: Exception) {
+        null
+    } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "file"
+
+private fun pickedFile(context: Context, uri: Uri): PickedFile {
+    val name = displayName(context, uri)
+    return PickedFile(name) {
+        context.contentResolver.openInputStream(uri)?.buffered() ?: throw ImportException("Couldn't open $name")
+    }
+}
+
+@Composable
+fun LocalResourcesScreen(vm: LocalResourcesViewModel, onMessage: (String) -> Unit, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val installed by vm.installed.collectAsStateWithLifecycle(initialValue = emptyList())
+    val jobs by vm.manager.jobs.collectAsStateWithLifecycle()
+    val message by vm.manager.message.collectAsStateWithLifecycle()
+    val dialog by vm.dialog.collectAsStateWithLifecycle()
+    val deletePrompt by vm.deletePrompt.collectAsStateWithLifecycle()
+
+    // Imports finish in the app scope, possibly while this screen is away; the message waits until it is shown.
+    LaunchedEffect(message) {
+        message?.let { onMessage(it); vm.manager.clearMessage() }
+    }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) vm.onPicked(uris.map { pickedFile(context, it) })
+    }
+
+    Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Button(onClick = { picker.launch(arrayOf("*/*")) }, modifier = Modifier.testTag("import-button")) { Text("Import dictionary…") }
+
+        jobs.forEachIndexed { i, job ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (i == 0) "Importing ${job.name}… ${job.count} entries" else "${job.name}: Waiting…",
+                    Modifier.weight(1f),
+                )
+                TextButton(onClick = { vm.manager.cancel(job.id) }) { Text("Cancel") }
+            }
+        }
+
+        HorizontalDivider()
+        Text("Installed dictionaries", style = MaterialTheme.typography.titleMedium)
+        if (installed.isEmpty()) Text("None yet", style = MaterialTheme.typography.bodySmall)
+        installed.forEach { d ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(d.name)
+                    Text("${d.format} · ${d.entryCount} entries", style = MaterialTheme.typography.bodySmall)
+                }
+                TextButton(onClick = { vm.requestDelete(d) }, modifier = Modifier.testTag("delete-${d.name}")) { Text("Delete") }
+            }
+        }
+
+        HorizontalDivider()
+        Text(
+            "Frequency lists and local audio come in a later update.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+
+    dialog?.let { state ->
+        if (state.replaceName != null) {
+            AlertDialog(
+                onDismissRequest = vm::declineReplace,
+                title = { Text(state.replacePrompt.orEmpty()) },
+                text = { Text("The installed dictionary is replaced once the new import finishes.") },
+                confirmButton = { TextButton(onClick = vm::launchConfirmReplace) { Text("Replace") } },
+                dismissButton = { TextButton(onClick = vm::declineReplace) { Text("Cancel") } },
+            )
+        } else {
+            AlertDialog(
+                onDismissRequest = vm::cancelDialog,
+                title = { Text("Import dictionary") },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        state.rows.forEachIndexed { i, row ->
+                            OutlinedTextField(
+                                value = row.name,
+                                onValueChange = { vm.setName(i, it) },
+                                label = { Text(row.plan.format) },
+                                singleLine = true,
+                                isError = row.error != null,
+                                supportingText = row.error?.let { e -> { Text(e) } },
+                                modifier = Modifier.fillMaxWidth().testTag("import-name-$i"),
+                            )
+                        }
+                        state.skipped.forEach { Text("Skipped: $it", style = MaterialTheme.typography.bodySmall) }
+                        if (state.rows.isEmpty()) Text("No supported dictionary files were picked.")
+                    }
+                },
+                confirmButton = {
+                    if (state.rows.isNotEmpty()) TextButton(onClick = vm::launchConfirm, modifier = Modifier.testTag("import-confirm")) { Text("Import") }
+                },
+                dismissButton = { TextButton(onClick = vm::cancelDialog) { Text(if (state.rows.isEmpty()) "OK" else "Cancel") } },
+            )
+        }
+    }
+
+    deletePrompt?.let { d ->
+        AlertDialog(
+            onDismissRequest = vm::cancelDelete,
+            title = { Text("Delete \"${d.name}\"?") },
+            confirmButton = { TextButton(onClick = vm::launchConfirmDelete) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = vm::cancelDelete) { Text("Cancel") } },
+        )
+    }
+}

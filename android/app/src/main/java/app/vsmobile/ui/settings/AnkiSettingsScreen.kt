@@ -32,6 +32,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -95,9 +96,9 @@ fun AnkiSettingsScreen(
 
     // Local text state, saved debounced on change and flushed on dispose. Not keyed on prefs: the debounced save
     // normalises the URL, and re-seeding mid-typing would clobber the user's input.
-    var apiUrl by remember { mutableStateOf(prefs.apiUrl) }
-    var deck by remember { mutableStateOf(prefs.deck) }
-    var tags by remember { mutableStateOf(prefs.tags) }
+    var apiUrl by rememberSaveable { mutableStateOf(prefs.apiUrl) }
+    var deck by rememberSaveable { mutableStateOf(prefs.deck) }
+    var tags by rememberSaveable { mutableStateOf(prefs.tags) }
     val latestPrefs by rememberUpdatedState(prefs)
 
     LaunchedEffect(apiUrl) {

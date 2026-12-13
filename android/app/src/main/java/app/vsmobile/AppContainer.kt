@@ -10,6 +10,7 @@ import app.vsmobile.data.MIGRATION_2_3
 import app.vsmobile.data.cleanupIncomplete
 import app.vsmobile.dict.local.DictionaryImporter
 import app.vsmobile.dict.local.DictionaryRegistry
+import app.vsmobile.dict.local.ImportManager
 import app.vsmobile.data.BookStateRepository
 import app.vsmobile.library.LibraryRepository
 import app.vsmobile.mining.Outbox
@@ -58,6 +59,7 @@ class AppContainer(context: Context) {
     )
     val dictionaryLookup = DictionaryLookup(dictionaryRegistry::sources, lemmatizer)
     val dictionaryImporter = DictionaryImporter(database, database.dictDao())
+    val importManager = ImportManager(appScope, dictionaryImporter)
     val bookStateRepository = BookStateRepository(database)
     val outbox = Outbox(
         database.noteDao(), ankiConnect, File(appContext.filesDir, "outbox"), System::currentTimeMillis, appScope, { ankiSettings.prefs.first().enabled },

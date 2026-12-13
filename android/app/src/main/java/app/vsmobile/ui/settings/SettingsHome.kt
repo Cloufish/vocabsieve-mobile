@@ -8,13 +8,23 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 
-/** Settings index; A4 adds further tabs to this list. */
+/** Settings index. */
 @Composable
-fun SettingsHome(onOpenPlayer: () -> Unit, onOpenAnki: () -> Unit, modifier: Modifier = Modifier) {
+fun SettingsHome(
+    onOpenPlayer: () -> Unit,
+    onOpenAnki: () -> Unit,
+    onOpenSources: () -> Unit,
+    onOpenLocalResources: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Column(modifier) {
         ListItem(headlineContent = { Text("Player") }, modifier = Modifier.clickable(onClick = onOpenPlayer))
         HorizontalDivider()
         ListItem(headlineContent = { Text("Anki") }, modifier = Modifier.clickable(onClick = onOpenAnki))
+        HorizontalDivider()
+        ListItem(headlineContent = { Text("Sources") }, modifier = Modifier.clickable(onClick = onOpenSources))
+        HorizontalDivider()
+        ListItem(headlineContent = { Text("Manage local resources") }, modifier = Modifier.clickable(onClick = onOpenLocalResources))
         HorizontalDivider()
     }
 }
