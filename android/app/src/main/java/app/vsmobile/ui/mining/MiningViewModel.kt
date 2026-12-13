@@ -167,6 +167,8 @@ class MiningDeps(
     val openNote: suspend (noteId: Long) -> Result<Unit>,
     val clipFile: File,
     val io: CoroutineDispatcher = Dispatchers.IO,
+    /** Where word preprocessing rules run (a runaway regex must not block the main thread). */
+    val cpu: CoroutineDispatcher = Dispatchers.Default,
     val wordDebounceMs: Long = 500,
 )
 
@@ -206,7 +208,7 @@ class MiningViewModel(
         viewModelScope.launch {
             val prefs = deps.miningPrefs()
             processing = try { deps.processing() } catch (e: CancellationException) { throw e } catch (e: Exception) { MiningProcessing() }
-            basis = applyPreprocessing(basis, processing.rules)
+            if (processing.rules.isNotEmpty()) basis = withContext(deps.cpu) { applyPreprocessing(basis, processing.rules) }
             profile.complete(deps.profile())
             // CJK words come from the tap's dictionary match (or deinflection), never from a lemma table.
             if (profile.await().language.tokenizer == TokenizerMode.CJK) _state.update { it.copy(useLemma = false) }

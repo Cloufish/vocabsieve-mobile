@@ -30,6 +30,22 @@ class DefinitionProcessingTest {
         assertEquals("<b>Title</b><br>• one<br>• two", processDefinition("## Title<br>- one<br>* two", DictProcessing()))
     }
 
+    @Test fun markdownLeavesEtymologyAsterisksAndTagAttributesAlone() {
+        val ety = "from Proto-Germanic *hundaz, from *ḱwṓ"
+        assertEquals(ety, processDefinition(ety, DictProcessing()))
+        val a = "<a href=\"x*y*z\">a</a>"
+        assertEquals(a, processDefinition(a, DictProcessing()))
+        assertEquals("snake_case_name stays", processDefinition("snake_case_name stays", DictProcessing()))
+    }
+
+    @Test fun defaultsKeepPrettyPrintedHtmlUntouched() {
+        val ul = "<ul>\n<li>a</li>\n</ul>"
+        assertEquals(ul, processDefinition(ul, DictProcessing()))
+        assertEquals(ul, processDefinition(ul, DictProcessing(mode = DisplayMode.HTML)))
+        assertEquals("a<br>b", processDefinition("a\nb", DictProcessing(mode = DisplayMode.PLAINTEXT)))
+        assertEquals("a<br>b", processDefinition("a\nb", DictProcessing(mode = DisplayMode.RAW)))
+    }
+
     @Test fun markdownModeEscapesTagsFirst() {
         assertEquals("&lt;u&gt;<b>c</b>&lt;/u&gt;", processDefinition("<u>**c**</u>", DictProcessing(mode = DisplayMode.MARKDOWN)))
     }

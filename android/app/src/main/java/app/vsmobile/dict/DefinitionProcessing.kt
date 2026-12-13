@@ -19,14 +19,27 @@ data class DictProcessing(
 private val BR = Regex("<br\\s*/?>|\\r\\n|\\n|\\r", RegexOption.IGNORE_CASE)
 private val HEADING = Regex("^#{1,3} +(.*)$")
 private val BULLET = Regex("^[-*] +(.*)$")
-private val BOLD = Regex("\\*\\*(?!\\s)(.+?)\\*\\*")
-private val ITALIC_STAR = Regex("\\*(?!\\s)(.+?)\\*")
-private val ITALIC_UNDERSCORE = Regex("(?<![\\p{L}\\p{N}])_(?!\\s)(.+?)_(?![\\p{L}\\p{N}])")
+// Delimiters must open at a boundary, close before one, hug their content, and the content may not contain the delimiter.
+private val BOLD = Regex("(?<!\\p{L}|\\p{N}|\\*)\\*\\*(?!\\s)([^*]+?)(?<!\\s)\\*\\*(?!\\p{L}|\\p{N}|\\*)")
+private val ITALIC_STAR = Regex("(?<!\\p{L}|\\p{N}|\\*)\\*(?![\\s*])([^*]*?[^\\s*])\\*(?!\\p{L}|\\p{N}|\\*)")
+private val ITALIC_UNDERSCORE = Regex("(?<!\\p{L}|\\p{N}|_)_(?![\\s_])([^_]*?[^\\s_])_(?!\\p{L}|\\p{N}|_)")
+private val HTML_TAG = Regex("<[^>]*>")
 
-private fun inlineMarkdown(s: String): String =
+private fun inlineText(s: String): String =
     ITALIC_UNDERSCORE.replace(ITALIC_STAR.replace(BOLD.replace(s) { "<b>${it.groupValues[1]}</b>" }) { "<i>${it.groupValues[1]}</i>" }) {
         "<i>${it.groupValues[1]}</i>"
     }
+
+/** Inline Markdown on the text between tags only; tags (and their attributes) are left alone. */
+private fun inlineMarkdown(s: String): String {
+    val sb = StringBuilder()
+    var last = 0
+    for (m in HTML_TAG.findAll(s)) {
+        sb.append(inlineText(s.substring(last, m.range.first))).append(m.value)
+        last = m.range.last + 1
+    }
+    return sb.append(inlineText(s.substring(last))).toString()
+}
 
 private fun markdownLine(line: String): String {
     HEADING.matchEntire(line)?.let { return "<b>${inlineMarkdown(it.groupValues[1])}</b>" }
@@ -34,8 +47,15 @@ private fun markdownLine(line: String): String {
     return inlineMarkdown(line)
 }
 
-/** [html] shown per [p]: lines are split on `<br>`/newlines, trimmed, collapsed, rendered per mode and re-joined with `<br>`. */
+/**
+ * [html] shown per [p]. Without skip/collapse and in an HTML-keeping mode the line structure is left exactly as it came (only
+ * the mode transform applies). Otherwise lines are split on `<br>`/newlines, trimmed, collapsed, rendered and re-joined with `<br>`.
+ */
 fun processDefinition(html: String, p: DictProcessing): String {
+    if (p.skipTop <= 0 && p.collapseNewlines <= 0) {
+        if (p.mode == DisplayMode.HTML) return html
+        if (p.mode == DisplayMode.MARKDOWN_HTML) return mapLines(html, ::markdownLine)
+    }
     var lines = html.split(BR)
     if (p.skipTop > 0) {
         var seen = 0
@@ -66,4 +86,15 @@ fun processDefinition(html: String, p: DictProcessing): String {
             DisplayMode.RAW -> escapeHtml(line)
         }
     }
+}
+
+/** [transform] applied to each line of [s]; the `<br>`/newline separators are kept exactly as they were. */
+private fun mapLines(s: String, transform: (String) -> String): String {
+    val sb = StringBuilder()
+    var last = 0
+    for (m in BR.findAll(s)) {
+        sb.append(transform(s.substring(last, m.range.first))).append(m.value)
+        last = m.range.last + 1
+    }
+    return sb.append(transform(s.substring(last))).toString()
 }

@@ -115,6 +115,7 @@ class MiningViewModelTest {
             openNote = { Result.success(Unit) },
             clipFile = File(tmp.root, "clips/current.mp3"),
             io = io,
+            cpu = Dispatchers.Unconfined,
         ),
     )
 
