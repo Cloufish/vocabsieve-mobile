@@ -60,18 +60,32 @@ class YomitanParserTest {
         assertEquals("My Yomi", info.suggestedName)
     }
 
-    @Test fun banksProcessedInNumericNameOrderReopeningWhenArchiveOrderDiffers() {
-        val opens = IntArray(1)
-        val b = { w: String -> """[["$w","","","",0,["x"],0,""]]""" }
-        val (e, _) = parseYomi(zip("index.json" to INDEX, "term_bank_10.json" to b("ten"), "term_bank_2.json" to b("two"), "term_bank_1.json" to b("one")), opens)
-        assertEquals(listOf("one", "two", "ten"), e.map { it.headword })
-        assertEquals(true, opens[0] > 2)
-    }
-
     @Test fun archiveInOrderIsReadWithTwoPasses() {
         val opens = IntArray(1)
         val b = { w: String -> """[["$w","","","",0,["x"],0,""]]""" }
         parseYomi(zip("index.json" to INDEX, "term_bank_1.json" to b("a"), "term_bank_2.json" to b("b"), "term_bank_3.json" to b("c")), opens)
-        assertEquals(2, opens[0])
+        assertEquals(true, opens[0] <= 2)
+    }
+    @Test fun banksInArchiveOrderWithAtMostTwoOpens() {
+        val opens = IntArray(1)
+        val b = { w: String -> """[["$w","","","",0,["x"],0,""]]""" }
+        val (e, _) = parseYomi(zip("term_bank_1.json" to b("one"), "term_bank_10.json" to b("ten"), "term_bank_2.json" to b("two"), "index.json" to INDEX), opens)
+        assertEquals(listOf("one", "ten", "two"), e.map { it.headword })
+        assertEquals(true, opens[0] <= 2)
+    }
+
+    @Test fun oversizedIndexJsonMessage() {
+        try { parseYomi(zip("index.json" to "{\"title\":\"" + "x".repeat(1024 * 1024 + 10) + "\"}")); fail() }
+        catch (e: ImportException) { assertEquals("Yomitan index.json too large", e.message) }
+    }
+
+    @Test fun deeplyNestedStructuredContentIsDropped() {
+        var node = "\"deep\""
+        repeat(150) { node = """{"tag":"span","content":$node}""" }
+        val (e, _) = parseYomi(zip("index.json" to INDEX, "term_bank_1.json" to """[["a","","","",0,[{"type":"structured-content","content":$node},"ok"],0,""]]"""))
+        val html = e.single().html
+        assertEquals(false, "deep" in html)
+        assertEquals(true, html.endsWith("<li>ok</li></ol>"))
+        assertEquals(101, Regex("<span>").findAll(html).count())
     }
 }

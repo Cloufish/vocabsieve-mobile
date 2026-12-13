@@ -100,3 +100,16 @@ class DslParserTest {
         catch (e: ImportException) { assertEquals("Expected a .dsl file", e.message) }
     }
 }
+
+class DslParserFixRound1Test {
+    @Test fun unmatchedAngleOpenIsClosedAndStrayCloseEscaped() {
+        val (e, _) = parseDsl("a\n\t<<x y\nb\n\tp >> q\n".toByteArray())
+        assertEquals("<u>x y</u>", e[0].html)
+        assertEquals("p &gt;&gt; q", e[1].html)
+    }
+
+    @Test fun colourAttributeInjectionIsImpossible() {
+        val (e, _) = parseDsl("a\n\t[c red\" x=1]text[/c]\n".toByteArray())
+        assertEquals("<font color=\"green\">text</font>", e.single().html)
+    }
+}

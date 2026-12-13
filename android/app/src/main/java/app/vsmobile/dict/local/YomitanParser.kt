@@ -12,9 +12,8 @@ import java.io.InputStreamReader
 import java.util.zip.ZipInputStream
 
 /**
- * Yomitan / Yomichan v3 zip. Pass 1 walks the archive for `index.json` and the `term_bank_*.json` names.
- * Banks are then read one at a time in numeric name order: in a single further pass when the archive already
- * stores them in that order (the usual case), otherwise by re-opening the archive once per bank.
+ * Yomitan / Yomichan v3 zip. Pass 1 stops at `index.json`; pass 2 is one sequential walk handling every
+ * `term_bank_*.json` in archive order, one bank at a time (at most two opens, no re-inflating).
  */
 class YomitanParser : DictionaryParser {
     override val format = "yomitan"
@@ -24,15 +23,13 @@ class YomitanParser : DictionaryParser {
         val open = files.getValue(name)
 
         var index: String? = null
-        val banks = ArrayList<String>()
         open().use { raw ->
             val z = ZipInputStream(raw)
             while (true) {
                 val e = z.nextEntry ?: break
                 if (e.isDirectory) continue
                 val base = e.name.substringAfterLast('/').lowercase()
-                if (base == "index.json") index = readText(z, MAX_INDEX_CHARS, e.name)
-                else if (isTermBank(base)) banks += e.name
+                if (base == "index.json") { index = readText(z, MAX_INDEX_CHARS, "Yomitan index.json too large"); break }
             }
         }
         val indexText = index ?: throw ImportException("Not a Yomitan dictionary (index.json missing)")
@@ -42,23 +39,12 @@ class YomitanParser : DictionaryParser {
         if (version != null && version != "3") throw ImportException("Unsupported Yomitan format: $version")
         val title = (indexObj["title"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
 
-        val sorted = banks.sortedWith(compareBy({ bankNumber(it) }, { it }))
-        if (sorted == banks) {
-            open().use { raw ->
-                val z = ZipInputStream(raw)
-                while (true) {
-                    val e = z.nextEntry ?: break
-                    if (!e.isDirectory && isTermBank(e.name.substringAfterLast('/').lowercase())) emitBank(readText(z, MAX_BANK_CHARS, e.name), emit)
-                }
-            }
-        } else {
-            for (bank in sorted) {
-                open().use { raw ->
-                    val z = ZipInputStream(raw)
-                    while (true) {
-                        val e = z.nextEntry ?: break
-                        if (e.name == bank) { emitBank(readText(z, MAX_BANK_CHARS, e.name), emit); break }
-                    }
+        open().use { raw ->
+            val z = ZipInputStream(raw)
+            while (true) {
+                val e = z.nextEntry ?: break
+                if (!e.isDirectory && isTermBank(e.name.substringAfterLast('/').lowercase())) {
+                    emitBank(readText(z, MAX_BANK_CHARS, "Yomitan term bank too large: ${e.name}"), emit)
                 }
             }
         }
@@ -67,11 +53,9 @@ class YomitanParser : DictionaryParser {
 
     private fun isTermBank(lowerBase: String) = lowerBase.startsWith("term_bank_") && lowerBase.endsWith(".json")
 
-    private fun bankNumber(entry: String): Int =
-        Regex("(\\d+)").find(entry.substringAfterLast('/').removePrefix("term_bank_"))?.value?.toIntOrNull() ?: Int.MAX_VALUE
 
     /** Reads the current zip entry as UTF-8 without closing the zip stream; fails above [max] characters. */
-    private fun readText(z: InputStream, max: Int, entryName: String): String {
+    private fun readText(z: InputStream, max: Int, tooLarge: String): String {
         val r = InputStreamReader(z, Charsets.UTF_8)
         val sb = StringBuilder()
         val buf = CharArray(1 shl 14)
@@ -79,7 +63,7 @@ class YomitanParser : DictionaryParser {
             val n = r.read(buf)
             if (n < 0) break
             sb.append(buf, 0, n)
-            if (sb.length > max) throw ImportException("Yomitan term bank too large: $entryName")
+            if (sb.length > max) throw ImportException(tooLarge)
         }
         return sb.toString()
     }
@@ -114,17 +98,18 @@ class YomitanParser : DictionaryParser {
         else -> ""
     }
 
-    private fun flatten(n: JsonElement, out: StringBuilder) {
+    private fun flatten(n: JsonElement, out: StringBuilder, depth: Int = 0) {
+        if (depth > MAX_DEPTH) return
         when (n) {
             is JsonPrimitive -> n.contentOrNull?.let { out.append(textToHtml(it)) }
-            is JsonArray -> n.forEach { flatten(it, out) }
+            is JsonArray -> n.forEach { flatten(it, out, depth + 1) }
             is JsonObject -> {
                 val tag = (n["tag"] as? JsonPrimitive)?.contentOrNull
                 when {
                     tag == "img" -> {}
                     tag == "br" -> out.append("<br>")
-                    tag in KEEP_TAGS -> { out.append('<').append(tag).append('>'); n["content"]?.let { flatten(it, out) }; out.append("</").append(tag).append('>') }
-                    else -> n["content"]?.let { flatten(it, out) }
+                    tag in KEEP_TAGS -> { out.append('<').append(tag).append('>'); n["content"]?.let { flatten(it, out, depth + 1) }; out.append("</").append(tag).append('>') }
+                    else -> n["content"]?.let { flatten(it, out, depth + 1) }
                 }
             }
         }
@@ -135,6 +120,7 @@ class YomitanParser : DictionaryParser {
     private companion object {
         const val MAX_BANK_CHARS = 64 * 1024 * 1024
         const val MAX_INDEX_CHARS = 1024 * 1024
+        const val MAX_DEPTH = 100
         val KEEP_TAGS = setOf("ul", "ol", "li", "div", "span", "ruby", "rt", "table", "tr", "td", "th", "i", "b")
     }
 }

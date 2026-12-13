@@ -140,8 +140,8 @@ class DslParser : DictionaryParser {
                     val end = s.indexOf("}}", i + 2)
                     i = if (end < 0) s.length else end + 2
                 }
-                c == '<' && s.startsWith("<<", i) -> { out.append("<u>"); i += 2 }
-                c == '>' && s.startsWith(">>", i) -> { out.append("</u>"); i += 2 }
+                c == '<' && s.startsWith("<<", i) -> { openTag("<<", "<u>", "</u>"); i += 2 }
+                c == '>' && s.startsWith(">>", i) && open.any { it.first == "<<" } -> { closeTag("<<"); i += 2 }
                 c == '[' -> {
                     val end = s.indexOf(']', i + 1)
                     if (end < 0) { out.append('['); i++; continue }
