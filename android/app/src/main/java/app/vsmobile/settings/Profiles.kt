@@ -56,11 +56,11 @@ fun activeId(p: Preferences): String? {
  */
 internal fun existingOrActiveId(p: Preferences, id: String?): String? {
     val active = activeId(p) ?: return null
-    return id?.takeIf { i -> listIn(p).any { it.id == i } } ?: active
+    return id?.takeIf { i -> profilesIn(p).any { it.id == i } } ?: active
 }
 
 /** The stored profile list; "German" alone in legacy mode (or if the stored list were ever unreadable). */
-private fun listIn(p: Preferences): List<Profile> =
+internal fun profilesIn(p: Preferences): List<Profile> =
     p[profilesKey]?.let(::parseProfiles)?.takeIf { it.isNotEmpty() } ?: listOf(GERMAN)
 
 /** True for the unprefixed names of settings that each profile keeps separately. */
@@ -95,10 +95,10 @@ private fun encodeProfiles(list: List<Profile>): String = buildJsonArray {
 /** The profile list and the active profile, kept in the settings DataStore next to the settings themselves. */
 class ProfileStore(private val dataStore: DataStore<Preferences>) {
     /** In legacy mode (before [migrateIfNeeded]) this is the implied "German" profile alone. */
-    val profiles: Flow<List<Profile>> = dataStore.data.map { listIn(it) }
+    val profiles: Flow<List<Profile>> = dataStore.data.map { profilesIn(it) }
 
     val active: Flow<Profile> = dataStore.data.map { p ->
-        val list = listIn(p)
+        val list = profilesIn(p)
         val id = activeId(p)
         list.firstOrNull { it.id == id } ?: list.first()
     }
@@ -176,7 +176,7 @@ class ProfileStore(private val dataStore: DataStore<Preferences>) {
     private fun migrateIn(p: MutablePreferences): List<Profile> {
         // Only an absent list means "not migrated": re-copying the old keys later would overwrite p_1_ values.
         if (p[profilesKey] != null) {
-            val list = listIn(p)
+            val list = profilesIn(p)
             // Lists stored before the counter existed: start it after the highest id, before anything can be deleted.
             if (p[nextIdKey] == null) p[nextIdKey] = maxId(list) + 1
             return list
@@ -204,24 +204,25 @@ class ProfileStore(private val dataStore: DataStore<Preferences>) {
         }
     }
 
-    /** The constraints' new-profile defaults; keys left unset fall back to the [MiningPrefs] defaults. */
-    private fun writeNewProfileDefaults(p: MutablePreferences, id: String, lang: String) {
-        fun s(name: String, v: String) { p[stringPreferencesKey(profileKey(id, name))] = v }
-        val fields = FieldMap()
-        s("anki_deck", "")
-        s("anki_tags", "vocabsieve")
-        s("anki_note_type", "vocabsieve-notes")
-        s("anki_field_sentence", fields.sentence)
-        s("anki_field_word", fields.word)
-        s("anki_field_definition", fields.definition)
-        s("anki_field_definition2", fields.definition2)
-        s("anki_field_pronunciation", fields.pronunciation)
-        s("anki_field_image", fields.image)
-        s("anki_field_sentence_audio", fields.sentenceAudio)
-        s("mining_group1", WiktionarySource.NAME)
-        s("mining_group2", LingvaSource.NAME)
-        p[booleanPreferencesKey(profileKey(id, "mining_group2_enabled"))] = true
-        s("mining_web_lookup_pattern", defaultWebPattern(lang))
-        s("library_roots", "")
-    }
+}
+
+/** The constraints' new-profile defaults; keys left unset fall back to the [MiningPrefs] defaults. */
+internal fun writeNewProfileDefaults(p: MutablePreferences, id: String, lang: String) {
+    fun s(name: String, v: String) { p[stringPreferencesKey(profileKey(id, name))] = v }
+    val fields = FieldMap()
+    s("anki_deck", "")
+    s("anki_tags", "vocabsieve")
+    s("anki_note_type", "vocabsieve-notes")
+    s("anki_field_sentence", fields.sentence)
+    s("anki_field_word", fields.word)
+    s("anki_field_definition", fields.definition)
+    s("anki_field_definition2", fields.definition2)
+    s("anki_field_pronunciation", fields.pronunciation)
+    s("anki_field_image", fields.image)
+    s("anki_field_sentence_audio", fields.sentenceAudio)
+    s("mining_group1", WiktionarySource.NAME)
+    s("mining_group2", LingvaSource.NAME)
+    p[booleanPreferencesKey(profileKey(id, "mining_group2_enabled"))] = true
+    s("mining_web_lookup_pattern", defaultWebPattern(lang))
+    s("library_roots", "")
 }

@@ -16,7 +16,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -24,6 +23,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.vsmobile.lang.languageInfo
@@ -46,7 +49,8 @@ fun GeneralScreen(
     onOpenProfiles: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val mining by miningSettings.prefs.collectAsStateWithLifecycle(initialValue = MiningPrefs())
+    val miningLoaded by miningSettings.prefs.collectAsStateWithLifecycle(initialValue = null)
+    val mining = miningLoaded ?: MiningPrefs()
     val scope = rememberCoroutineScope()
     val lang = languageInfo(profile?.lang ?: "de")
     val translateTo = profile?.translateTo?.let { languageInfo(it).englishName } ?: "English"
@@ -71,24 +75,28 @@ fun GeneralScreen(
         }
 
         Text("Web lookup", style = MaterialTheme.typography.titleMedium)
-        WebLookupEditor(mining.webLookupPattern, lang, onSave = { scope.launch { miningSettings.setWebLookupPattern(it) } })
+        miningLoaded?.let { WebLookupEditor(it.webLookupPattern, lang, onSave = { scope.launch { miningSettings.setWebLookupPattern(it) } }) }
     }
 }
 
+/**
+ * The mode (preset or custom) and the custom field's text are local state set once per language: saving never writes
+ * back into them, so typing can't be interrupted by the DataStore emission of an earlier save.
+ */
 @Composable
 private fun WebLookupEditor(saved: String, lang: app.vsmobile.lang.LanguageInfo, onSave: (String) -> Unit) {
-    val savedPreset = presetOf(saved, lang)
-    var custom by remember { mutableStateOf(savedPreset == WebPreset.CUSTOM) }
-    var text by remember(saved) { mutableStateOf(saved) }
+    var custom by remember(lang.code) { mutableStateOf(presetOf(saved, lang) == WebPreset.CUSTOM) }
+    var text by remember(lang.code) { mutableStateOf(saved) }
     var open by remember { mutableStateOf(false) }
-    val selected = if (custom) WebPreset.CUSTOM else savedPreset
+    var focused by remember { mutableStateOf(false) }
     val invalid = custom && !isValidWebPattern(text)
-
-    LaunchedEffect(saved) { if (savedPreset != WebPreset.CUSTOM) custom = false }
+    val commit = { if (isValidWebPattern(text)) onSave(text.trim()) }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Column {
-            OutlinedButton(onClick = { open = true }, Modifier.fillMaxWidth()) { Text(selected.label) }
+            OutlinedButton(onClick = { open = true }, Modifier.fillMaxWidth()) {
+                Text(if (custom) WebPreset.CUSTOM.label else presetOf(saved, lang).label)
+            }
             DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                 WebPreset.entries.forEach { preset ->
                     DropdownMenuItem(
@@ -105,15 +113,17 @@ private fun WebLookupEditor(saved: String, lang: app.vsmobile.lang.LanguageInfo,
         if (custom) {
             OutlinedTextField(
                 value = text,
-                onValueChange = {
-                    text = it
-                    if (isValidWebPattern(it)) onSave(it.trim())
-                },
+                onValueChange = { text = it },
                 label = { Text("URL pattern") },
                 isError = invalid,
-                supportingText = { Text(if (invalid) "Must contain $WORD_MARK where the word goes" else "$WORD_MARK stands for the word") },
+                supportingText = { Text(if (invalid) "Must contain $WORD_MARK where the word goes (not saved)" else "$WORD_MARK stands for the word") },
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { commit() }),
+                modifier = Modifier.fillMaxWidth().onFocusChanged {
+                    if (focused && !it.isFocused) commit()
+                    focused = it.isFocused
+                },
             )
         }
     }

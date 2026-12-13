@@ -40,4 +40,11 @@ class ImageFormatTest {
     @Test fun unknownFormatFallsBackToJpg() {
         assertEquals("jpg", writeCover(context.contentResolver, source(), "bmp", 80, dir())!!.extension)
     }
+
+    @Test fun formatChangeRemovesStaleCover() {
+        val d = dir()
+        writeCover(context.contentResolver, source(), "png", 80, d)
+        writeCover(context.contentResolver, source(), "jpg", 80, d)
+        assertEquals(listOf("cover.jpg"), d.list()!!.toList())
+    }
 }

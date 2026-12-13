@@ -27,6 +27,7 @@ fun writeCover(resolver: ContentResolver, uri: String, format: String, quality: 
         else -> "jpg" to Bitmap.CompressFormat.JPEG
     }
     dir.mkdirs()
+    for (other in listOf("jpg", "png", "webp")) if (other != ext) File(dir, "cover.$other").delete()
     val dst = File(dir, "cover.$ext")
     val ok = dst.outputStream().use { bitmap.compress(compress, quality.coerceIn(1, 100), it) }
     bitmap.recycle()
