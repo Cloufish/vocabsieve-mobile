@@ -24,6 +24,7 @@ import app.vsmobile.dict.LingvaSource
 import app.vsmobile.dict.WiktionarySource
 import app.vsmobile.lang.LanguagePacks
 import app.vsmobile.lang.LemmatizerRegistry
+import app.vsmobile.settings.InterfaceSettings
 import app.vsmobile.settings.MiningSettings
 import app.vsmobile.settings.AnkiSettings
 import app.vsmobile.settings.PlayerSettings
@@ -46,6 +47,7 @@ class AppContainer(context: Context) {
     private val appContext = context.applicationContext
     private val dataStore = appContext.settingsDataStore
     val playerSettings = PlayerSettings(dataStore)
+    val interfaceSettings = InterfaceSettings(dataStore)
     val appScope = CoroutineScope(
         SupervisorJob() + Dispatchers.Default +
             CoroutineExceptionHandler { _, e -> Log.e("VsApp", "Uncaught exception in appScope", e) },

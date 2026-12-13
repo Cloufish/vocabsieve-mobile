@@ -41,6 +41,8 @@ import app.vsmobile.playback.PlayerUiState
 import app.vsmobile.playback.rememberNotificationPermissionRequester
 import app.vsmobile.ui.mining.BookDeckDialogHost
 import app.vsmobile.ui.mining.MiningSheet
+import app.vsmobile.ui.theme.ScaledText
+import app.vsmobile.settings.InterfacePrefs
 import app.vsmobile.ui.mining.MiningViewModel
 import app.vsmobile.ui.mining.MiningViewModelFactory
 import app.vsmobile.lang.TokenizerMode
@@ -73,6 +75,7 @@ fun PlayerScreen(bookId: String, container: AppContainer, onMessage: (String) ->
     val transcript by vm.transcript.collectAsStateWithLifecycle()
     val currentIndex by vm.currentIndex.collectAsStateWithLifecycle()
     val mining by vm.mining.collectAsStateWithLifecycle()
+    val interfacePrefs by remember(container) { container.interfaceSettings.prefs }.collectAsStateWithLifecycle(InterfacePrefs())
     var deckDialog by remember { mutableStateOf(false) }
     var bookmarksOpen by remember { mutableStateOf(false) }
     val follow = remember { FollowState() }
@@ -114,16 +117,18 @@ fun PlayerScreen(bookId: String, container: AppContainer, onMessage: (String) ->
                 TranscriptUi.Unreadable -> StatusMessage("Transcript unreadable")
                 is TranscriptUi.Ready -> Column(Modifier.fillMaxSize()) {
                     if (t.stale) AssistChip(onClick = {}, enabled = false, label = { Text("Transcript older than audio") }, modifier = Modifier.padding(horizontal = 16.dp))
-                    TranscriptView(
-                        cues = t.cues,
-                        currentIndex = currentIndex,
-                        follow = follow,
-                        onSeekToCue = vm::seekToCue,
-                        onWordTap = { c, t, w -> vm.onWordTap(c, t, w, tokenizerMode) },
-                        onSelection = { vm.onSelection(it, tokenizerMode) },
-                        tokenizerMode = tokenizerMode,
-                        modifier = Modifier.weight(1f),
-                    )
+                    ScaledText(interfacePrefs.textScale) {
+                        TranscriptView(
+                            cues = t.cues,
+                            currentIndex = currentIndex,
+                            follow = follow,
+                            onSeekToCue = vm::seekToCue,
+                            onWordTap = { c, t, w -> vm.onWordTap(c, t, w, tokenizerMode) },
+                            onSelection = { vm.onSelection(it, tokenizerMode) },
+                            tokenizerMode = tokenizerMode,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
             }
         }
@@ -135,7 +140,7 @@ fun PlayerScreen(bookId: String, container: AppContainer, onMessage: (String) ->
             key = "mining:${session.serial}",
             factory = MiningViewModelFactory(session.request, container, context),
         )
-        MiningSheet(miningVm, onDismiss = vm::dismissMining, onMessage = onMessage)
+        MiningSheet(miningVm, interfacePrefs.textScale, onDismiss = vm::dismissMining, onMessage = onMessage)
     }
     if (deckDialog) BookDeckDialogHost(b, container, onDismiss = { deckDialog = false }, onMessage = onMessage)
     if (bookmarksOpen) {

@@ -14,6 +14,7 @@ fun SettingsHome(
     onOpenProfiles: () -> Unit,
     onOpenPlayer: () -> Unit,
     onOpenAnki: () -> Unit,
+    onOpenInterface: () -> Unit,
     onOpenSources: () -> Unit,
     onOpenLocalResources: () -> Unit,
     modifier: Modifier = Modifier,
@@ -30,6 +31,8 @@ fun SettingsHome(
         ListItem(headlineContent = { Text("Player") }, modifier = Modifier.clickable(onClick = onOpenPlayer))
         HorizontalDivider()
         ListItem(headlineContent = { Text("Anki") }, modifier = Modifier.clickable(onClick = onOpenAnki))
+        HorizontalDivider()
+        ListItem(headlineContent = { Text("Interface") }, modifier = Modifier.clickable(onClick = onOpenInterface))
         HorizontalDivider()
         ListItem(headlineContent = { Text("Sources") }, modifier = Modifier.clickable(onClick = onOpenSources))
         HorizontalDivider()

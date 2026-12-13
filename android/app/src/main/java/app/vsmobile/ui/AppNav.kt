@@ -50,6 +50,7 @@ import app.vsmobile.ui.library.LibraryViewModel
 import app.vsmobile.ui.player.PlayerScreen
 import app.vsmobile.anki.AddContentApiGateway
 import app.vsmobile.ui.settings.AnkiSettingsScreen
+import app.vsmobile.ui.settings.InterfaceScreen
 import app.vsmobile.ui.settings.PlayerSettingsScreen
 import app.vsmobile.ui.settings.BUILT_IN_NAMES
 import app.vsmobile.ui.settings.LocalResourcesScreen
@@ -128,6 +129,7 @@ fun AppNav(container: AppContainer) {
                             "settings" -> "Settings"
                             "settings/player" -> "Player settings"
                             "settings/anki" -> "Anki settings"
+                            "settings/interface" -> "Interface"
                             "settings/sources" -> "Sources"
                             "settings/local" -> "Local resources"
                             "settings/profiles" -> "Profiles"
@@ -184,10 +186,12 @@ fun AppNav(container: AppContainer) {
                     activeProfile = activeProfile?.name,
                     onOpenPlayer = { nav.navigate("settings/player") },
                     onOpenAnki = { nav.navigate("settings/anki") },
+                    onOpenInterface = { nav.navigate("settings/interface") },
                     onOpenSources = { nav.navigate("settings/sources") },
                     onOpenLocalResources = { nav.navigate("settings/local") },
                 )
             }
+            composable("settings/interface") { InterfaceScreen(container.interfaceSettings, container.miningSettings) }
             composable("settings/sources") {
                 val names = remember { container.dictionaryRegistry.installed.map { l -> l.map { it.name } } }
                 SourcesScreen(container.miningSettings, names, BUILT_IN_NAMES, profileName = activeProfile?.name)

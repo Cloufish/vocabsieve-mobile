@@ -19,6 +19,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import app.vsmobile.ui.theme.ScaledText
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
@@ -80,7 +81,7 @@ private fun MiningViewModel.actions(openWeb: () -> Unit, openDeck: () -> Unit) =
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MiningSheet(vm: MiningViewModel, onDismiss: () -> Unit, onMessage: (String) -> Unit) {
+fun MiningSheet(vm: MiningViewModel, textScale: Float, onDismiss: () -> Unit, onMessage: (String) -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var deckDialog by remember { mutableStateOf(false) }
@@ -115,9 +116,11 @@ fun MiningSheet(vm: MiningViewModel, onDismiss: () -> Unit, onMessage: (String) 
     }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
-        Box {
-            MiningSheetContent(state, vm.request, vm.actions(openWeb, openDeck = { deckDialog = true }))
-            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+        ScaledText(textScale) {
+            Box {
+                MiningSheetContent(state, vm.request, vm.actions(openWeb, openDeck = { deckDialog = true }))
+                SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+            }
         }
     }
     ClipPreview(state.file, state.playRequest, state.clipVersion)
