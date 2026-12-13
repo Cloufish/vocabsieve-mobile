@@ -10,6 +10,16 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import app.vsmobile.R
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -56,6 +66,9 @@ fun AppNav(container: AppContainer) {
     val nav = rememberNavController()
     val backStack by nav.currentBackStackEntryAsState()
     val route = backStack?.destination?.route
+    val libraryFactory = remember { LibraryViewModel.Factory(container.libraryRepository, container.playerSettings, container.bookStateRepository) }
+    // The library screen's view model, shared with the app bar for its search and refresh actions.
+    val libraryVm: LibraryViewModel? = backStack?.takeIf { route == "library" }?.let { viewModel(viewModelStoreOwner = it, factory = libraryFactory) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val ankiStatus by container.statusMonitor.status.collectAsStateWithLifecycle()
@@ -70,7 +83,22 @@ fun AppNav(container: AppContainer) {
         topBar = {
             TopAppBar(
                 title = {
-                    Text(
+                    val query = libraryVm?.query?.collectAsStateWithLifecycle()?.value
+                    if (libraryVm != null && query != null) {
+                        val focus = remember { FocusRequester() }
+                        LaunchedEffect(Unit) { focus.requestFocus() }
+                        TextField(
+                            value = query,
+                            onValueChange = libraryVm::setQuery,
+                            placeholder = { Text("Search books") },
+                            singleLine = true,
+                            colors = TextFieldDefaults.colors(
+                                focusedContainerColor = Color.Transparent,
+                                unfocusedContainerColor = Color.Transparent,
+                            ),
+                            modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                        )
+                    } else Text(
                         when (route) {
                             "settings" -> "Settings"
                             "settings/player" -> "Player settings"
@@ -91,6 +119,24 @@ fun AppNav(container: AppContainer) {
                         hasConfigIssues = !ankiStatus.configIssues.isNullOrEmpty() || ankiStatus.configError != null,
                         onClick = { if (route != "status") nav.navigate("status") },
                     )
+                    if (libraryVm != null) {
+                        val searching = libraryVm.query.collectAsStateWithLifecycle().value != null
+                        val refreshing by libraryVm.refreshing.collectAsStateWithLifecycle()
+                        IconButton(onClick = { libraryVm.setQuery(if (searching) null else "") }) {
+                            Icon(
+                                painterResource(if (searching) R.drawable.ic_close else R.drawable.ic_search),
+                                contentDescription = if (searching) "Close search" else "Search",
+                            )
+                        }
+                        if (!searching) IconButton(
+                            enabled = !refreshing,
+                            onClick = {
+                                libraryVm.refresh { n ->
+                                    showMessage(if (n == 0) "No new books found" else if (n == 1) "Found 1 new book" else "Found $n new books")
+                                }
+                            },
+                        ) { Icon(painterResource(R.drawable.ic_refresh), contentDescription = "Find new books") }
+                    }
                     if (route == "library") TextButton(onClick = { nav.navigate("settings") }) { Text("Settings") }
                 },
             )
@@ -98,9 +144,7 @@ fun AppNav(container: AppContainer) {
     ) { padding ->
         NavHost(nav, startDestination = "library", modifier = Modifier.padding(padding)) {
             composable("library") {
-                val vm: LibraryViewModel = viewModel(
-                    factory = LibraryViewModel.Factory(container.libraryRepository, container.playerSettings),
-                )
+                val vm: LibraryViewModel = viewModel(factory = libraryFactory)
                 LibraryScreen(vm, onOpenBook = { book -> nav.navigate("player/${Uri.encode(book.id)}") }, onMessage = showMessage)
             }
             composable("player/{bookId}", arguments = listOf(navArgument("bookId") { type = NavType.StringType })) { entry ->

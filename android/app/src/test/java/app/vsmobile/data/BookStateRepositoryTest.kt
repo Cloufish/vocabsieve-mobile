@@ -74,4 +74,31 @@ class BookStateRepositoryTest {
         repo.savePosition("b", 4, "c4", 9_000, 2.0f)
         assertEquals(BookState("b", 4, "c4", 9_000, 2.0f, true, NOW), repo.load("b"))
     }
+
+    @Test fun markFinishedCreatesStateForAnUnopenedBook() = runTest {
+        repo.markFinished("new", true, firstChapterName = "01 Kapitel")
+        assertEquals(BookState("new", 0, "01 Kapitel", 0, 1.0f, true, NOW), repo.load("new"))
+    }
+
+    @Test fun markFinishedKeepsPositionOfAStartedBook() = runTest {
+        repo.savePosition("b", 2, "c2", 5_000, 1.5f)
+        repo.markFinished("b", true, firstChapterName = "c0")
+        repo.markFinished("b", false, firstChapterName = "c0")
+        assertEquals(BookState("b", 2, "c2", 5_000, 1.5f, false, NOW), repo.load("b"))
+    }
+
+    @Test fun finishedIdsFollowsTheFlag() = runTest {
+        repo.markFinished("a", true, "x")
+        repo.markFinished("b", true, "x")
+        repo.markFinished("a", false, "x")
+        assertEquals(setOf("b"), repo.finishedIds().first())
+    }
+
+    @Test fun unmarkingANeverListenedBookMakesItNewAgain() = runTest {
+        repo.markFinished("n", true, "c0")
+        repo.markFinished("n", false, "c0")
+        assertNull(repo.load("n"))
+        repo.markFinished("never", false, "c0")
+        assertNull(repo.load("never"))
+    }
 }

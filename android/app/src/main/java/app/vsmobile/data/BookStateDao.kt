@@ -28,4 +28,22 @@ interface BookStateDao {
     /** No-op for an unknown book. */
     @Query("UPDATE BookState SET finished = :finished, updatedAt = :updatedAt WHERE bookId = :bookId")
     suspend fun setFinished(bookId: String, finished: Boolean, updatedAt: Long)
+
+    /** User's explicit mark. Finishing a never-opened book creates its state; unfinishing keeps any saved position. */
+    @Transaction
+    suspend fun markFinished(bookId: String, finished: Boolean, firstChapterName: String, updatedAt: Long) {
+        if (finished) insertIfAbsent(BookState(bookId, 0, firstChapterName, 0, 1.0f, true, updatedAt))
+        setFinished(bookId, finished, updatedAt)
+        // Unmarking a book that was never listened to makes it "new" again.
+        if (!finished) deleteIfUnstarted(bookId)
+    }
+
+    @Query("DELETE FROM BookState WHERE bookId = :bookId AND chapterIndex = 0 AND positionMs = 0 AND finished = 0")
+    suspend fun deleteIfUnstarted(bookId: String)
+
+    @Query("SELECT * FROM BookState")
+    fun observeAll(): kotlinx.coroutines.flow.Flow<List<BookState>>
+
+    @Query("SELECT bookId FROM BookState WHERE finished = 1")
+    fun observeFinishedIds(): kotlinx.coroutines.flow.Flow<List<String>>
 }

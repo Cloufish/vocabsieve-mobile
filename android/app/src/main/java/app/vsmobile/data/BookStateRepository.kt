@@ -1,6 +1,7 @@
 package app.vsmobile.data
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 
 class BookStateRepository(
     db: AppDatabase,
@@ -16,6 +17,13 @@ class BookStateRepository(
 
     suspend fun setFinished(bookId: String, finished: Boolean) =
         states.setFinished(bookId, finished, clock())
+
+    suspend fun markFinished(bookId: String, finished: Boolean, firstChapterName: String) =
+        states.markFinished(bookId, finished, firstChapterName, clock())
+
+    fun allStates(): Flow<Map<String, BookState>> = states.observeAll().map { list -> list.associateBy { it.bookId } }
+
+    fun finishedIds(): Flow<Set<String>> = states.observeFinishedIds().map { it.toSet() }
 
     fun bookmarks(bookId: String): Flow<List<Bookmark>> = bookmarks.observe(bookId)
 

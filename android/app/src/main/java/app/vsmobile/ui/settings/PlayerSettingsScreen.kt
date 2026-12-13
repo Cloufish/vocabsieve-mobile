@@ -94,6 +94,17 @@ fun PlayerSettingsScreen(settings: PlayerSettings, miningSettings: MiningSetting
         }
 
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Download missing covers")
+                Text(
+                    "For books with no cover image, search Apple Books and Open Library by the folder name",
+                    style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                )
+            }
+            Switch(checked = prefs.downloadCovers, onCheckedChange = { b -> scope.launch { settings.setDownloadCovers(b) } })
+        }
+
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("Headset \"next\" button mines the current sentence", Modifier.weight(1f))
             Switch(checked = mining.headsetNextMines, onCheckedChange = { b -> scope.launch { miningSettings.setHeadsetNextMines(b) } })
         }
