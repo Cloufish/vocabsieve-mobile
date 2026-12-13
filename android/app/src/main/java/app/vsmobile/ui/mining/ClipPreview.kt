@@ -40,3 +40,37 @@ fun ClipPreview(file: File?, request: Int, version: Int) {
         onDispose { player?.release() }
     }
 }
+
+/**
+ * Streams [url] with its own short-lived player each time [request] rises (a pronunciation preview), releasing it
+ * when it finishes, on a later request and when this leaves the composition. A failed stream just ends silently.
+ */
+@Composable
+fun UrlPreview(url: String?, request: Int) {
+    val context = LocalContext.current
+    val started = remember { mutableIntStateOf(0) }
+    DisposableEffect(request) {
+        var player: ExoPlayer? = null
+        if (url != null && request > started.intValue) {
+            started.intValue = request
+            player = ExoPlayer.Builder(context).build().also { p ->
+                p.addListener(object : Player.Listener {
+                    override fun onPlaybackStateChanged(state: Int) {
+                        if (state == Player.STATE_ENDED) {
+                            p.release()
+                            player = null
+                        }
+                    }
+                    override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                        p.release()
+                        player = null
+                    }
+                })
+                p.setMediaItem(MediaItem.fromUri(url))
+                p.prepare()
+                p.play()
+            }
+        }
+        onDispose { player?.release() }
+    }
+}

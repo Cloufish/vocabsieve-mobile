@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.FilterChip
+import app.vsmobile.settings.FORVO_FORMATS
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -81,6 +83,19 @@ fun GeneralScreen(
 
         Text("Web lookup", style = MaterialTheme.typography.titleMedium)
         miningLoaded?.let { WebLookupEditor(it.webLookupPattern, lang, onSave = { scope.launch { miningSettings.setWebLookupPattern(it) } }) }
+
+        Column {
+            Text("Forvo audio format", style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FORVO_FORMATS.forEach { f ->
+                    FilterChip(
+                        selected = mining.forvoFormat == f, onClick = { scope.launch { miningSettings.setForvoFormat(f) } },
+                        label = { Text(f) }, modifier = Modifier.testTag("forvo-format-$f"),
+                    )
+                }
+            }
+            Text("mp3 plays on iOS", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
 
         FreqListPicker(mining.freqList, freqLists.filter { it.lang == lang.code }.map { it.name }) { name -> scope.launch { miningSettings.setFreqList(name) } }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

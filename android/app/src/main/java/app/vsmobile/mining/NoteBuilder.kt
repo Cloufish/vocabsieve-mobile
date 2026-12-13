@@ -6,6 +6,7 @@ import app.vsmobile.anki.NewNote
 import app.vsmobile.settings.AnkiPrefs
 
 const val UNVERIFIED_TAG = "vs-unverified"
+const val PRON_FILE_PREFIX = "vs-pron-"
 
 object NoteBuilder {
     /**
@@ -60,6 +61,8 @@ object NoteBuilder {
         imageFilename: String?,
         audioBase64: String?,
         imageBase64: String?,
+        /** Base64 of the pronunciation file (empty to describe it only); null leaves it out. */
+        pronBase64: String? = null,
     ): NewNote {
         val f = anki.fields
         val fields = linkedMapOf<String, String>()
@@ -76,12 +79,16 @@ object NoteBuilder {
         val audio = if (audioFilename != null && audioBase64 != null && audioField.isNotEmpty()) {
             listOf(MediaAttachment(audioFilename, audioBase64, listOf(audioField)))
         } else emptyList()
+        val pronFile = draft.pronunciationFile
+        val pron = if (pronFile != null && pronBase64 != null && f.pronunciation.isNotEmpty()) {
+            listOf(MediaAttachment(PRON_FILE_PREFIX + pronFile.name, pronBase64, listOf(f.pronunciation)))
+        } else emptyList()
         val picture = if (imageFilename != null && imageBase64 != null && f.image.isNotEmpty()) {
             listOf(MediaAttachment(imageFilename, imageBase64, listOf(f.image)))
         } else emptyList()
 
         val tags = (draft.tags + if (draft.unverified) listOf(UNVERIFIED_TAG) else emptyList()).distinct()
-        return NewNote(deck, anki.noteType, fields, tags, audio, picture)
+        return NewNote(deck, anki.noteType, fields, tags, audio + pron, picture)
     }
 }
 

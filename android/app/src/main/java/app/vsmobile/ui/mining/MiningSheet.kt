@@ -71,6 +71,8 @@ class MiningActions(
     val onAdd: (force: Boolean) -> Unit = {},
     val onViewLast: () -> Unit = {},
     val onClear: () -> Unit = {},
+    val onPlayPron: (Int) -> Unit = {},
+    val onNoPron: () -> Unit = {},
 )
 
 private fun MiningViewModel.actions(openWeb: () -> Unit, openDeck: () -> Unit) = MiningActions(
@@ -79,6 +81,7 @@ private fun MiningViewModel.actions(openWeb: () -> Unit, openDeck: () -> Unit) =
     onNudgeStart = ::nudgeStart, onNudgeEnd = ::nudgeEnd, onPlay = ::playClip,
     onImage = ::setImage, onTags = ::setTags, onDeck = openDeck,
     onAdd = ::addNote, onViewLast = ::viewLastNote, onClear = ::clear,
+    onPlayPron = ::playPronunciation, onNoPron = ::selectNoPronunciation,
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -126,6 +129,7 @@ fun MiningSheet(vm: MiningViewModel, textScale: Float, freqDisplay: FreqDisplay,
         }
     }
     ClipPreview(state.file, state.playRequest, state.clipVersion)
+    UrlPreview(state.pron.playUrl, state.pron.playRequest)
     if (deckDialog) {
         BookDeckDialog(
             initial = vm.deckDialogInitial(),
@@ -192,6 +196,7 @@ fun MiningSheetContent(
         }
 
         AudioSection(state, actions)
+        if (state.pron.enabled) PronunciationRow(state.pron, actions)
 
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Image", style = MaterialTheme.typography.titleSmall)
@@ -221,7 +226,7 @@ fun MiningSheetContent(
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Button(onClick = { actions.onAdd(false) }, enabled = !state.adding && state.sentence.isNotBlank()) { Text("Add note") }
+            Button(onClick = { actions.onAdd(false) }, enabled = !state.adding && state.sentence.isNotBlank(), modifier = Modifier.testTag("add-note")) { Text("Add note") }
             OutlinedButton(onClick = actions.onViewLast) { Text("View last note") }
             TextButton(onClick = actions.onClear) { Text("🗑") }
         }
@@ -248,6 +253,24 @@ private fun AudioSection(state: MiningUiState, actions: MiningActions) {
             TextButton(onClick = { actions.onNudgeEnd(-NUDGE) }, modifier = Modifier.testTag("end-minus")) { Text("−0.5s") }
             TextButton(onClick = { actions.onNudgeEnd(NUDGE) }, modifier = Modifier.testTag("end-plus")) { Text("+0.5s") }
         }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PronunciationRow(pron: PronState, actions: MiningActions) {
+    Column(Modifier.testTag("pron-row"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Pronunciation", style = MaterialTheme.typography.titleSmall)
+        if (pron.loading) Text("Looking up…", style = MaterialTheme.typography.bodySmall)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            pron.items.forEachIndexed { i, item ->
+                FilterChip(selected = pron.selected == i, onClick = { actions.onPlayPron(i) }, label = { Text(item.label) }, modifier = Modifier.testTag("pron-chip-$i"))
+            }
+            if (pron.items.isNotEmpty()) {
+                FilterChip(selected = pron.selected == null, onClick = actions.onNoPron, label = { Text("None") }, modifier = Modifier.testTag("pron-none"))
+            }
+        }
+        pron.statuses.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }
 

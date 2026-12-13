@@ -15,4 +15,6 @@ data class NoteDraft(
     val imageFile: File?,
     val tags: List<String>,
     val unverified: Boolean = false,
+    /** The chosen pronunciation recording, downloaded; null for none. */
+    val pronunciationFile: File? = null,
 )

@@ -97,4 +97,36 @@ class MiningSettingsTest {
         assertEquals(MiningPrefs().group1, p.group1)
         assertEquals("https://de.example", p.lingvaUrl)
     }
+
+    @Test fun pronunciationSettingsDefaultAndAreRoundTrippedPerProfile() = runTest {
+        val d = settings.prefs.first()
+        assertEquals(emptyList<String>(), d.pronSources)
+        assertEquals(LemmaPolicy.LEMMA_FIRST, d.pronPolicy)
+        assertEquals("ogg", d.forvoFormat)
+        assertEquals("", d.forvoKey)
+        settings.setPronSources(listOf("Wiktionary audio", "Forvo"))
+        settings.setPronPolicy(LemmaPolicy.ORIGINAL_ONLY)
+        settings.setForvoFormat("mp3")
+        settings.setForvoKey("  key1 ")
+        val p = settings.prefs.first()
+        assertEquals(listOf("Forvo", "Wiktionary audio"), p.pronSources) // always in the fixed order
+        assertEquals(LemmaPolicy.ORIGINAL_ONLY, p.pronPolicy)
+        assertEquals("mp3", p.forvoFormat)
+        assertEquals("key1", p.forvoKey)
+        settings.setForvoFormat("wav")
+        assertEquals("ogg", settings.prefs.first().forvoFormat)
+        settings.setForvoFormat("mp3")
+
+        profiles.migrateIfNeeded()
+        val fr = profiles.create("French", "fr")
+        profiles.switchTo(fr.id)
+        val f = settings.prefs.first()
+        assertEquals(emptyList<String>(), f.pronSources) // sources, policy and format are per profile
+        assertEquals(LemmaPolicy.LEMMA_FIRST, f.pronPolicy)
+        assertEquals("ogg", f.forvoFormat)
+        assertEquals("key1", f.forvoKey) // the key is shared
+        profiles.switchTo("1")
+        assertEquals(listOf("Forvo", "Wiktionary audio"), settings.prefs.first().pronSources)
+        assertEquals("mp3", settings.prefs.first().forvoFormat)
+    }
 }

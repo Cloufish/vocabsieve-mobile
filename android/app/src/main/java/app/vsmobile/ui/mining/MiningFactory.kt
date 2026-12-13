@@ -48,6 +48,11 @@ class MiningViewModelFactory(
                 val lemmas = if (lemmatize) profile.lemmatizer?.lemmas(w).orEmpty() else emptyList()
                 container.frequencyLists.rank(list, w, lemmas, lemmatize)
             },
+            pronounce = { profile, enabled, word, policy ->
+                val w = normalizeWord(word).ifEmpty { word }
+                container.pronunciationLookup.lookup(enabled, w, profile.lemmatizer?.lemmas(w).orEmpty(), policy, profile.language.code)
+            },
+            downloadPron = { container.fetchPronunciation(it) },
             lookup = { profile, names, word, tokens, policy, useLemma, policyFor ->
                 container.dictionaryLookup.lookupGroup(
                     names, word, tokens, policy, profile.language, profile.translateTo, profile.lemmatizer, useLemma, policyFor,

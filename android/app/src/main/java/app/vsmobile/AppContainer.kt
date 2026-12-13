@@ -11,6 +11,11 @@ import app.vsmobile.data.MIGRATION_3_4
 import app.vsmobile.data.MIGRATION_4_5
 import app.vsmobile.freq.FrequencyLists
 import app.vsmobile.freq.HttpUrlStream
+import app.vsmobile.pron.ForvoSource
+import app.vsmobile.pron.Pronunciation
+import app.vsmobile.pron.PronunciationLookup
+import app.vsmobile.pron.WiktionaryAudioSource
+import app.vsmobile.pron.downloadPronunciation
 import app.vsmobile.data.cleanupIncomplete
 import app.vsmobile.dict.local.DictionaryImporter
 import app.vsmobile.dict.local.DictionaryRegistry
@@ -99,7 +104,12 @@ class AppContainer(context: Context) {
         database.dictDao(),
     )
     val dictionaryLookup = DictionaryLookup(dictionaryRegistry::sources)
-    val frequencyLists = FrequencyLists(database, HttpUrlStream())
+    private val httpStream = HttpUrlStream()
+    val frequencyLists = FrequencyLists(database, httpStream)
+    val pronunciationLookup = PronunciationLookup(
+        listOf(ForvoSource(miningSettings::forvoKeyNow, miningSettings::forvoFormatNow, httpGet), WiktionaryAudioSource(httpGet)),
+    )
+    suspend fun fetchPronunciation(p: Pronunciation): File = downloadPronunciation(httpStream, appContext.cacheDir, p)
     val dictionaryImporter = DictionaryImporter(database, database.dictDao())
     val importManager = ImportManager(appScope, dictionaryImporter)
     val bookStateRepository = BookStateRepository(database)

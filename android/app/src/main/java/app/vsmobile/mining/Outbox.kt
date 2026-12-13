@@ -66,19 +66,23 @@ class Outbox(
         // A note that is never sent (Anki off) keeps no media: the files would stay forever.
         val audioName = draft.clipFile?.takeIf { sendable }?.let { "vsm_$createdAt.mp3" }
         val imageName = draft.imageFile?.takeIf { sendable }?.let { "vsm_$createdAt.${it.extension.ifEmpty { "jpg" }}" }
-        val (audioPath, imagePath) = withContext(Dispatchers.IO) {
-            files.mkdirs()
-            val prefix = "$createdAt-${UUID.randomUUID().toString().take(8)}"
-            val a = draft.clipFile?.takeIf { audioName != null }?.let { File(files, "$prefix-$audioName").also { dst -> it.copyTo(dst, overwrite = true) } }
-            val i = draft.imageFile?.takeIf { imageName != null }?.let { File(files, "$prefix-$imageName").also { dst -> it.copyTo(dst, overwrite = true) } }
-            a?.path to i?.path
-        }
         // Empty base64 describes the attachments (which fields they go to) without loading the files.
         val note = NoteBuilder.build(
             draft, anki, deck,
             audioFilename = audioName, imageFilename = imageName,
             audioBase64 = audioName?.let { "" }, imageBase64 = imageName?.let { "" },
+            pronBase64 = if (sendable) "" else null,
         )
+        val pronAttachment = note.audio.firstOrNull { it.filename.startsWith(PRON_FILE_PREFIX) }
+        val clipAttachment = note.audio.firstOrNull { !it.filename.startsWith(PRON_FILE_PREFIX) }
+        val (audioPath, imagePath, pronPath) = withContext(Dispatchers.IO) {
+            files.mkdirs()
+            val prefix = "$createdAt-${UUID.randomUUID().toString().take(8)}"
+            val a = draft.clipFile?.takeIf { audioName != null }?.let { File(files, "$prefix-$audioName").also { dst -> it.copyTo(dst, overwrite = true) } }
+            val i = draft.imageFile?.takeIf { imageName != null }?.let { File(files, "$prefix-$imageName").also { dst -> it.copyTo(dst, overwrite = true) } }
+            val p = draft.pronunciationFile?.takeIf { pronAttachment != null }?.let { File(files, "$prefix-${pronAttachment!!.filename}").also { dst -> it.copyTo(dst, overwrite = true) } }
+            Triple(a?.path, i?.path, p?.path)
+        }
         val id = dao.insert(
             NoteEntity(
                 createdAt = createdAt,
@@ -91,7 +95,7 @@ class Outbox(
                 tagsJson = strings(note.tags),
                 audioPath = audioPath,
                 audioFilename = audioName,
-                audioFieldsJson = strings(note.audio.firstOrNull()?.fields.orEmpty()),
+                audioFieldsJson = strings(clipAttachment?.fields.orEmpty()),
                 imagePath = imagePath,
                 imageFilename = imageName,
                 imageFieldsJson = strings(note.picture.firstOrNull()?.fields.orEmpty()),
@@ -101,6 +105,9 @@ class Outbox(
                 lastError = null,
                 updatedAt = createdAt,
                 profileId = profileId,
+                pronPath = pronPath,
+                pronFilename = pronPath?.let { pronAttachment?.filename },
+                pronFieldsJson = strings(pronAttachment?.fields.orEmpty()),
             ),
         )
         trySend()
@@ -198,6 +205,7 @@ class Outbox(
                 if (dao.markSent(id, result.getOrThrow(), clock()) == 1) {
                     row.audioPath?.let { File(it).delete() }
                     row.imagePath?.let { File(it).delete() }
+                    row.pronPath?.let { File(it).delete() }
                 }
             }
             err is AnkiError.Unreachable -> {
@@ -223,7 +231,8 @@ class Outbox(
             model = n.model,
             fields = Json.parseToJsonElement(n.fieldsJson).jsonObject.mapValues { it.value.jsonPrimitive.content },
             tags = parseStrings(n.tagsJson),
-            audio = media(n.audioPath, n.audioFilename, n.audioFieldsJson, "Audio clip"),
+            audio = media(n.audioPath, n.audioFilename, n.audioFieldsJson, "Audio clip") +
+                media(n.pronPath, n.pronFilename, n.pronFieldsJson, "Pronunciation"),
             picture = media(n.imagePath, n.imageFilename, n.imageFieldsJson, "Image"),
             allowDuplicate = n.allowDuplicate,
         )

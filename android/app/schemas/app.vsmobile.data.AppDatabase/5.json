@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 5,
-    "identityHash": "29eda148bbc57c5602fe8d6fef4c94d9",
+    "identityHash": "f648ba1a413b9820eec00e3f024f6899",
     "entities": [
       {
         "tableName": "BookState",
@@ -113,7 +113,7 @@
       },
       {
         "tableName": "notes",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `createdAt` INTEGER NOT NULL, `bookId` TEXT, `word` TEXT NOT NULL, `sentence` TEXT NOT NULL, `deck` TEXT NOT NULL, `model` TEXT NOT NULL, `fieldsJson` TEXT NOT NULL, `tagsJson` TEXT NOT NULL, `audioPath` TEXT, `audioFilename` TEXT, `audioFieldsJson` TEXT NOT NULL, `imagePath` TEXT, `imageFilename` TEXT, `imageFieldsJson` TEXT NOT NULL, `allowDuplicate` INTEGER NOT NULL, `status` TEXT NOT NULL, `ankiNoteId` INTEGER, `lastError` TEXT, `attempts` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `profileId` TEXT)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `createdAt` INTEGER NOT NULL, `bookId` TEXT, `word` TEXT NOT NULL, `sentence` TEXT NOT NULL, `deck` TEXT NOT NULL, `model` TEXT NOT NULL, `fieldsJson` TEXT NOT NULL, `tagsJson` TEXT NOT NULL, `audioPath` TEXT, `audioFilename` TEXT, `audioFieldsJson` TEXT NOT NULL, `imagePath` TEXT, `imageFilename` TEXT, `imageFieldsJson` TEXT NOT NULL, `allowDuplicate` INTEGER NOT NULL, `status` TEXT NOT NULL, `ankiNoteId` INTEGER, `lastError` TEXT, `attempts` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `profileId` TEXT, `pronPath` TEXT, `pronFilename` TEXT, `pronFieldsJson` TEXT NOT NULL DEFAULT '[]')",
         "fields": [
           {
             "fieldPath": "id",
@@ -238,6 +238,23 @@
             "fieldPath": "profileId",
             "columnName": "profileId",
             "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "pronPath",
+            "columnName": "pronPath",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "pronFilename",
+            "columnName": "pronFilename",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "pronFieldsJson",
+            "columnName": "pronFieldsJson",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "'[]'"
           }
         ],
         "primaryKey": {
@@ -490,7 +507,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '29eda148bbc57c5602fe8d6fef4c94d9')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'f648ba1a413b9820eec00e3f024f6899')"
     ]
   }
 }

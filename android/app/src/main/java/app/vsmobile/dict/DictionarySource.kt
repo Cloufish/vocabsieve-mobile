@@ -62,7 +62,7 @@ class HttpUrlGet : HttpGet {
     }
 
     private companion object {
-        const val USER_AGENT = "VocabSieveMobile/0.3"
+        const val USER_AGENT = "VocabSieveMobile/0.6"
     }
 }
 

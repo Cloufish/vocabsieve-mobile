@@ -6,6 +6,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import app.vsmobile.settings.MiningSettings
 import kotlinx.coroutines.flow.first
@@ -70,9 +71,23 @@ class SourcesScreenTest {
         assertEquals(listOf("A", "B", "C", "Extra"), prefs().group1)
     }
 
-    @Test fun pronunciationRowIsDisabledPlaceholder() {
+    @Test fun pronunciationSourcesAreCheckboxesSavedPerProfile() {
         show()
-        rule.onNodeWithText("Pronunciation sources: Forvo (coming in a later update)").assertExists()
+        rule.onNodeWithText("Pronunciation sources: Forvo (coming in a later update)").assertDoesNotExist()
+        rule.onNodeWithTag("pron-source-Wiktionary audio").performScrollTo().performClick()
+        rule.waitUntil(5_000) { prefs().pronSources == listOf("Wiktionary audio") }
+        rule.onNodeWithTag("pron-source-Forvo").performScrollTo().performClick()
+        rule.waitUntil(5_000) { prefs().pronSources.size == 2 }
+        assertEquals(listOf("Forvo", "Wiktionary audio"), prefs().pronSources) // always in the fixed order
+        rule.onNodeWithTag("pron-source-Forvo").performClick()
+        rule.waitUntil(5_000) { prefs().pronSources == listOf("Wiktionary audio") }
+    }
+
+    @Test fun forvoKeyFieldSavesAndHasAHelper() {
+        show()
+        rule.onNodeWithText("Get a key at api.forvo.com").performScrollTo().assertExists()
+        rule.onNodeWithTag("forvo-key").performScrollTo().performTextInput("abc123")
+        rule.waitUntil(5_000) { prefs().forvoKey == "abc123" }
     }
 
     @Test fun showsWhichProfileIsBeingEdited() {

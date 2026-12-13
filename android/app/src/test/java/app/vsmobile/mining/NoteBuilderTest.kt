@@ -99,6 +99,25 @@ class NoteBuilderTest {
         assertTrue(n.audio.isEmpty() && n.picture.isEmpty())
     }
 
+    private fun pronDraft() = draft.copy(pronunciationFile = java.io.File("/tmp/0123abcd.ogg"))
+
+    @Test fun pronunciationIsAttachedAfterTheClipOnItsMappedField() {
+        val n = NoteBuilder.build(pronDraft(), AnkiPrefs(fields = FieldMap(pronunciation = "Pron")), "Deck", "vsm_1.mp3", null, "QQ==", null, pronBase64 = "UA==")
+        assertEquals(listOf("vsm_1.mp3", "vs-pron-0123abcd.ogg"), n.audio.map { it.filename })
+        assertEquals(listOf(listOf("Sentence"), listOf("Pron")), n.audio.map { it.fields })
+        assertEquals("UA==", n.audio[1].base64)
+    }
+
+    @Test fun pronunciationIsNotAttachedWhenTheFieldIsUnmapped() {
+        val n = NoteBuilder.build(pronDraft(), AnkiPrefs(), "Deck", "vsm_1.mp3", null, "QQ==", null, pronBase64 = "UA==")
+        assertEquals(listOf("vsm_1.mp3"), n.audio.map { it.filename })
+    }
+
+    @Test fun pronunciationNeedsItsBase64() {
+        val n = NoteBuilder.build(pronDraft(), AnkiPrefs(fields = FieldMap(pronunciation = "Pron")), "Deck", "vsm_1.mp3", null, "QQ==", null)
+        assertEquals(listOf("vsm_1.mp3"), n.audio.map { it.filename })
+    }
+
     @Test fun unverifiedAddsTag() {
         assertEquals(listOf("vocabsieve", "Der_Marsianer"), build().tags)
         assertEquals(listOf("vocabsieve", "Der_Marsianer", "vs-unverified"), build(draft.copy(unverified = true)).tags)

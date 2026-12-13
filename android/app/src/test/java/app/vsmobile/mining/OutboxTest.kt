@@ -319,6 +319,49 @@ class OutboxTest {
         assertNull(ob.checkDuplicate(note))
     }
 
+    private val pronAnki = AnkiPrefs(fields = app.vsmobile.settings.FieldMap(pronunciation = "Pron"))
+
+    @Test fun pronunciationSurvivesARestartAndIsSentWithTheClip() = run {
+        transport.reachable = false
+        val pron = tmp("0123abcd.ogg", "pron-bytes")
+        val first = outbox()
+        val id = first.enqueue(draft().copy(pronunciationFile = pron), pronAnki, "Deck", false)
+        first.retryNow()
+        val stored = dao.get(id)!!
+        assertTrue(File(stored.pronPath!!).isFile)
+        assertEquals("vs-pron-0123abcd.ogg", stored.pronFilename)
+        assertEquals("""["Pron"]""", stored.pronFieldsJson)
+        transport.reachable = true
+        outbox().retryNow() // a new process: only Room and the outbox folder are left
+        assertEquals(NoteStatus.SENT, dao.get(id)!!.status)
+        val sent = Json.parseToJsonElement(transport.addBodies.single()).jsonObject["params"]!!.jsonObject["note"]!!.jsonObject
+        val audio = sent["audio"]!!.jsonArray.map { it.jsonObject }
+        assertEquals(listOf("Sentence"), audio[0]["fields"]!!.jsonArray.map { it.jsonPrimitive.content })
+        assertEquals("vs-pron-0123abcd.ogg", audio[1]["filename"]!!.jsonPrimitive.content)
+        assertEquals(java.util.Base64.getEncoder().encodeToString("pron-bytes".toByteArray()), audio[1]["data"]!!.jsonPrimitive.content)
+        assertEquals(listOf("Pron"), audio[1]["fields"]!!.jsonArray.map { it.jsonPrimitive.content })
+        assertTrue(outboxFiles().isEmpty())
+    }
+
+    @Test fun pronunciationWithoutAMappedFieldIsNotKept() = run {
+        transport.reachable = false
+        val id = outbox().enqueue(draft().copy(pronunciationFile = tmp("p.ogg")), AnkiPrefs(), "Deck", false)
+        assertNull(dao.get(id)!!.pronPath)
+        assertEquals(1, outboxFiles().size) // only the clip
+    }
+
+    @Test fun aMissingPronunciationFileFailsTheNote() = run {
+        transport.reachable = false
+        val ob = outbox()
+        val id = ob.enqueue(draft().copy(pronunciationFile = tmp("p.ogg")), pronAnki, "Deck", false)
+        File(dao.get(id)!!.pronPath!!).delete()
+        transport.reachable = true
+        ob.retryNow()
+        val n = dao.get(id)!!
+        assertEquals(NoteStatus.FAILED, n.status)
+        assertTrue(n.lastError!!, n.lastError!!.startsWith("Pronunciation missing"))
+    }
+
     private fun row(sentence: String) = NoteEntity(
         createdAt = 1, bookId = "b", word = "w", sentence = sentence, deck = "Deck", model = "vocabsieve-notes",
         fieldsJson = """{"Sentence":"$sentence"}""", tagsJson = """["vocabsieve"]""",

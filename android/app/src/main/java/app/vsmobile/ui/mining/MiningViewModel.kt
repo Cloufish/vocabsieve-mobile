@@ -23,6 +23,8 @@ import app.vsmobile.mining.UNVERIFIED_TAG
 import app.vsmobile.mining.clipWindow
 import app.vsmobile.mining.resolveDeck
 import app.vsmobile.mining.suggestedBookDeck
+import app.vsmobile.pron.PronOutcome
+import app.vsmobile.pron.Pronunciation
 import app.vsmobile.settings.AnkiPrefs
 import app.vsmobile.settings.MiningPrefs
 import app.vsmobile.status.Conn
@@ -53,6 +55,17 @@ const val CLIP_FAILED_MESSAGE = "Couldn't cut audio clip"
 const val NUDGE_MS = 500L
 
 enum class ImageChoice { Cover, None }
+
+/** The Pronunciation row: [selected] indexes [items] (null is "None"); the sheet plays [playUrl] whenever [playRequest] rises. */
+data class PronState(
+    val enabled: Boolean = false,
+    val loading: Boolean = false,
+    val items: List<Pronunciation> = emptyList(),
+    val statuses: List<String> = emptyList(),
+    val selected: Int? = null,
+    val playUrl: String? = null,
+    val playRequest: Int = 0,
+)
 
 /** What the player hands the sheet: a tapped word today, later a selection, bookmark or "Mine this moment". */
 data class MiningRequest(
@@ -111,6 +124,7 @@ data class MiningUiState(
     val deckNames: List<String>? = null,
     /** Frequency rank of the word field in the profile's chosen list; null when there is no list or the word is not in it. */
     val freqRank: Int? = null,
+    val pron: PronState = PronState(),
     val duplicateWarning: Boolean = false,
     val adding: Boolean = false,
 ) {
@@ -161,6 +175,10 @@ class MiningDeps(
     val plainLemma: suspend (profile: MiningProfile, word: String) -> String?,
     /** Rank of [word] in the frequency list [listName]; the profile's lemmas of it are tried first when [lemmatize] is set. */
     val freqRank: suspend (profile: MiningProfile, listName: String, word: String, lemmatize: Boolean) -> Int? = { _, _, _, _ -> null },
+    /** Recordings of [word] in the enabled sources, under the profile's pronunciation [policy]. Never needed for Add note. */
+    val pronounce: suspend (profile: MiningProfile, enabled: List<String>, word: String, policy: LemmaPolicy) -> PronOutcome = { _, _, _, _ -> PronOutcome(emptyList(), emptyList()) },
+    /** Downloads a recording into the cache; throws IOException with a short reason. */
+    val downloadPron: suspend (Pronunciation) -> File = { throw java.io.IOException("Not available") },
     val lookup: suspend (profile: MiningProfile, names: List<String>, word: String, tokens: List<String>, policy: LemmaPolicy, useLemma: Boolean, policyFor: (String) -> LemmaPolicy) -> List<LookupResult>,
     val cut: (startMs: Long, endMs: Long, out: OutputStream) -> ClipResult,
     /** Decodes the cover and writes it in [format] (jpg, png or webp) at the given quality; null when that is not possible. */
@@ -230,6 +248,17 @@ class MiningViewModel(
             if (list != null) {
                 launch { _state.map { it.word }.distinctUntilChanged().collectLatest { updateRank(list, it, prefs.lemmatizeFreq) } }
             }
+            if (prefs.pronSources.isNotEmpty()) {
+                _state.update { it.copy(pron = it.pron.copy(enabled = true)) }
+                launch {
+                    var first = true
+                    _state.map { it.word }.distinctUntilChanged().collectLatest { w ->
+                        if (!first) delay(deps.wordDebounceMs)
+                        first = false
+                        updatePron(prefs, w)
+                    }
+                }
+            }
             recut()
             startLookup(delayMs = 0)
         }
@@ -278,6 +307,34 @@ class MiningViewModel(
         }
         _state.update { it.copy(freqRank = rank) }
     }
+
+    /** Looks the word up in the enabled pronunciation sources; failures become status text, never an exception. */
+    private suspend fun updatePron(prefs: MiningPrefs, word: String) {
+        if (word.isBlank()) {
+            _state.update { it.copy(pron = it.pron.copy(loading = false, items = emptyList(), statuses = emptyList(), selected = null)) }
+            return
+        }
+        _state.update { it.copy(pron = it.pron.copy(loading = true)) }
+        val outcome = try {
+            deps.pronounce(profile.await(), prefs.pronSources, word.trim(), prefs.pronPolicy)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            PronOutcome(emptyList(), listOf((e.message ?: e.javaClass.simpleName).take(120)))
+        }
+        val statuses = outcome.statuses.ifEmpty { if (outcome.items.isEmpty()) listOf("No pronunciation found") else emptyList() }
+        _state.update {
+            it.copy(pron = it.pron.copy(loading = false, items = outcome.items, statuses = statuses, selected = if (outcome.items.isEmpty()) null else 0))
+        }
+    }
+
+    /** Selects the recording at [index] and plays it. */
+    fun playPronunciation(index: Int) {
+        val item = _state.value.pron.items.getOrNull(index) ?: return
+        _state.update { it.copy(pron = it.pron.copy(selected = index, playUrl = item.url, playRequest = it.pron.playRequest + 1)) }
+    }
+
+    fun selectNoPronunciation() = _state.update { it.copy(pron = it.pron.copy(selected = null)) }
 
     // ---- lookup ----
 
@@ -481,6 +538,17 @@ class MiningViewModel(
                 null
             }
         } else null
+        // A recording that can't be fetched never blocks the note: it is added without it and the reason is told.
+        var pronNote: String? = null
+        val pron = s.pron.selected?.let { s.pron.items.getOrNull(it) }?.takeIf { anki.fields.pronunciation.isNotEmpty() }
+        val pronFile = if (pron == null) null else try {
+            deps.downloadPron(pron)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            pronNote = "Pronunciation not attached: ${(e.message ?: e.javaClass.simpleName).take(120)}"
+            null
+        }
         val draft = NoteDraft(
             bookId = request.book.id,
             bookTitle = request.book.title,
@@ -495,6 +563,7 @@ class MiningViewModel(
                     if (request.unverified) listOf(UNVERIFIED_TAG) else emptyList()
                 ).distinct(),
             unverified = request.unverified,
+            pronunciationFile = pronFile,
         )
         // The note keeps the book deck; at send time the outbox falls back to this profile's deck if Anki lacks it.
         val deck = resolveDeck(s.globalDeck, s.deckOverride)
@@ -522,7 +591,7 @@ class MiningViewModel(
             unreachable -> "Queued \"$word\" — Anki unreachable"
             else -> "Added \"$word\""
         }
-        _events.trySend(MiningEvent.Close(text))
+        _events.trySend(MiningEvent.Close(if (pronNote != null) "$text — $pronNote" else text))
     }
 }
 

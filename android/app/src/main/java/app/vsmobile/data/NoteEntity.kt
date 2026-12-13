@@ -1,5 +1,6 @@
 package app.vsmobile.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
@@ -32,6 +33,10 @@ data class NoteEntity(
     val updatedAt: Long,
     /** The profile the note was mined in; its deck is the send-time fallback. Null for notes from before profiles. */
     val profileId: String? = null,
+    /** The chosen pronunciation recording, kept like the clip until the note is sent. */
+    val pronPath: String? = null,
+    val pronFilename: String? = null,
+    @ColumnInfo(defaultValue = "'[]'") val pronFieldsJson: String = "[]",
 )
 
 /** Per-book settings; a null [deckOverride] means the global deck applies. */

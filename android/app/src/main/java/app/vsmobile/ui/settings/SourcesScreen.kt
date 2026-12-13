@@ -9,7 +9,22 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import app.vsmobile.lang.LemmaPolicy
+import app.vsmobile.pron.PRON_SOURCE_NAMES
+import app.vsmobile.settings.MiningPrefs
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -110,11 +125,7 @@ fun SourcesScreen(
             }
         }
         HorizontalDivider()
-        Text(
-            "Pronunciation sources: Forvo (coming in a later update)",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        PronunciationSection(prefs, settings, scope)
     }
 }
 
@@ -139,5 +150,47 @@ private fun SourceRow(
             TextButton(onClick = onMove, modifier = Modifier.testTag("$group-move-$index")) { Text(moveLabel) }
             TextButton(onClick = onRemove, modifier = Modifier.testTag("$group-remove-$index")) { Text("Remove") }
         }
+    }
+}
+
+@Composable
+private fun PronunciationSection(prefs: MiningPrefs, settings: MiningSettings, scope: kotlinx.coroutines.CoroutineScope) {
+    var key by remember { mutableStateOf(prefs.forvoKey) }
+    var show by remember { mutableStateOf(false) }
+    var policyOpen by remember { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Pronunciation", style = MaterialTheme.typography.titleMedium)
+        PRON_SOURCE_NAMES.forEach { name ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(
+                    checked = name in prefs.pronSources,
+                    onCheckedChange = { on -> scope.launch { settings.setPronSources(if (on) prefs.pronSources + name else prefs.pronSources - name) } },
+                    modifier = Modifier.testTag("pron-source-$name"),
+                )
+                Text(name)
+            }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Lemmatization", Modifier.weight(1f))
+            Box {
+                OutlinedButton(onClick = { policyOpen = true }, modifier = Modifier.testTag("pron-policy")) { Text(policyLabel(prefs.pronPolicy)) }
+                DropdownMenu(expanded = policyOpen, onDismissRequest = { policyOpen = false }) {
+                    LemmaPolicy.entries.forEach { p ->
+                        DropdownMenuItem(text = { Text(policyLabel(p)) }, onClick = { policyOpen = false; scope.launch { settings.setPronPolicy(p) } })
+                    }
+                }
+            }
+        }
+        OutlinedTextField(
+            value = key,
+            onValueChange = { key = it; scope.launch { settings.setForvoKey(it) } },
+            label = { Text("Forvo API key") },
+            supportingText = { Text("Get a key at api.forvo.com") },
+            singleLine = true,
+            visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            trailingIcon = { TextButton(onClick = { show = !show }, modifier = Modifier.testTag("forvo-key-toggle")) { Text(if (show) "Hide" else "Show") } },
+            modifier = Modifier.fillMaxWidth().testTag("forvo-key"),
+        )
     }
 }

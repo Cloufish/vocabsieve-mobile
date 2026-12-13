@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import app.vsmobile.dict.Definition
 import app.vsmobile.dict.LookupResult
 import app.vsmobile.library.Book
@@ -122,6 +123,43 @@ class MiningSheetTest {
     @Test fun noRankShowsNoFrequencyBadge() {
         show(initial = MiningUiState(word = "laufen", freqRank = null))
         rule.onAllNodesWithTag("freq", useUnmergedTree = true).assertCountEquals(0)
+    }
+    private fun pronState(selected: Int? = 0, statuses: List<String> = emptyList()) = MiningUiState(
+        sentence = "Er läuft.",
+        group1Loading = false, group2Loading = false,
+        pron = PronState(
+            enabled = true,
+            items = listOf(
+                app.vsmobile.pron.Pronunciation("Forvo", "Forvo · anna (Germany)", "https://x/1.ogg", "ogg"),
+                app.vsmobile.pron.Pronunciation("Wiktionary audio", "Wiktionary · De-Haus", "https://x/2.ogg", "ogg"),
+            ),
+            selected = selected, statuses = statuses,
+        ),
+    )
+
+    @Test fun pronunciationRowIsHiddenWithoutEnabledSources() {
+        show()
+        rule.onAllNodesWithTag("pron-row").assertCountEquals(0)
+    }
+
+    @Test fun pronunciationChipsPlayOnTapAndNoneIsAChoice() {
+        val played = mutableListOf<Int>()
+        var none = 0
+        rule.setContent {
+            MiningSheetContent(pronState(), request(), MiningActions(onPlayPron = { played += it }, onNoPron = { none++ }))
+        }
+        rule.onNodeWithTag("pron-row").assertExists()
+        rule.onNodeWithText("Forvo · anna (Germany)").performScrollTo().performClick()
+        rule.onNodeWithText("Wiktionary · De-Haus").performScrollTo().performClick()
+        rule.onNodeWithTag("pron-none").performScrollTo().performClick()
+        assertEquals(listOf(0, 1), played)
+        assertEquals(1, none)
+    }
+
+    @Test fun pronunciationStatusTextIsShownInTheRow() {
+        rule.setContent { MiningSheetContent(pronState(statuses = listOf("Forvo: Needs an API key")), request(), MiningActions()) }
+        rule.onNodeWithText("Forvo: Needs an API key").assertExists()
+        rule.onNodeWithTag("add-note").assertIsEnabled()
     }
 }
 

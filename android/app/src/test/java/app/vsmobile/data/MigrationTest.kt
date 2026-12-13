@@ -111,6 +111,21 @@ class MigrationTest {
         }
     }
 
+    @Test fun v4NotesGetThePronunciationColumns() {
+        createV1("mig4p.db", version = 4)
+        val raw = SQLiteDatabase.openOrCreateDatabase(ctx.getDatabasePath("mig4p.db"), null)
+        raw.execSQL("INSERT INTO notes (createdAt, bookId, word, sentence, deck, model, fieldsJson, tagsJson, audioFieldsJson, imageFieldsJson, allowDuplicate, status, attempts, updatedAt) VALUES (1, 'b', 'Haus', 's', 'd', 'm', '{}', '[]', '[]', '[]', 0, 'PENDING', 0, 2)")
+        raw.close()
+        val db = Room.databaseBuilder(ctx, AppDatabase::class.java, "mig4p.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).allowMainThreadQueries().build()
+        try {
+            val row = kotlinx.coroutines.runBlocking { db.noteDao().get(1) }!!
+            assertNull(row.pronPath); assertNull(row.pronFilename)
+            assertEquals("[]", row.pronFieldsJson)
+        } finally {
+            db.close()
+        }
+    }
+
     @Test fun v4NotesSurviveAndFrequencyTablesExist() {
         createV1("mig4.db", version = 4)
         val raw = SQLiteDatabase.openOrCreateDatabase(ctx.getDatabasePath("mig4.db"), null)

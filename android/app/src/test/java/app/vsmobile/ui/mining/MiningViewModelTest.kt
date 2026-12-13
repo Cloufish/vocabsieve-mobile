@@ -17,6 +17,7 @@ import app.vsmobile.status.Conn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -77,6 +78,10 @@ class MiningViewModelTest {
     private var freqRanks = mapOf<String, Int>()
 
     private var cutGate: java.util.concurrent.CountDownLatch? = null
+    private var ankiPrefsValue = AnkiPrefs(fields = app.vsmobile.settings.FieldMap(pronunciation = "Pron"))
+    private val pronCalls = mutableListOf<Triple<List<String>, String, LemmaPolicy>>()
+    private var pronResult: suspend () -> app.vsmobile.pron.PronOutcome = { app.vsmobile.pron.PronOutcome(emptyList(), emptyList()) }
+    private var pronDownload: suspend (app.vsmobile.pron.Pronunciation) -> File = { throw java.io.IOException("no download") }
 
     private fun vm(io: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.Unconfined, req: MiningRequest = request): MiningViewModel = MiningViewModel(
         req,
@@ -84,8 +89,10 @@ class MiningViewModelTest {
             miningPrefs = { miningPrefs },
             processing = { processingCfg },
             profile = { profileSource() },
-            ankiPrefs = { AnkiPrefs() },
+            ankiPrefs = { ankiPrefsValue },
             plainLemma = { _, w -> if (w == "läuft") "laufen" else null },
+            pronounce = { _, enabled, word, policy -> pronCalls += Triple(enabled, word, policy); pronResult() },
+            downloadPron = { pronDownload(it) },
             freqRank = { _, list, word, lemmatize -> freqCalls += Triple(list, word, lemmatize); if (word == "boom") throw java.io.IOException("db"); freqRanks[word] },
             lookup = { p, names, word, _, _: LemmaPolicy, useLemma, pf ->
                 policiesSeen += pf
@@ -463,6 +470,114 @@ class MiningViewModelTest {
         advanceUntilIdle()
         assertNotNull(enqueued.single().draft.clipFile)
     }
+    // ---- pronunciation ----
+
+    private fun pr(id: String) = app.vsmobile.pron.Pronunciation("Forvo", "Forvo · $id", "https://x/$id.ogg", "ogg")
+    private fun found(vararg ids: String) = app.vsmobile.pron.PronOutcome(ids.map(::pr), emptyList())
+
+    @Test fun noEnabledSourceMeansNoPronunciationRowAndNoQuery() = runTest {
+        val vm = vm()
+        advanceUntilIdle()
+        assertFalse(vm.state.value.pron.enabled)
+        assertTrue(pronCalls.isEmpty())
+    }
+
+    @Test fun enabledSourcesAreQueriedWithTheWordAndPolicyAndTheFirstResultIsSelected() = runTest {
+        miningPrefs = MiningPrefs(pronSources = listOf("Forvo"), pronPolicy = LemmaPolicy.ORIGINAL_FIRST)
+        pronResult = { found("a", "b") }
+        val vm = vm()
+        advanceUntilIdle()
+        assertEquals(Triple(listOf("Forvo"), "laufen", LemmaPolicy.ORIGINAL_FIRST), pronCalls.last())
+        val pron = vm.state.value.pron
+        assertTrue(pron.enabled)
+        assertEquals(listOf("a", "b"), pron.items.map { it.url.substringAfterLast('/').substringBefore('.') })
+        assertEquals(0, pron.selected)
+        assertFalse(pron.loading)
+        vm.setWord("gehen")
+        advanceUntilIdle()
+        assertEquals("gehen", pronCalls.last().second)
+    }
+
+    @Test fun tappingAChipSelectsAndPlaysItAndNoneClearsTheSelection() = runTest {
+        miningPrefs = MiningPrefs(pronSources = listOf("Forvo"))
+        pronResult = { found("a", "b") }
+        val vm = vm()
+        advanceUntilIdle()
+        vm.playPronunciation(1)
+        assertEquals(1, vm.state.value.pron.selected)
+        assertEquals("https://x/b.ogg", vm.state.value.pron.playUrl)
+        assertEquals(1, vm.state.value.pron.playRequest)
+        vm.selectNoPronunciation()
+        assertNull(vm.state.value.pron.selected)
+    }
+
+    @Test fun aFailingLookupStaysInTheRowAndAddNoteStillWorks() = runTest {
+        miningPrefs = MiningPrefs(pronSources = listOf("Forvo"))
+        pronResult = { throw java.io.IOException("offline") }
+        val vm = vm()
+        advanceUntilIdle()
+        assertTrue(vm.state.value.pron.statuses.single().contains("offline"))
+        assertTrue(vm.state.value.pron.items.isEmpty())
+        vm.addNote()
+        advanceUntilIdle()
+        assertEquals(1, enqueued.size)
+        assertNull(enqueued.single().draft.pronunciationFile)
+    }
+
+    @Test fun addNoteDownloadsTheSelectedPronunciationIntoTheDraft() = runTest {
+        miningPrefs = MiningPrefs(pronSources = listOf("Forvo"))
+        pronResult = { found("a", "b") }
+        val file = tmp.newFile("pron.ogg")
+        val asked = mutableListOf<String>()
+        pronDownload = { asked += it.url; file }
+        val vm = vm()
+        advanceUntilIdle()
+        vm.playPronunciation(1)
+        vm.addNote()
+        advanceUntilIdle()
+        assertEquals(listOf("https://x/b.ogg"), asked)
+        assertEquals(file, enqueued.single().draft.pronunciationFile)
+    }
+
+    @Test fun anUnmappedPronunciationFieldDownloadsNothing() = runTest {
+        ankiPrefsValue = AnkiPrefs()
+        miningPrefs = MiningPrefs(pronSources = listOf("Forvo"))
+        pronResult = { found("a") }
+        pronDownload = { error("must not download") }
+        val vm = vm()
+        advanceUntilIdle()
+        vm.addNote()
+        advanceUntilIdle()
+        assertNull(enqueued.single().draft.pronunciationFile)
+    }
+
+    @Test fun noneSelectedDownloadsNothing() = runTest {
+        miningPrefs = MiningPrefs(pronSources = listOf("Forvo"))
+        pronResult = { found("a") }
+        pronDownload = { error("must not download") }
+        val vm = vm()
+        advanceUntilIdle()
+        vm.selectNoPronunciation()
+        vm.addNote()
+        advanceUntilIdle()
+        assertNull(enqueued.single().draft.pronunciationFile)
+    }
+
+    @Test fun aDownloadFailureAddsTheNoteWithoutItAndSaysWhy() = runTest {
+        miningPrefs = MiningPrefs(pronSources = listOf("Forvo"))
+        pronResult = { found("a") }
+        pronDownload = { throw java.io.IOException("HTTP 403") }
+        val vm = vm()
+        val events = mutableListOf<MiningEvent>()
+        val job = launch(Dispatchers.Unconfined) { vm.events.collect { events += it } }
+        advanceUntilIdle()
+        vm.addNote()
+        advanceUntilIdle()
+        job.cancel()
+        assertNull(enqueued.single().draft.pronunciationFile)
+        val close = events.filterIsInstance<MiningEvent.Close>().single()
+        assertTrue(close.text, close.text!!.contains("Pronunciation not attached: HTTP 403"))
+    }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -480,6 +595,10 @@ class MiningViewModelFixesTest {
     private val enqueued = mutableListOf<NoteDraft>()
     private val cuts = mutableListOf<Pair<Long, Long>>()
     private var cutGate: java.util.concurrent.CountDownLatch? = null
+    private var ankiPrefsValue = AnkiPrefs(fields = app.vsmobile.settings.FieldMap(pronunciation = "Pron"))
+    private val pronCalls = mutableListOf<Triple<List<String>, String, LemmaPolicy>>()
+    private var pronResult: suspend () -> app.vsmobile.pron.PronOutcome = { app.vsmobile.pron.PronOutcome(emptyList(), emptyList()) }
+    private var pronDownload: suspend (app.vsmobile.pron.Pronunciation) -> File = { throw java.io.IOException("no download") }
     private var enqueueGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
     private fun vm(req: MiningRequest = request) = MiningViewModel(
@@ -487,7 +606,7 @@ class MiningViewModelFixesTest {
         MiningDeps(
             miningPrefs = { MiningPrefs() },
             profile = { testProfile() },
-            ankiPrefs = { AnkiPrefs() },
+            ankiPrefs = { ankiPrefsValue },
             plainLemma = { _, w -> if (w == "kommt") "kommen" else null },
             lookup = { _, names, _, _, _, _, _ ->
                 names.map { n ->
