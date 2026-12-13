@@ -43,6 +43,10 @@ import app.vsmobile.ui.mining.BookDeckDialogHost
 import app.vsmobile.ui.mining.MiningSheet
 import app.vsmobile.ui.mining.MiningViewModel
 import app.vsmobile.ui.mining.MiningViewModelFactory
+import app.vsmobile.lang.TokenizerMode
+import app.vsmobile.lang.languageInfo
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlin.math.roundToInt
 
 private val speedPresets = listOf(0.75f, 1.0f, 1.1f, 1.2f, 1.3f, 1.5f, 1.75f, 2.0f)
@@ -55,7 +59,7 @@ fun PlayerScreen(bookId: String, container: AppContainer, onMessage: (String) ->
         key = "player:$bookId",
         factory = PlayerViewModel.Factory(
             bookId, container.playerConnection, container.libraryRepository, container.playerSettings, context.applicationContext.contentResolver,
-            container.bookStateRepository, container.miningSettings,
+            container.bookStateRepository, container.miningSettings, tapDictionary = { tapDictionaryOf(container) },
         ),
     )
     val requestNotifications = rememberNotificationPermissionRequester()
@@ -72,6 +76,8 @@ fun PlayerScreen(bookId: String, container: AppContainer, onMessage: (String) ->
     var deckDialog by remember { mutableStateOf(false) }
     var bookmarksOpen by remember { mutableStateOf(false) }
     val follow = remember { FollowState() }
+    val tokenizerMode by remember(container) { container.profileStore.active.map { languageInfo(it.lang).tokenizer } }
+        .collectAsStateWithLifecycle(TokenizerMode.SPACED)
 
     val loaded by vm.loaded.collectAsStateWithLifecycle()
     val b = book
@@ -113,8 +119,9 @@ fun PlayerScreen(bookId: String, container: AppContainer, onMessage: (String) ->
                         currentIndex = currentIndex,
                         follow = follow,
                         onSeekToCue = vm::seekToCue,
-                        onWordTap = vm::onWordTap,
-                        onSelection = vm::onSelection,
+                        onWordTap = { c, t, w -> vm.onWordTap(c, t, w, tokenizerMode) },
+                        onSelection = { vm.onSelection(it, tokenizerMode) },
+                        tokenizerMode = tokenizerMode,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -276,4 +283,25 @@ private fun SleepDialog(vm: PlayerViewModel, onDismiss: () -> Unit) {
             }
         },
     )
+}
+
+/**
+ * The active profile's language and a key check over its Group 1 and Group 2 local dictionaries (complete imports
+ * only; Wiktionary, Lingva and other remote sources are never asked).
+ */
+private suspend fun tapDictionaryOf(container: AppContainer): TapDictionary {
+    // Two reads of the settings store: re-read if a profile switch slipped in between, so the language and the
+    // dictionary names always come from the same profile.
+    var profile = container.profileStore.active.first()
+    var prefs = container.miningSettings.prefs.first()
+    while (true) {
+        val again = container.profileStore.active.first()
+        if (again == profile) break
+        profile = again
+        prefs = container.miningSettings.prefs.first()
+    }
+    val lang = profile.lang
+    val ids = container.dictionaryRegistry.localIds(prefs.group1 + prefs.group2)
+    val dao = container.database.dictDao()
+    return TapDictionary(lang) { key -> ids.isNotEmpty() && dao.hasKey(ids, key) }
 }

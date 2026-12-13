@@ -10,6 +10,7 @@ import app.vsmobile.dict.firstFoundIndex
 import app.vsmobile.lang.LanguageInfo
 import app.vsmobile.lang.LemmaPolicy
 import app.vsmobile.lang.Lemmatizer
+import app.vsmobile.lang.TokenizerMode
 import app.vsmobile.library.Book
 import app.vsmobile.mining.ClipResult
 import app.vsmobile.mining.NoteBuilder
@@ -58,6 +59,8 @@ data class MiningRequest(
     val sentenceTokens: List<String>,
     val maybePartial: Boolean,
     val unverified: Boolean = false,
+    /** The word field's start value when it differs from the selection (a CJK tap's deinflected dictionary form). */
+    val prefilledWord: String? = null,
 ) {
     /** Two or more words selected (a phrase): no lemma, and the word field starts as the phrase itself. */
     val isMultiWord: Boolean get() = app.vsmobile.transcript.tokenize(selection).count { it.isWord } >= 2
@@ -170,7 +173,7 @@ class MiningViewModel(
         else app.vsmobile.lang.normalizeWord(request.selection).ifEmpty { request.selection }
 
     /** The original-form text lookups start from: the selection, or what the user typed in the word field. */
-    private var basis = normalizedSelection
+    private var basis = request.prefilledWord ?: normalizedSelection
     /** True once the user typed in the word field: a looked-up headword must not overwrite it. */
     private var wordFromUser = false
     private var lookupJob: Job? = null
@@ -182,6 +185,8 @@ class MiningViewModel(
         viewModelScope.launch {
             val prefs = deps.miningPrefs()
             profile.complete(deps.profile())
+            // CJK words come from the tap's dictionary match (or deinflection), never from a lemma table.
+            if (profile.await().language.tokenizer == TokenizerMode.CJK) _state.update { it.copy(useLemma = false) }
             val anki = deps.ankiPrefs()
             val override = runCatching { deps.bookPrefs.get(request.book.id)?.deckOverride }.getOrNull()
             val firstWord = if (_state.value.useLemma && basis.isNotBlank()) firstCandidate() else basis

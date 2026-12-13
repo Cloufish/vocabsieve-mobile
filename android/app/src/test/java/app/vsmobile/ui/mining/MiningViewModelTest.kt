@@ -327,6 +327,24 @@ class MiningViewModelTest {
         assertTrue(lookups.isNotEmpty() && lookups.all { it.word == "läuft schnell" && !it.useLemma })
     }
 
+    @Test fun cjkProfileTurnsLemmaOffAndUsesThePrefilledDictionaryForm() = runTest {
+        profileSource = { MiningProfile(app.vsmobile.lang.languageInfo("ja"), "en", null) }
+        val vm = vm(req = request.copy(sentence = "昨日りんごを食べました", selection = "食べました", prefilledWord = "食べる"))
+        advanceUntilIdle()
+        assertEquals("食べる", vm.state.value.word)
+        assertFalse(vm.state.value.useLemma)
+        assertTrue(lookups.isNotEmpty() && lookups.all { it.word == "食べる" && !it.useLemma })
+    }
+
+    @Test fun cjkProfileWithoutAPrefilledWordUsesTheSpan() = runTest {
+        profileSource = { MiningProfile(app.vsmobile.lang.languageInfo("zh"), "en", null) }
+        val vm = vm(req = request.copy(sentence = "我喜欢学习中文", selection = "学习"))
+        advanceUntilIdle()
+        assertEquals("学习", vm.state.value.word)
+        assertFalse(vm.state.value.useLemma)
+        assertTrue(lookups.isNotEmpty() && lookups.all { it.word == "学习" && !it.useLemma })
+    }
+
     @Test fun emptySelectionLeavesTheWordBlankAndSkipsLookups() = runTest {
         val vm = vm(req = request.copy(selection = ""))
         advanceUntilIdle()

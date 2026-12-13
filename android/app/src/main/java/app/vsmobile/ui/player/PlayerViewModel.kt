@@ -8,6 +8,11 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import app.vsmobile.data.Bookmark
 import app.vsmobile.data.BookStateRepository
+import app.vsmobile.lang.TokenizerMode
+import app.vsmobile.lang.deinflectorFor
+import app.vsmobile.lang.isCjkChar
+import app.vsmobile.lang.matchAt
+import app.vsmobile.transcript.Token
 import app.vsmobile.library.Book
 import app.vsmobile.settings.MiningSettings
 import app.vsmobile.transcript.WordSpan
@@ -24,6 +29,7 @@ import app.vsmobile.transcript.WordTap
 import app.vsmobile.transcript.parseSrt
 import app.vsmobile.transcript.tokenize
 import app.vsmobile.ui.mining.MiningRequest
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -38,6 +44,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Locale
 
 sealed interface TranscriptUi {
     data object Loading : TranscriptUi
@@ -57,6 +64,8 @@ class PlayerViewModel(
     private val contentResolver: ContentResolver,
     private val bookStates: BookStateRepository,
     private val miningSettings: MiningSettings,
+    /** The active profile's language and local dictionaries for CJK taps, resolved once per tap. */
+    private val tapDictionary: suspend () -> TapDictionary,
 ) : ViewModel() {
     val book: StateFlow<Book?> = library.books
         .map { books -> books.firstOrNull { it.id == bookId } }
@@ -156,26 +165,45 @@ class PlayerViewModel(
         connection.bookmark(cue?.text)
     }
 
-    fun onWordTap(cueIndex: Int, tokenIndex: Int, word: String) {
+    /**
+     * A tap on a word. In [TokenizerMode.CJK] a tap on one Han/Kana/Hangul character selects the longest dictionary
+     * match from it (see [resolveTap]); [mode] must be the one the transcript view tokenized the cue with.
+     */
+    fun onWordTap(cueIndex: Int, tokenIndex: Int, word: String, mode: TokenizerMode = TokenizerMode.SPACED) =
+        openWord(cueIndex, tokenIndex, word, mode, matchCjk = mode == TokenizerMode.CJK)
+
+    private fun openWord(cueIndex: Int, tokenIndex: Int, word: String, mode: TokenizerMode, matchCjk: Boolean) {
         val ready = transcript.value as? TranscriptUi.Ready ?: return
         val cue = ready.cues.getOrNull(cueIndex) ?: return
         val b = book.value ?: return
         viewModelScope.launch {
             if (settings.prefs.first().autoPauseOnTap) connection.pause()
-            val tap = WordTap(connection.state.value.chapterIndex, cueIndex, cue, tokenIndex, word)
-            openMining(miningRequestFor(library.withEmbeddedCover(b), tap))
+            val (selection, prefilled) = if (matchCjk) cjkSelection(cue.text, mode, tokenIndex, word) else word to null
+            val tap = WordTap(connection.state.value.chapterIndex, cueIndex, cue, tokenIndex, selection)
+            openMining(miningRequestFor(library.withEmbeddedCover(b), tap, mode, prefilled))
         }
     }
 
+    /** [resolveTap] against the active profile's local dictionaries; a failed dictionary read selects the tapped token. */
+    private suspend fun cjkSelection(cueText: String, mode: TokenizerMode, tokenIndex: Int, word: String): Pair<String, String?> =
+        try {
+            resolveTap(cueText, tokenize(cueText, mode), tokenIndex, word, tapDictionary())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("PlayerViewModel", "CJK dictionary match failed", e)
+            word to null
+        }
+
     /** A long-press selection of one or more adjacent words in a cue; the sheet's selection is its exact text. */
-    fun onSelection(span: WordSpan) {
+    fun onSelection(span: WordSpan, mode: TokenizerMode = TokenizerMode.SPACED) {
         val ready = transcript.value as? TranscriptUi.Ready ?: return
         val cue = ready.cues.getOrNull(span.cueIndex) ?: return
-        val tokens = tokenize(cue.text)
+        val tokens = tokenize(cue.text, mode)
         val text = selectionText(tokens, cue.text, span)
         if (text.isEmpty()) return
         val first = tokens.withIndex().filter { it.value.isWord }.getOrNull(span.fromToken.coerceAtLeast(0))?.index ?: 0
-        onWordTap(span.cueIndex, first, text)
+        openWord(span.cueIndex, first, text, mode, matchCjk = false)
     }
 
     /** "Mine this moment" at the current position, for chapters without a transcript. */
@@ -221,10 +249,11 @@ class PlayerViewModel(
         private val contentResolver: ContentResolver,
         private val bookStates: BookStateRepository,
         private val miningSettings: MiningSettings,
+        private val tapDictionary: suspend () -> TapDictionary,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            PlayerViewModel(bookId, connection, library, settings, contentResolver, bookStates, miningSettings) as T
+            PlayerViewModel(bookId, connection, library, settings, contentResolver, bookStates, miningSettings, tapDictionary) as T
     }
 }
 
@@ -236,16 +265,25 @@ fun formatSpeed(speed: Float): String {
 
 data class MiningSession(val serial: Int, val request: MiningRequest)
 
-/** The sheet's request for a tapped word: the whole cue is the sentence, the tapped word the selection. */
-fun miningRequestFor(book: Book, tap: WordTap): MiningRequest = MiningRequest(
+/**
+ * The sheet's request for a tapped word: the whole cue is the sentence, the tapped word (or CJK span) the selection,
+ * and [prefilledWord] the word field's start when it differs from the selection. [mode] tokenizes the cue.
+ */
+fun miningRequestFor(
+    book: Book,
+    tap: WordTap,
+    mode: TokenizerMode = TokenizerMode.SPACED,
+    prefilledWord: String? = null,
+): MiningRequest = MiningRequest(
     book = book,
     chapterIndex = tap.chapterIndex,
     sentence = tap.cue.text,
     cueStartMs = tap.cue.startMs,
     cueEndMs = tap.cue.endMs,
     selection = tap.word,
-    sentenceTokens = tokenize(tap.cue.text).map { it.text },
+    sentenceTokens = tokenize(tap.cue.text, mode).map { it.text },
     maybePartial = tap.cue.maybePartial,
+    prefilledWord = prefilledWord,
 )
 
 /** "Mine this moment": no sentence, the audio of the last [lastNSeconds] ending at [positionMs] (start clamped at 0). */
@@ -281,4 +319,22 @@ fun bookmarkRequest(book: Book, bookmark: Bookmark, cues: List<Cue>?, lastNSecon
         sentenceTokens = tokenize(cue.text).map { it.text },
         maybePartial = cue.maybePartial,
     )
+}
+
+/** What a CJK tap matches against: the profile's language (for deinflection) and its Group 1 + 2 local dictionaries. */
+class TapDictionary(val lang: String, val hasKey: suspend (key: String) -> Boolean)
+
+/**
+ * The selection and word-field prefill for a tap on [tokens]`[tokenIndex]` of [cueText] in CJK mode: on one Han, Kana
+ * or Hangul character, the longest dictionary match from it within the cue ([matchAt]) and, when only a deinflected
+ * form matched, that dictionary form; on anything else (a Latin run, digits) the tapped [word] alone. Keys are asked
+ * trimmed and lowercased like the `dict_entries` keys.
+ */
+suspend fun resolveTap(cueText: String, tokens: List<Token>, tokenIndex: Int, word: String, dict: TapDictionary): Pair<String, String?> {
+    val token = tokens.getOrNull(tokenIndex)
+    if (token == null || token.text != word || word.isEmpty()) return word to null
+    val cp = word.codePointAt(0)
+    if (Character.charCount(cp) != word.length || !isCjkChar(cp)) return word to null
+    val m = matchAt(cueText, token.start, { dict.hasKey(it.trim().lowercase(Locale.ROOT)) }, deinflectorFor(dict.lang))
+    return cueText.substring(token.start, m.end) to m.dictionaryForm
 }

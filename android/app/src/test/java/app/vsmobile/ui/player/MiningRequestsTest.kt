@@ -23,6 +23,16 @@ class MiningRequestsTest {
     private fun bookmark(pos: Long, chapter: Int = 1, name: String = "c1") =
         Bookmark(1, "b", chapter, name, pos, null, 0)
 
+    @Test fun tapRequestCarriesTheSpanThePrefilledWordAndTheModesTokens() {
+        val cue = Cue(0, 1000, "食べました。", false)
+        val tap = app.vsmobile.transcript.WordTap(1, 0, cue, 0, "食べました")
+        val r = miningRequestFor(book, tap, app.vsmobile.lang.TokenizerMode.CJK, prefilledWord = "食べる")
+        assertEquals("食べました", r.selection)
+        assertEquals("食べる", r.prefilledWord)
+        assertEquals(listOf("食", "べ", "ま", "し", "た", "。"), r.sentenceTokens)
+        assertEquals(null, miningRequestFor(book, tap).prefilledWord)
+    }
+
     @Test fun momentRequestCoversTheLastNSecondsAndIsUnverified() {
         val r = momentRequest(book, 1, 30_000, 10)
         assertEquals("", r.sentence)

@@ -42,6 +42,18 @@ class TranscriptViewTest {
         rule.onNodeWithTag("word-1-$expectedToken").assertExists()
     }
 
+    @Test fun cjkModeMakesEachHanCharacterATappableWord() {
+        val taps = mutableListOf<Triple<Int, Int, String>>()
+        rule.setContent {
+            TranscriptView(
+                listOf(Cue(0, 1000, "我喜欢学习中文。", false)), currentIndex = 0, follow = FollowState(), onSeekToCue = {},
+                onWordTap = { c, t, w -> taps += Triple(c, t, w) }, tokenizerMode = app.vsmobile.lang.TokenizerMode.CJK,
+            )
+        }
+        rule.onNodeWithText("学").performClick()
+        assertEquals(listOf(Triple(0, 3, "学")), taps)
+    }
+
     @Test fun tappingTimestampSeeksToCue() {
         val seeks = mutableListOf<Int>()
         show(onSeek = { seeks += it })

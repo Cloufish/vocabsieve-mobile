@@ -31,6 +31,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import app.vsmobile.lang.TokenizerMode
 import app.vsmobile.transcript.Cue
 import app.vsmobile.transcript.tokenize
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
@@ -68,6 +69,8 @@ fun TranscriptView(
     onWordTap: (cueIndex: Int, tokenIndex: Int, word: String) -> Unit,
     onSelection: (WordSpan) -> Unit = {},
     modifier: Modifier = Modifier,
+    /** How cues split into words; CJK makes every Han, Kana or Hangul character its own word. */
+    tokenizerMode: TokenizerMode = TokenizerMode.SPACED,
 ) {
     val listState = rememberLazyListState()
     var selected by remember { mutableStateOf<WordSpan?>(null) }
@@ -109,6 +112,7 @@ fun TranscriptView(
                         selected = selected?.takeIf { it.cueIndex == index },
                         onSelected = { selected = it },
                         onWordTap = onWordTap, onSelection = onSelection,
+                        tokenizerMode = tokenizerMode,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -150,12 +154,13 @@ private fun CueWords(
     onSelected: (WordSpan?) -> Unit,
     onWordTap: (cueIndex: Int, tokenIndex: Int, word: String) -> Unit,
     onSelection: (WordSpan) -> Unit,
+    tokenizerMode: TokenizerMode,
     modifier: Modifier = Modifier,
 ) {
-    val tokens = remember(cue.text) { tokenize(cue.text) }
+    val tokens = remember(cue.text, tokenizerMode) { tokenize(cue.text, tokenizerMode) }
     val wordTokenIndices = remember(tokens) { tokens.indices.filter { tokens[it].isWord } }
     // Word number -> its box inside this FlowRow, filled in as the words are laid out.
-    val rects = remember(cue.text) { HashMap<Int, Rect>() }
+    val rects = remember(cue.text, tokenizerMode) { HashMap<Int, Rect>() }
     val slop = with(LocalDensity.current) { TAP_SLOP.toPx() }
     val highlight = MaterialTheme.colorScheme.primaryContainer
     val style = MaterialTheme.typography.bodyLarge
@@ -165,7 +170,7 @@ private fun CueWords(
         modifier
             .padding(end = 8.dp, top = 8.dp, bottom = 8.dp)
             .testTag("cue-$cueIndex")
-            .pointerInput(cue.text) {
+            .pointerInput(cue.text, tokenizerMode) {
                 detectTapGestures { p ->
                     nearestWord(rects, p, slop)?.let { w ->
                         val t = wordTokenIndices[w]
@@ -173,7 +178,7 @@ private fun CueWords(
                     }
                 }
             }
-            .pointerInput(cue.text) {
+            .pointerInput(cue.text, tokenizerMode) {
                 var anchor = -1
                 var span: WordSpan? = null
                 detectDragGesturesAfterLongPress(

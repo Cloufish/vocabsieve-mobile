@@ -19,6 +19,10 @@ interface DictDao {
     @Query("SELECT * FROM dict_entries WHERE dictId = :dictId AND `key` = :key AND id <= :maxId ORDER BY id")
     suspend fun entriesUpTo(dictId: Long, key: String, maxId: Long): List<DictEntryEntity>
 
+    /** True when any of [dictIds] has an entry for [key] (already trimmed and lowercased); one probe of the (dictId, key) index. */
+    @Query("SELECT EXISTS(SELECT 1 FROM dict_entries WHERE dictId IN (:dictIds) AND `key` = :key LIMIT 1)")
+    suspend fun hasKey(dictIds: List<Long>, key: String): Boolean
+
     @Query("SELECT MAX(id) FROM dict_entries WHERE dictId = :dictId")
     suspend fun maxEntryId(dictId: Long): Long?
 

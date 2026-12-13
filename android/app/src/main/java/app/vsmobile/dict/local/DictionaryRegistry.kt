@@ -19,4 +19,11 @@ class DictionaryRegistry(
         for (b in builtIns) out[b.name] = b
         return out
     }
+
+    /** Ids of the complete imported dictionaries among [names], in order and once each; built-ins (and names they shadow) are skipped. */
+    suspend fun localIds(names: List<String>): List<Long> {
+        val byName = installed.first().associateBy { it.name }
+        val builtInNames = builtIns.mapTo(HashSet()) { it.name }
+        return names.distinct().filter { it !in builtInNames }.mapNotNull { byName[it]?.id }
+    }
 }

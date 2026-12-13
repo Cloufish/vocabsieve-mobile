@@ -90,6 +90,25 @@ class LocalDictionarySourceTest {
         assertTrue(reg.sources().getValue("Wiktionary (English)") is Fake)
     }
 
+    @Test fun hasKeyLooksOnlyInTheGivenDictionaries() = runBlocking {
+        val a = dict("A", true, "学习" to "x", "Bank" to "y")
+        val b = dict("B", true, "中文" to "z")
+        assertTrue(dao.hasKey(listOf(a), "学习"))
+        assertTrue(dao.hasKey(listOf(a), "bank"))
+        assertTrue(!dao.hasKey(listOf(a), "中文"))
+        assertTrue(dao.hasKey(listOf(a, b), "中文"))
+        assertTrue(!dao.hasKey(emptyList(), "学习"))
+    }
+
+    @Test fun localIdsResolveOnlyCompleteImportedDictionariesByName() = runBlocking {
+        val reg = DictionaryRegistry(listOf(Fake("Wiktionary (English)")), dao)
+        val duden = dict("Duden", true, "bank" to "x")
+        dict("Inc", false, "bank" to "x")
+        dict("Wiktionary (English)", true, "bank" to "x") // shadowed by the built-in
+        val cedict = dict("CEDICT", true, "中文" to "x")
+        assertEquals(listOf(duden, cedict), reg.localIds(listOf("Duden", "Inc", "Wiktionary (English)", "Google Translate", "CEDICT", "Duden")))
+    }
+
     @Test fun combinedPartsStaySeparateInPlainText() = runBlocking {
         val id = dict("D", true, "bank" to "bench", "bank" to "money")
         val r = LocalDictionarySource("D", id, dao).lookup("bank", LookupLang("de", "en")) as LookupResult.Found
