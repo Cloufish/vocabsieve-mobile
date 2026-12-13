@@ -20,7 +20,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
@@ -49,19 +49,16 @@ private fun pickedFile(context: Context, uri: Uri): PickedFile {
 }
 
 @Composable
-fun LocalResourcesScreen(vm: LocalResourcesViewModel, onMessage: (String) -> Unit, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
+fun LocalResourcesScreen(vm: LocalResourcesViewModel, modifier: Modifier = Modifier) {
+    // Openers outlive the screen (imports run in the app scope), so they must not hold the Activity.
+    val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     val installed by vm.installed.collectAsStateWithLifecycle(initialValue = emptyList())
     val jobs by vm.manager.jobs.collectAsStateWithLifecycle()
-    val message by vm.manager.message.collectAsStateWithLifecycle()
     val dialog by vm.dialog.collectAsStateWithLifecycle()
     val deletePrompt by vm.deletePrompt.collectAsStateWithLifecycle()
+    val freeing by vm.freeingSpace.collectAsStateWithLifecycle()
 
-    // Imports finish in the app scope, possibly while this screen is away; the message waits until it is shown.
-    LaunchedEffect(message) {
-        message?.let { onMessage(it); vm.manager.clearMessage(it) }
-    }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) scope.launch { vm.onPicked(uris.map { pickedFile(context, it) }) }
@@ -82,6 +79,7 @@ fun LocalResourcesScreen(vm: LocalResourcesViewModel, onMessage: (String) -> Uni
 
         HorizontalDivider()
         Text("Installed dictionaries", style = MaterialTheme.typography.titleMedium)
+        if (freeing) Text("Freeing space\u2026", style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("freeing-space"))
         if (installed.isEmpty()) Text("None yet", style = MaterialTheme.typography.bodySmall)
         installed.forEach { d ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -123,7 +121,7 @@ fun LocalResourcesScreen(vm: LocalResourcesViewModel, onMessage: (String) -> Uni
                                 label = { Text(row.plan.format) },
                                 singleLine = true,
                                 isError = row.error != null,
-                                supportingText = row.error?.let { e -> { Text(e) } },
+                                supportingText = (row.error ?: row.hint)?.let { e -> { Text(e) } },
                                 modifier = Modifier.fillMaxWidth().testTag("import-name-$i"),
                             )
                         }

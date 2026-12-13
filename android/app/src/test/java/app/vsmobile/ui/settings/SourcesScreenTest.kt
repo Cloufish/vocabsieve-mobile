@@ -1,6 +1,7 @@
 package app.vsmobile.ui.settings
 
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -33,8 +34,10 @@ class SourcesScreenTest {
 
     @After fun tearDown() { file.delete() }
 
-    private fun show(installed: List<String> = listOf("A", "B", "C", "Extra")) =
+    private fun show(installed: List<String> = listOf("A", "B", "C", "Extra")) {
         rule.setContent { SourcesScreen(settings, flowOf(installed), BUILT_IN_NAMES) }
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("sources-loading").fetchSemanticsNodes().isEmpty() }
+    }
 
     private fun prefs() = runBlocking { settings.prefs.first() }
 

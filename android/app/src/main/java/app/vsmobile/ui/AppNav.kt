@@ -46,6 +46,7 @@ import app.vsmobile.ui.settings.LocalResourcesScreen
 import app.vsmobile.ui.settings.LocalResourcesViewModel
 import app.vsmobile.ui.settings.SourcesScreen
 import app.vsmobile.ui.settings.SettingsHome
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -59,6 +60,11 @@ fun AppNav(container: AppContainer) {
     val scope = rememberCoroutineScope()
     val ankiStatus by container.statusMonitor.status.collectAsStateWithLifecycle()
     val showMessage: (String) -> Unit = { msg -> scope.launch { snackbar.showSnackbar(msg) } }
+    // Imports finish in the app scope, on any screen: the outcome is shown here, whichever screen is up.
+    val importMessage by container.importManager.message.collectAsStateWithLifecycle()
+    LaunchedEffect(importMessage) {
+        importMessage?.let { showMessage(it); container.importManager.clearMessage(it) }
+    }
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
@@ -116,9 +122,11 @@ fun AppNav(container: AppContainer) {
             }
             composable("settings/local") {
                 val vm: LocalResourcesViewModel = viewModel(
-                    factory = LocalResourcesViewModel.Factory(container.importManager, container.database.dictDao()),
+                    factory = LocalResourcesViewModel.Factory(container.importManager, container.database.dictDao()) {
+                        container.miningSettings.prefs.first().let { it.group1 to it.group2 }
+                    },
                 )
-                LocalResourcesScreen(vm, onMessage = showMessage)
+                LocalResourcesScreen(vm)
             }
             composable("settings/anki") {
                 val context = LocalContext.current

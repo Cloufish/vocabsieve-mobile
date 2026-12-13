@@ -82,6 +82,17 @@ class MiningSettings(private val dataStore: DataStore<Preferences>) {
 
     suspend fun setGroup1(l: List<String>) { dataStore.edit { it[group1Key] = l.joinToString("\n") } }
     suspend fun setGroup2(l: List<String>) { dataStore.edit { it[group2Key] = l.joinToString("\n") } }
+    /** Reads both groups and writes the result inside one edit, so concurrent changes cannot interleave. */
+    suspend fun updateGroups(f: (List<String>, List<String>) -> Pair<List<String>, List<String>>) {
+        dataStore.edit { p ->
+            val d = MiningPrefs()
+            val g1 = p[group1Key]?.let(::splitList) ?: d.group1
+            val g2 = p[group2Key]?.let(::splitList) ?: d.group2
+            val (n1, n2) = f(g1, g2)
+            if (n1 != g1) p[group1Key] = n1.joinToString("\n")
+            if (n2 != g2) p[group2Key] = n2.joinToString("\n")
+        }
+    }
     suspend fun setGroup2Enabled(b: Boolean) { dataStore.edit { it[group2EnabledKey] = b } }
     suspend fun setLemmaPolicy(p: LemmaPolicy) { dataStore.edit { it[lemmaPolicyKey] = p.name } }
     suspend fun setLingvaUrl(s: String) { dataStore.edit { it[lingvaUrlKey] = s.trim().trimEnd('/').ifEmpty { MiningPrefs().lingvaUrl } } }

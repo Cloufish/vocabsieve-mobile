@@ -52,4 +52,13 @@ class MiningSettingsTest {
         settings.setLingvaUrl("  /")
         assertEquals("https://lingva.lunar.icu", settings.prefs.first().lingvaUrl)
     }
+
+    @Test fun updateGroupsIsAtomic() = runTest {
+        settings.setGroup1(listOf("A", "B"))
+        settings.setGroup2(listOf("C"))
+        settings.updateGroups { g1, g2 -> (g1 - "A") to (g2 + "A") }
+        val p = settings.prefs.first()
+        assertEquals(listOf("B"), p.group1)
+        assertEquals(listOf("C", "A"), p.group2)
+    }
 }

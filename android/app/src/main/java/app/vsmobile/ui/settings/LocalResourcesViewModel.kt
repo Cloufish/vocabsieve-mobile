@@ -26,10 +26,12 @@ val BUILT_IN_NAMES = listOf("Wiktionary (English)", "Google Translate")
 
 const val BUILT_IN_NAME_ERROR = "That name is used by a built-in source"
 
+private val WHITESPACE = Regex("\\s+")
+
 /** A file the user picked; [open] returns a fresh stream each call. */
 class PickedFile(val name: String, val open: () -> InputStream)
 
-data class DialogRow(val plan: ImportPlan, val name: String, val error: String? = null)
+data class DialogRow(val plan: ImportPlan, val name: String, val error: String? = null, val hint: String? = null)
 
 data class ImportDialogState(
     val rows: List<DialogRow>,
@@ -45,8 +47,12 @@ class LocalResourcesViewModel(
     val manager: ImportManager,
     private val dao: DictDao,
     private val builtInNames: List<String> = BUILT_IN_NAMES,
+    private val groupNames: suspend () -> Pair<List<String>, List<String>> = { emptyList<String>() to emptyList() },
 ) : ViewModel() {
     val installed = dao.observeComplete()
+
+    /** True while freed space is being given back to the file system. */
+    val freeingSpace: StateFlow<Boolean> get() = manager.compactor.busy
 
     private val _dialog = MutableStateFlow<ImportDialogState?>(null)
     val dialog: StateFlow<ImportDialogState?> = _dialog.asStateFlow()
@@ -65,12 +71,22 @@ class LocalResourcesViewModel(
         val d = FormatDetect.detect(unique.map { it.name })
         val byName = unique.associateBy { it.name }
         val names = withContext(Dispatchers.IO) { d.plans.map { p -> NamePeek.peek(p) { n -> byName.getValue(n).open() } } }
-        showDialog(d.plans, unique, d.skipped + duplicates, names)
+        val (g1, g2) = try { groupNames() } catch (e: Exception) { emptyList<String>() to emptyList() }
+        val installedNames = installed.first().map { it.name }.toSet()
+        fun missing(l: List<String>) = l.filter { n -> n !in installedNames && builtInNames.none { it.equals(n, ignoreCase = true) } }.distinct()
+        val m1 = missing(g1)
+        val m2 = missing(g2)
+        // A dictionary the groups are waiting for is named exactly like the group entry, so the lookup finds it.
+        val prefilled = d.plans.mapIndexed { i, p ->
+            (m1 + m2).firstOrNull { g -> g.equals(p.suggestedName, ignoreCase = true) || g.equals(names[i], ignoreCase = true) } ?: names[i]
+        }
+        val hint = m1.takeIf { it.isNotEmpty() }?.let { "Group 1 expects: ${it.joinToString(", ")}" }
+        showDialog(d.plans, unique, d.skipped + duplicates, prefilled, hint)
     }
 
-    fun showDialog(plans: List<ImportPlan>, files: List<PickedFile>, skipped: List<String>, names: List<String>? = null) {
+    fun showDialog(plans: List<ImportPlan>, files: List<PickedFile>, skipped: List<String>, names: List<String>? = null, hint: String? = null) {
         picked = files.associateBy { it.name }
-        _dialog.value = ImportDialogState(plans.mapIndexed { i, p -> DialogRow(p, names?.get(i) ?: p.suggestedName) }, skipped)
+        _dialog.value = ImportDialogState(plans.mapIndexed { i, p -> DialogRow(p, names?.get(i) ?: p.suggestedName, hint = hint) }, skipped)
     }
 
     fun setName(index: Int, name: String) {
@@ -95,7 +111,7 @@ class LocalResourcesViewModel(
 
     private suspend fun confirmLocked() {
         val state = _dialog.value ?: return
-        val trimmed = state.rows.map { it.copy(name = it.name.trim()) }
+        val trimmed = state.rows.map { it.copy(name = it.name.trim().replace(WHITESPACE, " ")) }
         val validated = trimmed.map { r ->
             r.copy(
                 error = when {
@@ -131,14 +147,15 @@ class LocalResourcesViewModel(
         val d = _deletePrompt.value ?: return
         _deletePrompt.value = null
         dao.deleteDictionary(d.id)
+        manager.compactor.vacuum()
     }
 
     fun launchConfirm() { viewModelScope.launch { confirm() } }
     fun launchConfirmReplace() { viewModelScope.launch { confirmReplace() } }
     fun launchConfirmDelete() { viewModelScope.launch { confirmDelete() } }
 
-    class Factory(private val manager: ImportManager, private val dao: DictDao) : ViewModelProvider.Factory {
+    class Factory(private val manager: ImportManager, private val dao: DictDao, private val groupNames: suspend () -> Pair<List<String>, List<String>>) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T = LocalResourcesViewModel(manager, dao) as T
+        override fun <T : ViewModel> create(modelClass: Class<T>): T = LocalResourcesViewModel(manager, dao, groupNames = groupNames) as T
     }
 }

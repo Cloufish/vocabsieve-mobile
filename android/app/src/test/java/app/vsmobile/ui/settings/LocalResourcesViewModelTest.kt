@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import app.vsmobile.data.AppDatabase
+import app.vsmobile.dict.local.DbCompactor
 import app.vsmobile.dict.local.DictEntry
 import app.vsmobile.dict.local.DictionaryImporter
 import app.vsmobile.dict.local.FakeParser
@@ -124,5 +125,68 @@ class LocalResourcesViewModelTest {
         }
         assertEquals(1, vm.manager.jobs.value.size)
         p.gate.complete(Unit)
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+class LocalResourcesViewModelGroupsTest {
+    private lateinit var db: AppDatabase
+    private lateinit var scope: CoroutineScope
+    private lateinit var vm: LocalResourcesViewModel
+    private var g1 = listOf("duden", "Vicon_Ger_to_Eng_Dictionary", "Installed")
+    private var g2 = listOf("Google Translate", "Dict Two")
+
+    @Before fun setUp() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        db = Room.inMemoryDatabaseBuilder(ctx, AppDatabase::class.java).allowMainThreadQueries().build()
+        scope = CoroutineScope(Dispatchers.Default)
+        val manager = ImportManager(scope, DictionaryImporter(db, db.dictDao()))
+        vm = LocalResourcesViewModel(manager, db.dictDao(), BUILT_IN_NAMES, groupNames = { g1 to g2 })
+        runBlocking {
+            val id = db.dictDao().insertDictionary(app.vsmobile.data.DictionaryEntity(name = "Installed", format = "f", entryCount = 0, importedAt = 1, complete = true))
+            check(id > 0)
+        }
+    }
+
+    @After fun tearDown() { scope.cancel(); db.close() }
+
+    private fun pick(name: String) = PickedFile(name) { ByteArrayInputStream("{}".toByteArray()) }
+
+    @Test fun fileNameMatchingAGroupNameIsPrefilledWithTheExactGroupName() {
+        runBlocking { vm.onPicked(listOf(pick("VICON_ger_to_eng_dictionary.json"))) }
+        assertEquals("Vicon_Ger_to_Eng_Dictionary", vm.dialog.value!!.rows.single().name)
+        runBlocking { vm.onPicked(listOf(pick("dict two.json"))) }
+        assertEquals("Dict Two", vm.dialog.value!!.rows.single().name)
+    }
+
+    @Test fun installedGroupNamesAreNotPrefilled() {
+        runBlocking { vm.onPicked(listOf(pick("installed.json"))) }
+        assertEquals("installed", vm.dialog.value!!.rows.single().name)
+    }
+
+    @Test fun hintListsNotInstalledGroup1Names() {
+        runBlocking { vm.onPicked(listOf(pick("other.json"))) }
+        assertEquals("Group 1 expects: duden, Vicon_Ger_to_Eng_Dictionary", vm.dialog.value!!.rows.single().hint)
+        g1 = listOf("Installed")
+        runBlocking { vm.onPicked(listOf(pick("other.json"))) }
+        assertNull(vm.dialog.value!!.rows.single().hint)
+    }
+
+    @Test fun whitespaceInNamesIsCollapsed() {
+        vm.showDialog(listOf(ImportPlan("fake", { FakeParser(listOf(DictEntry("a", "x"))) }, listOf("a.txt"), "n")), listOf(pick("a.txt")), emptyList())
+        vm.setName(0, "  My \n\tDict   Two ")
+        runBlocking { vm.confirm() }
+        assertEquals("My Dict Two", runBlocking { vm.manager.jobs.value.single().name })
+    }
+
+    @Test fun deleteVacuums() {
+        val seen = mutableListOf<String>()
+        val dao = db.dictDao()
+        val manager = ImportManager(scope, DictionaryImporter(db, dao, compactor = DbCompactor { seen += it }))
+        val v = LocalResourcesViewModel(manager, dao, BUILT_IN_NAMES)
+        val d = runBlocking { dao.getByName("Installed")!! }
+        v.requestDelete(d)
+        runBlocking { v.confirmDelete() }
+        assertEquals(listOf("VACUUM"), seen)
     }
 }

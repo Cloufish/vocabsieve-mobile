@@ -1,12 +1,15 @@
 package app.vsmobile.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -20,7 +23,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.vsmobile.settings.MiningPrefs
 import app.vsmobile.settings.MiningSettings
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
@@ -39,19 +41,24 @@ fun SourcesScreen(
     builtIns: List<String>,
     modifier: Modifier = Modifier,
 ) {
-    val prefs by settings.prefs.collectAsStateWithLifecycle(initialValue = MiningPrefs())
-    val installedNames by installed.collectAsStateWithLifecycle(initialValue = emptyList())
+    val loadedPrefs by settings.prefs.collectAsStateWithLifecycle(initialValue = null)
+    val loadedInstalled by installed.collectAsStateWithLifecycle(initialValue = null)
     val scope = rememberCoroutineScope()
+    val prefs = loadedPrefs
+    val installedNames = loadedInstalled
+    // Until both have loaded, the lists would be defaults and every edit would be made against them.
+    if (prefs == null || installedNames == null) {
+        Box(modifier.fillMaxSize().testTag("sources-loading"), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        return
+    }
     val known = builtIns.toSet() + installedNames
     val g1 = prefs.group1
     val g2 = prefs.group2
     val available = (builtIns + installedNames).distinct().filter { it !in g1 && it !in g2 }
 
-    fun save(new1: List<String>, new2: List<String>) {
-        scope.launch {
-            if (new1 != g1) settings.setGroup1(new1)
-            if (new2 != g2) settings.setGroup2(new2)
-        }
+    /** Edits are made against the stored lists inside one DataStore edit, never against what was last drawn. */
+    fun edit(f: (List<String>, List<String>) -> Pair<List<String>, List<String>>) {
+        scope.launch { settings.updateGroups(f) }
     }
 
     Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -59,10 +66,10 @@ fun SourcesScreen(
         if (g1.isEmpty()) Text("No sources", style = MaterialTheme.typography.bodySmall)
         g1.forEachIndexed { i, name ->
             SourceRow("g1", i, name, name in known, g1.size, moveLabel = "Move to Group 2",
-                onUp = { save(moved(g1, i, -1), g2) },
-                onDown = { save(moved(g1, i, 1), g2) },
-                onMove = { save(g1 - name, g2 + name) },
-                onRemove = { save(g1 - name, g2) })
+                onUp = { edit { a, b -> moved(a, a.indexOf(name), -1) to b } },
+                onDown = { edit { a, b -> moved(a, a.indexOf(name), 1) to b } },
+                onMove = { edit { a, b -> (a - name) to (if (name in b) b else b + name) } },
+                onRemove = { edit { a, b -> (a - name) to b } })
         }
         HorizontalDivider()
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -76,10 +83,10 @@ fun SourcesScreen(
         if (g2.isEmpty()) Text("No sources", style = MaterialTheme.typography.bodySmall)
         g2.forEachIndexed { i, name ->
             SourceRow("g2", i, name, name in known, g2.size, moveLabel = "Move to Group 1",
-                onUp = { save(g1, moved(g2, i, -1)) },
-                onDown = { save(g1, moved(g2, i, 1)) },
-                onMove = { save(g1 + name, g2 - name) },
-                onRemove = { save(g1, g2 - name) })
+                onUp = { edit { a, b -> a to moved(b, b.indexOf(name), -1) } },
+                onDown = { edit { a, b -> a to moved(b, b.indexOf(name), 1) } },
+                onMove = { edit { a, b -> (if (name in a) a else a + name) to (b - name) } },
+                onRemove = { edit { a, b -> a to (b - name) } })
         }
         HorizontalDivider()
         Text("Available", style = MaterialTheme.typography.titleMedium)
@@ -88,8 +95,8 @@ fun SourcesScreen(
             Column {
                 Text(name)
                 Row {
-                    TextButton(onClick = { save(g1 + name, g2) }, modifier = Modifier.testTag("avail-add1-$name")) { Text("Add to Group 1") }
-                    TextButton(onClick = { save(g1, g2 + name) }, modifier = Modifier.testTag("avail-add2-$name")) { Text("Add to Group 2") }
+                    TextButton(onClick = { edit { a, b -> (if (name in a || name in b) a else a + name) to b } }, modifier = Modifier.testTag("avail-add1-$name")) { Text("Add to Group 1") }
+                    TextButton(onClick = { edit { a, b -> a to (if (name in a || name in b) b else b + name) } }, modifier = Modifier.testTag("avail-add2-$name")) { Text("Add to Group 2") }
                 }
             }
         }
