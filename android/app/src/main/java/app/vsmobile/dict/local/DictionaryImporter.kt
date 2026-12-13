@@ -19,17 +19,24 @@ data class DictEntry(val headword: String, val html: String)
 /** Lowercased file name to an opener; each call opens a fresh stream the caller closes. */
 typealias ImportFiles = Map<String, () -> InputStream>
 
-data class ParsedInfo(val suggestedName: String?)
+/** [notes]: user-facing remarks about the import, e.g. files that were accepted but not imported. */
+data class ParsedInfo(val suggestedName: String?, val notes: List<String> = emptyList())
 
 class ImportException(message: String) : Exception(message)
 
 interface DictionaryParser {
     val format: String
     suspend fun parse(files: ImportFiles, emit: suspend (DictEntry) -> Unit): ParsedInfo
+
+    /**
+     * Runs after every emitted entry is inserted under [dictId], inside the import (a failure here rolls it back).
+     * Returns how many entries it inserted itself. Default: nothing.
+     */
+    suspend fun afterInsert(dictId: Long, dao: DictDao): Int = 0
 }
 
 sealed class ImportResult {
-    data class Success(val name: String, val entryCount: Int) : ImportResult()
+    data class Success(val name: String, val entryCount: Int, val notes: List<String> = emptyList()) : ImportResult()
     data class Failed(val message: String) : ImportResult()
 }
 
@@ -69,20 +76,21 @@ class DictionaryImporter(
                 total += rows.size
                 progress(total)
             }
-            parser.parse(files) { e ->
+            val info = parser.parse(files) { e ->
                 val key = e.headword.trim().lowercase(Locale.ROOT)
                 if (key.isEmpty()) return@parse
                 batch += DictEntryEntity(dictId = id, key = key, headword = e.headword.trim(), html = e.html)
                 if (batch.size >= IMPORT_BATCH) flush()
             }
             flush()
+            total += parser.afterInsert(id, dao)
             db.withTransaction {
                 if (replace) dao.getByName(name)?.let { dao.deleteDictionary(it.id) }
                 dao.markComplete(id, name, total)
             }
             committed = true
             afterCommit()
-            ImportResult.Success(name, total)
+            ImportResult.Success(name, total, info.notes)
         } catch (e: CancellationException) {
             if (!committed) withContext(NonCancellable) { dao.deleteDictionary(id) }
             throw e

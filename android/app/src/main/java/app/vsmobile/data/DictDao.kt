@@ -15,6 +15,13 @@ interface DictDao {
     @Query("SELECT * FROM dict_entries WHERE dictId = :dictId AND `key` = :key ORDER BY id")
     suspend fun entries(dictId: Long, key: String): List<DictEntryEntity>
 
+    /** Like [entries], restricted to rows with id <= [maxId] (the rows that existed at some earlier point). */
+    @Query("SELECT * FROM dict_entries WHERE dictId = :dictId AND `key` = :key AND id <= :maxId ORDER BY id")
+    suspend fun entriesUpTo(dictId: Long, key: String, maxId: Long): List<DictEntryEntity>
+
+    @Query("SELECT MAX(id) FROM dict_entries WHERE dictId = :dictId")
+    suspend fun maxEntryId(dictId: Long): Long?
+
     @Query("SELECT * FROM dictionaries WHERE complete = 1 ORDER BY name")
     fun observeComplete(): Flow<List<DictionaryEntity>>
 
