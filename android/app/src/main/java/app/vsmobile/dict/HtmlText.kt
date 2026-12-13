@@ -1,6 +1,6 @@
 package app.vsmobile.dict
 
-private val BLOCK_TAG = Regex("<\\s*/?\\s*(br|p|ol|ul|li|div)\\b[^>]*>", RegexOption.IGNORE_CASE)
+private val BLOCK_TAG = Regex("<\\s*/?\\s*(br|hr|p|ol|ul|li|div)\\b[^>]*>", RegexOption.IGNORE_CASE)
 private val SCRIPT_STYLE = Regex("<\\s*(script|style)\\b[^>]*>.*?<\\s*/\\s*\\1\\s*>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
 private val ANY_TAG = Regex("<[^>]*>")
 private val ENTITY = Regex("&(#x[0-9a-fA-F]+|#[0-9]+|[a-zA-Z]+);")

@@ -16,6 +16,8 @@ import java.util.zip.ZipInputStream
  */
 object NamePeek {
     private const val LIMIT = 64 * 1024
+    private const val MAX_ZIP_BYTES = 8L * 1024 * 1024
+    private const val MAX_ZIP_ENTRIES = 16
 
     /** Blocking: call off the main thread. [open] returns a fresh stream for a picked file name. */
     fun peek(plan: ImportPlan, open: (String) -> InputStream): String {
@@ -58,14 +60,23 @@ object NamePeek {
         return null
     }
 
+    /** Gives up (null, so the base name is used) after [MAX_ZIP_ENTRIES] entries or [MAX_ZIP_BYTES] of compressed input. */
     private fun yomitanTitle(raw: InputStream): String? {
-        val z = ZipInputStream(raw)
-        while (true) {
+        var read = 0L
+        val limited = object : java.io.FilterInputStream(raw) {
+            override fun read(): Int = super.read().also { if (it >= 0) count(1) }
+            override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, len).also { if (it > 0) count(it) }
+            fun count(n: Int) { read += n; if (read > MAX_ZIP_BYTES) throw java.io.IOException("too far") }
+        }
+        val z = ZipInputStream(limited)
+        var entries = 0
+        while (entries++ < MAX_ZIP_ENTRIES) {
             val e = z.nextEntry ?: return null
             if (!e.isDirectory && e.name.substringAfterLast('/').equals("index.json", ignoreCase = true)) {
                 val obj = Json.parseToJsonElement(readChars(InputStreamReader(z, Charsets.UTF_8)).removePrefix("\uFEFF")) as? JsonObject
                 return (obj?.get("title") as? JsonPrimitive)?.contentOrNull
             }
         }
+        return null
     }
 }

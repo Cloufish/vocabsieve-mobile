@@ -23,11 +23,13 @@ class JsonDictParser(private val onElementParsed: () -> Unit = {}) : DictionaryP
         files.getValue(name)().use { stream ->
             val t = Tokenizer(BufferedReader(InputStreamReader(stream, Charsets.UTF_8), 1 shl 16))
             t.skipBom()
+            var entryNo = 0
             when (t.skipWs()) {
                 '{' -> {
                     t.read()
                     if (t.skipWs() == '}') return@use
                     while (true) {
+                        t.entry = ++entryNo
                         if (t.skipWs() != '"') throw ImportException("Invalid JSON: expected a headword string")
                         val key = Json.decodeFromString<String>(t.rawValue())
                         if (t.skipWs() != ':') throw ImportException("Invalid JSON: expected ':'")
@@ -45,7 +47,7 @@ class JsonDictParser(private val onElementParsed: () -> Unit = {}) : DictionaryP
                     t.read()
                     if (t.skipWs() == ']') return@use
                     while (true) {
-                        t.skipWs()
+                        t.skipWs(); t.entry = ++entryNo
                         val obj = parseElement(t.rawValue()) as? JsonObject
                         if (obj != null) {
                             val word = KEYS_WORD.firstNotNullOfOrNull { (obj[it] as? JsonPrimitive)?.contentOrNull }
@@ -81,6 +83,8 @@ class JsonDictParser(private val onElementParsed: () -> Unit = {}) : DictionaryP
 
     /** Character-level reader that can isolate the raw text of one JSON value. */
     private class Tokenizer(private val r: Reader) {
+        /** 1-based number of the entry being read, for messages. */
+        var entry = 0
         private var peeked = -2
 
         fun read(): Int = if (peeked != -2) peeked.also { peeked = -2 } else r.read()
@@ -104,6 +108,7 @@ class JsonDictParser(private val onElementParsed: () -> Unit = {}) : DictionaryP
             var depth = 0
             var inString = false
             while (true) {
+                if (sb.length > MAX_VALUE_CHARS) throw ImportException("JSON: value too large near entry $entry")
                 val c = peek()
                 if (c < 0) { if (depth == 0 && !inString && sb.isNotEmpty()) break; throw ImportException("Invalid JSON: unexpected end of file") }
                 val ch = c.toChar()
@@ -126,6 +131,7 @@ class JsonDictParser(private val onElementParsed: () -> Unit = {}) : DictionaryP
     }
 
     private companion object {
+        const val MAX_VALUE_CHARS = 1 shl 20
         val KEYS_WORD = listOf("word", "term", "headword")
         val KEYS_DEF = listOf("definition", "meaning", "definitions")
     }

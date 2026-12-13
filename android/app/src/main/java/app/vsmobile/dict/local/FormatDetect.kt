@@ -14,8 +14,8 @@ class ImportPlan(
 class Detection(val plans: List<ImportPlan>, val skipped: List<String>)
 
 object FormatDetect {
-    private val compoundExtensions = listOf(".dict.dz", ".idx.gz", ".syn.dz", ".dsl.dz")
-    private val starDictExtensions = setOf(".ifo", ".idx", ".idx.gz", ".dict", ".dict.dz", ".syn", ".syn.dz")
+    private val compoundExtensions = listOf(".dict.dz", ".idx.gz", ".syn.dz", ".syn.gz", ".dsl.dz")
+    private val starDictExtensions = setOf(".ifo", ".idx", ".idx.gz", ".dict", ".dict.dz", ".syn", ".syn.dz", ".syn.gz")
 
     private class Item(val name: String, val base: String, val ext: String) {
         val key get() = base.lowercase()

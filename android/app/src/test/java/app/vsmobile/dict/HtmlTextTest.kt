@@ -18,4 +18,9 @@ class HtmlTextTest {
     @Test fun scriptAndStyleContentsAreRemoved() {
         assertEquals("a b", htmlToPlain("a <script>alert('x')</script><style>p{}</style>b").replace("  ", " "))
     }
+
+    @Test fun hrIsALineBreak() {
+        assertEquals("a\nb", htmlToPlain("a<hr>b"))
+        assertEquals("one\ntwo", htmlToPlain("<div>one</div><hr><div>two</div>"))
+    }
 }

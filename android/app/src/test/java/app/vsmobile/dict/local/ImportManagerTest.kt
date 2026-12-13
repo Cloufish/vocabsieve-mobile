@@ -107,4 +107,21 @@ class ImportManagerTest {
         manager.clearMessage(manager.message.value!!)
         assertNull(manager.message.value)
     }
+
+    @Test fun anyThrowableIsPostedNotSwallowed() {
+        val p = object : DictionaryParser {
+            override val format = "x"
+            override suspend fun parse(files: ImportFiles, emit: suspend (DictEntry) -> Unit): ParsedInfo = throw StackOverflowError()
+        }
+        manager.enqueue("S", p, noFiles, false)
+        await("message") { manager.message.value != null }
+        assertTrue(manager.message.value!!.startsWith("Import failed"))
+        await("queue drained") { manager.jobs.value.isEmpty() }
+        assertEquals(0, rows())
+    }
+
+    @Test fun postMessageIsSharedWithImportOutcomes() {
+        manager.postMessage("An import was interrupted \u2014 please import it again")
+        assertEquals("An import was interrupted \u2014 please import it again", manager.message.value)
+    }
 }

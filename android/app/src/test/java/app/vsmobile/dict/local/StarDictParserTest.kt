@@ -182,4 +182,16 @@ class StarDictParserTest {
         val e = parse(files("t.ifo" to ifo(count = 1, sts = "mWm"), "t.idx" to b.idx, "t.dict" to b.dict)).first
         assertEquals("ok", e.single().html)
     }
+
+    @Test fun gzippedSynonymFiles() {
+        val b = build(words)
+        val syn = ByteArrayOutputStream().also {
+            it.write("Häuser".toByteArray()); it.write(0); DataOutputStream(it).writeInt(0)
+        }.toByteArray()
+        for (ext in listOf("t.syn.dz", "t.syn.gz")) {
+            val e = parse(files("t.ifo" to ifo(count = 3), "t.idx" to b.idx, "t.dict" to b.dict, ext to gz(syn))).first
+            assertEquals(ext, 4, e.size)
+            assertTrue(ext, e.any { it.headword == "Häuser" })
+        }
+    }
 }

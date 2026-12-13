@@ -60,4 +60,14 @@ class NamePeekTest {
         val boom = NamePeek.peek(ImportPlan("stardict", { error("x") }, listOf("x.ifo"), "base")) { throw IOException("gone") }
         assertEquals("base", boom)
     }
+
+    @Test fun yomitanGivesUpAfterSixteenEntriesBeforeIndex() {
+        val zip = ByteArrayOutputStream().also { o ->
+            ZipOutputStream(o).use { z ->
+                for (i in 0 until 20) { z.putNextEntry(ZipEntry("term_bank_$i.json")); z.write("[]".toByteArray()); z.closeEntry() }
+                z.putNextEntry(ZipEntry("index.json")); z.write("""{"title":"Late"}""".toByteArray()); z.closeEntry()
+            }
+        }.toByteArray()
+        assertEquals("base", peek("yomitan", "b.zip" to zip))
+    }
 }

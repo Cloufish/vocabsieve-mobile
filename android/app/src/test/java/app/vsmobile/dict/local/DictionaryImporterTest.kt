@@ -176,4 +176,70 @@ class DictionaryImporterTest {
         assertEquals(1, count("dictionaries"))
         assertEquals(3, count("dict_entries"))
     }
+
+    @Test fun outOfMemoryLeavesNoRowAndReportsAMessage() = runBlocking {
+        val p = object : DictionaryParser {
+            override val format = "x"
+            override suspend fun parse(files: ImportFiles, emit: suspend (DictEntry) -> Unit): ParsedInfo {
+                for (i in 0 until 600) emit(DictEntry("n$i", "x"))
+                throw OutOfMemoryError("heap")
+            }
+        }
+        assertEquals(ImportResult.Failed("Not enough memory to import this dictionary"), importer.import("D", p, noFiles, false) {})
+        assertEquals(0, count("dictionaries"))
+        assertEquals(0, count("dict_entries"))
+    }
+
+    @Test fun zeroEntriesFailsAndLeavesNothing() = runBlocking {
+        val r = importer.import("D", FakeParser(emptyList()), noFiles, false) {}
+        assertEquals(ImportResult.Failed("No entries found \u2014 check the file format"), r)
+        assertEquals(0, count("dictionaries"))
+        // A replace of zero entries must keep the installed one.
+        importer.import("E", FakeParser(entries(2)), noFiles, false) {}
+        assertTrue(importer.import("E", FakeParser(listOf(DictEntry("  ", "x"))), noFiles, true) {} is ImportResult.Failed)
+        assertEquals(2, dao.getByName("E")!!.entryCount)
+    }
+
+    @Test fun blankHtmlEntriesAreSkippedAndHugeOnesTruncated() = runBlocking {
+        val huge = "y".repeat((1 shl 20) + 500)
+        val r = importer.import("D", FakeParser(listOf(DictEntry("a", "  "), DictEntry("b", "ok"), DictEntry("c", huge))), noFiles, false) {}
+        assertEquals(2, (r as ImportResult.Success).entryCount)
+        val id = dao.getByName("D")!!.id
+        assertEquals(0, dao.entries(id, "a").size)
+        val c = dao.entries(id, "c").single().html
+        assertEquals((1 shl 20) + 1, c.length)
+        assertTrue(c.endsWith("\u2026"))
+    }
+
+    @Test fun cleanupReturnsHowManyWereRemoved() = runBlocking {
+        dao.insertDictionary(DictionaryEntity(name = "x\u00001", format = "f", entryCount = 0, importedAt = 1, complete = false))
+        dao.insertDictionary(DictionaryEntity(name = "x\u00002", format = "f", entryCount = 0, importedAt = 1, complete = false))
+        assertEquals(2, dao.cleanupIncomplete())
+        assertEquals(0, dao.cleanupIncomplete())
+    }
+
+    @Test fun vacuumIsIssuedAfterReplaceCommits() = runBlocking {
+        val seen = mutableListOf<String>()
+        val spy = DictionaryImporter(db, dao, compactor = DbCompactor { seen += it })
+        spy.import("D", FakeParser(entries(3)), noFiles, false) {}
+        assertEquals(emptyList<String>(), seen)
+        spy.import("D", FakeParser(entries(4)), noFiles, true) {}
+        assertEquals(listOf("VACUUM"), seen)
+    }
+
+    /** Robolectric's SQLite reclaims pages by itself, so page counts can't show it; this checks the real statement runs and leaves a sound file. */
+    @Test fun realVacuumRunsOnAFileDatabaseAfterDelete() = runBlocking {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val fileDb = Room.databaseBuilder(ctx, AppDatabase::class.java, "vacuum-test.db").allowMainThreadQueries().build()
+        try {
+            val d = fileDb.dictDao()
+            val imp = DictionaryImporter(fileDb, d)
+            imp.import("D", FakeParser(List(2000) { DictEntry("w$it", "z".repeat(2000)) }), noFiles, false) {}
+            d.deleteDictionary(d.getByName("D")!!.id)
+            imp.compactor.vacuum()
+            assertEquals(false, imp.compactor.busy.value)
+            fileDb.openHelper.writableDatabase.query("PRAGMA integrity_check").use { it.moveToFirst(); assertEquals("ok", it.getString(0)) }
+            assertTrue(imp.import("E", FakeParser(entries(3)), noFiles, false) {} is ImportResult.Success)
+        } finally { fileDb.close(); ctx.deleteDatabase("vacuum-test.db") }
+    }
 }

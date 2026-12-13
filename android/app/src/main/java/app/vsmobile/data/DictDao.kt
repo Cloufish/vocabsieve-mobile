@@ -31,6 +31,9 @@ interface DictDao {
     @Query("DELETE FROM dictionaries WHERE id = :id")
     suspend fun deleteDictionary(id: Long)
 
+    @Query("SELECT COUNT(*) FROM dictionaries WHERE complete = 0")
+    suspend fun countIncomplete(): Int
+
     @Query("DELETE FROM dictionaries WHERE complete = 0")
     suspend fun deleteIncomplete()
 
@@ -38,5 +41,5 @@ interface DictDao {
     suspend fun markComplete(id: Long, name: String, count: Int)
 }
 
-/** Removes every dictionary left incomplete by a crash or kill (cascades to its entries). */
-suspend fun DictDao.cleanupIncomplete() = deleteIncomplete()
+/** Removes every dictionary left incomplete by a crash or kill (cascades to its entries); returns how many. */
+suspend fun DictDao.cleanupIncomplete(): Int = countIncomplete().also { deleteIncomplete() }

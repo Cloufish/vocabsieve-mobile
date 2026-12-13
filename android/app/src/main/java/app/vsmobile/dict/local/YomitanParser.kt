@@ -15,7 +15,7 @@ import java.util.zip.ZipInputStream
  * Yomitan / Yomichan v3 zip. Pass 1 stops at `index.json`; pass 2 is one sequential walk handling every
  * `term_bank_*.json` in archive order, one bank at a time (at most two opens, no re-inflating).
  */
-class YomitanParser : DictionaryParser {
+class YomitanParser(private val maxBankChars: Int = defaultMaxBankChars()) : DictionaryParser {
     override val format = "yomitan"
 
     override suspend fun parse(files: ImportFiles, emit: suspend (DictEntry) -> Unit): ParsedInfo {
@@ -44,7 +44,7 @@ class YomitanParser : DictionaryParser {
             while (true) {
                 val e = z.nextEntry ?: break
                 if (!e.isDirectory && isTermBank(e.name.substringAfterLast('/').lowercase())) {
-                    emitBank(readText(z, MAX_BANK_CHARS, "Yomitan term bank too large: ${e.name}"), emit)
+                    emitBank(readText(z, maxBankChars, "Yomitan term bank too large: ${e.name}"), emit)
                 }
             }
         }
@@ -118,9 +118,11 @@ class YomitanParser : DictionaryParser {
     private fun escape(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
     private companion object {
-        const val MAX_BANK_CHARS = 64 * 1024 * 1024
         const val MAX_INDEX_CHARS = 1024 * 1024
         const val MAX_DEPTH = 100
         val KEEP_TAGS = setOf("ul", "ol", "li", "div", "span", "ruby", "rt", "table", "tr", "td", "th", "i", "b")
     }
 }
+
+/** A bank is held as a String (2 bytes a char) and then as a JSON tree, so allow it about 1/16 of the heap. */
+private fun defaultMaxBankChars(): Int = minOf(64L * 1024 * 1024, Runtime.getRuntime().maxMemory() / 16 / 2).toInt()

@@ -48,6 +48,7 @@ class DictionaryImporter(
     private val now: () -> Long = System::currentTimeMillis,
     /** Test seam: runs right after the final transaction commits, where a cancellation may land. */
     private val afterCommit: suspend () -> Unit = {},
+    val compactor: DbCompactor = DbCompactor(db),
 ) {
     private val mutex = Mutex()
 
@@ -78,25 +79,38 @@ class DictionaryImporter(
             }
             val info = parser.parse(files) { e ->
                 val key = e.headword.trim().lowercase(Locale.ROOT)
-                if (key.isEmpty()) return@parse
-                batch += DictEntryEntity(dictId = id, key = key, headword = e.headword.trim(), html = e.html)
+                if (key.isEmpty() || e.html.isBlank()) return@parse
+                // A row must fit a CursorWindow (2 MiB) when read back.
+                val html = if (e.html.length > MAX_ENTRY_HTML) e.html.substring(0, MAX_ENTRY_HTML) + "…" else e.html
+                batch += DictEntryEntity(dictId = id, key = key, headword = e.headword.trim(), html = html)
                 if (batch.size >= IMPORT_BATCH) flush()
             }
             flush()
             total += parser.afterInsert(id, dao)
+            if (total == 0) throw ImportException("No entries found — check the file format")
+            var replacedOld = false
             db.withTransaction {
-                if (replace) dao.getByName(name)?.let { dao.deleteDictionary(it.id) }
+                if (replace) dao.getByName(name)?.let { dao.deleteDictionary(it.id); replacedOld = true }
                 dao.markComplete(id, name, total)
             }
             committed = true
+            if (replacedOld) compactor.vacuum()
             afterCommit()
             ImportResult.Success(name, total, info.notes)
         } catch (e: CancellationException) {
             if (!committed) withContext(NonCancellable) { dao.deleteDictionary(id) }
             throw e
-        } catch (e: Exception) {
+        } catch (t: Throwable) {
             if (!committed) withContext(NonCancellable) { dao.deleteDictionary(id) }
-            ImportResult.Failed((e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName).take(300))
+            when {
+                t is OutOfMemoryError -> ImportResult.Failed("Not enough memory to import this dictionary")
+                t is Exception -> ImportResult.Failed((t.message?.takeIf { it.isNotBlank() } ?: t.javaClass.simpleName).take(300))
+                else -> throw t
+            }
         }
+    }
+
+    private companion object {
+        const val MAX_ENTRY_HTML = 1 shl 20
     }
 }

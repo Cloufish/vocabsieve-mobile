@@ -88,4 +88,12 @@ class YomitanParserTest {
         assertEquals(true, html.endsWith("<li>ok</li></ol>"))
         assertEquals(101, Regex("<span>").findAll(html).count())
     }
+
+    @Test fun bankAboveTheMemoryCapIsRejectedWithTheUsualMessage() {
+        val bytes = zip("index.json" to INDEX, "term_bank_1.json" to """[["a","","","",0,["${"x".repeat(200)}"],0,""]]""")
+        try {
+            runBlocking { YomitanParser(maxBankChars = 100).parse(mapOf("d.zip" to { ByteArrayInputStream(bytes) })) {} }
+            fail()
+        } catch (e: ImportException) { assertEquals("Yomitan term bank too large: term_bank_1.json", e.message) }
+    }
 }

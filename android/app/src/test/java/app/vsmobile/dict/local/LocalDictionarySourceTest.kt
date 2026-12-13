@@ -43,7 +43,7 @@ class LocalDictionarySourceTest {
     @Test fun combinesSameKeyInInsertionOrder() = runBlocking {
         val id = dict("D", true, "Bank" to "<p>bench</p>", "bank" to "<p>bank</p>", "Tisch" to "t")
         val r = LocalDictionarySource("D", id, dao).lookup("bank")
-        assertEquals(LookupResult.Found("D", listOf(Definition("Bank", "<p>bench</p><hr><p>bank</p>"))), r)
+        assertEquals(LookupResult.Found("D", listOf(Definition("Bank", "<div><p>bench</p></div><hr><div><p>bank</p></div>"))), r)
     }
 
     @Test fun notFound() = runBlocking {
@@ -87,5 +87,18 @@ class LocalDictionarySourceTest {
         dict("Wiktionary (English)", true, "bank" to "x")
         val reg = DictionaryRegistry(listOf(Fake("Wiktionary (English)")), dao)
         assertTrue(reg.sources().getValue("Wiktionary (English)") is Fake)
+    }
+
+    @Test fun combinedPartsStaySeparateInPlainText() = runBlocking {
+        val id = dict("D", true, "bank" to "bench", "bank" to "money")
+        val r = LocalDictionarySource("D", id, dao).lookup("bank") as LookupResult.Found
+        assertEquals("bench\nmoney", app.vsmobile.dict.htmlToPlain(r.definitions.single().html))
+    }
+
+    @Test fun readFailureIsUnavailableNotACrash() = runBlocking {
+        val broken = object : DictDao by dao {
+            override suspend fun entries(dictId: Long, key: String): List<DictEntryEntity> = throw android.database.sqlite.SQLiteException("disk")
+        }
+        assertEquals(LookupResult.Unavailable("D", "Dictionary read failed"), LocalDictionarySource("D", 1, broken).lookup("bank"))
     }
 }

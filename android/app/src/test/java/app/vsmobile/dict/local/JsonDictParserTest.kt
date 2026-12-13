@@ -69,4 +69,10 @@ class JsonDictParserTest {
         JsonDictParser().parse(mapOf("X.JSON" to { ByteArrayInputStream("""{"a":"b"}""".toByteArray()) })) { out += it }
         assertEquals(1, out.size)
     }
+
+    @Test fun hugeValueIsRejectedWithEntryNumber() {
+        val big = "x".repeat((1 shl 20) + 10)
+        try { parseJson("""{"a":"b","c":"$big"}"""); org.junit.Assert.fail() }
+        catch (e: ImportException) { assertEquals("JSON: value too large near entry 2", e.message) }
+    }
 }

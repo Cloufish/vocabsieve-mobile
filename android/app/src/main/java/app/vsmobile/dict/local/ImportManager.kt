@@ -3,6 +3,7 @@ package app.vsmobile.dict.local
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -10,6 +11,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicLong
 
 /** A queued or running import; [running] is true once the manager's consumer has picked it up. */
@@ -24,6 +26,9 @@ class ImportManager(private val appScope: CoroutineScope, private val importer: 
         var cancelled = false
         var handle: Job? = null
     }
+
+    /** Space-freeing after deletes and replaces; [DbCompactor.busy] tells the UI. */
+    val compactor: DbCompactor get() = importer.compactor
 
     private val lock = Any()
     private val nextId = AtomicLong(1)
@@ -68,9 +73,9 @@ class ImportManager(private val appScope: CoroutineScope, private val importer: 
     private suspend fun run(p: Pending) {
         val job = appScope.launch(start = CoroutineStart.LAZY) {
             try {
-                val result = importer.import(p.name, p.parser, p.files, p.replace) { n ->
+                val result = withContext(Dispatchers.IO) { importer.import(p.name, p.parser, p.files, p.replace) { n ->
                     _jobs.update { list -> list.map { if (it.id == p.id) it.copy(count = n) else it } }
-                }
+                } }
                 post(
                     when (result) {
                         is ImportResult.Success -> "Imported \"${result.name}\" (${result.entryCount} entries)" + result.notes.joinToString("") { " $it" }
@@ -79,8 +84,8 @@ class ImportManager(private val appScope: CoroutineScope, private val importer: 
                 )
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Exception) {
-                post("Import failed: ${e.message ?: e.javaClass.simpleName}")
+            } catch (e: Throwable) {
+                post("Import failed: ${e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName}")
             }
         }
         synchronized(lock) {
@@ -92,6 +97,9 @@ class ImportManager(private val appScope: CoroutineScope, private val importer: 
         job.join()
         synchronized(lock) { pending.remove(p.id); drop(p.id) }
     }
+
+    /** Posts a message through the same path as import outcomes (e.g. one found at app start). */
+    fun postMessage(text: String) = post(text)
 
     private fun post(text: String) { _message.update { old -> if (old == null) text else "$old\n$text" } }
 }

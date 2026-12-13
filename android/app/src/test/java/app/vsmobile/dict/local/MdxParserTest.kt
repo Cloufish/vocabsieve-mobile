@@ -223,6 +223,6 @@ class MdxLinkTest {
 
     @Test fun linkToMultipleEntriesCopiesEach() {
         val (_, src) = import(listOf("Bank" to "bench", "Bank" to "bank", "Bänke" to "@@@LINK=Bank"))
-        assertEquals("Bänke|bench<hr>bank", html(src, "bänke"))
+        assertEquals("Bänke|<div>bench</div><hr><div>bank</div>", html(src, "bänke"))
     }
 }

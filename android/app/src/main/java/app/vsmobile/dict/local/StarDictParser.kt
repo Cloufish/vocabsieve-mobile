@@ -25,14 +25,14 @@ class StarDictParser : DictionaryParser {
         val idx = find(".idx", ".idx.gz")
         val dict = find(".dict", ".dict.dz")
         if (ifo == null || idx == null || dict == null) throw ImportException("StarDict needs .ifo, .idx and .dict(.dz) files")
-        val syn = find(".syn")
+        val syn = find(".syn", ".syn.dz", ".syn.gz")
 
         val props = readIfo(ifo.second)
         val offsetBits = if (props["idxoffsetbits"] == "64") 64 else 32
         val sametype = props["sametypesequence"]?.trim()?.takeIf { it.isNotEmpty() }
 
         val recs = readIdx(idx.second, idx.first.endsWith(".gz", ignoreCase = true), offsetBits)
-        val synonyms = syn?.let { readSyn(it.second, recs.size) } ?: emptyMap()
+        val synonyms = syn?.let { readSyn(it.second, it.first.endsWith(".dz", ignoreCase = true) || it.first.endsWith(".gz", ignoreCase = true), recs.size) } ?: emptyMap()
 
         val byOffset = recs.sortedBy { it.offset } // stable, so equal offsets keep idx order
         var pos = 0L
@@ -90,10 +90,10 @@ class StarDictParser : DictionaryParser {
         return out
     }
 
-    private fun readSyn(open: () -> InputStream, count: Int): Map<Int, List<String>> {
+    private fun readSyn(open: () -> InputStream, gz: Boolean, count: Int): Map<Int, List<String>> {
         val map = HashMap<Int, MutableList<String>>()
         open().use { raw ->
-            val din = DataInputStream(BufferedInputStream(raw, 1 shl 16))
+            val din = DataInputStream(BufferedInputStream(if (gz) GZIPInputStream(raw, 1 shl 16) else raw, 1 shl 16))
             while (true) {
                 val word = readCString(din) ?: break
                 val target = try { din.readInt() } catch (_: EOFException) { break }
