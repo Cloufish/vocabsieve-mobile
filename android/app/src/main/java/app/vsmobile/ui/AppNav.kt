@@ -78,7 +78,7 @@ fun AppNav(container: AppContainer) {
                             "settings/sources" -> "Sources"
                             "settings/local" -> "Local resources"
                             "status" -> "Anki status"
-                            else -> "VocabSieve Mobile"
+                            else -> "VocabSieve"
                         },
                     )
                 },

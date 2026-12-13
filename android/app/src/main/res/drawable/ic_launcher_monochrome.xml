@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- VocabSieve Mobile mark: sound waves falling into a sieve; the gold wave is the word that gets caught. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:fillColor="#FF000000" android:pathData="M39,35 a2,2 0 0,1 4,0 V39 a2,2 0 0,1 -4,0 Z M45.5,31 a2,2 0 0,1 4,0 V43 a2,2 0 0,1 -4,0 Z M58.5,32 a2,2 0 0,1 4,0 V42 a2,2 0 0,1 -4,0 Z M65,35 a2,2 0 0,1 4,0 V39 a2,2 0 0,1 -4,0 Z" />
+    <path android:fillColor="#FF000000" android:pathData="M52,27 a2,2 0 0,1 4,0 V47 a2,2 0 0,1 -4,0 Z" />
+    <path android:fillColor="#FF000000" android:pathData="M28,51 H80 a2,2 0 0,1 0,4 H28 a2,2 0 0,1 0,-4 Z M80,52 H86.5 a1.5,1.5 0 0,1 0,3 H80 Z" />
+    <path android:fillColor="#FF000000" android:fillType="evenOdd" android:pathData="M30,55 H78 A24,22 0 0,1 30,55 Z M38.1,61 a1.9,1.9 0 1,0 3.8,0 a1.9,1.9 0 1,0 -3.8,0 M45.1,61 a1.9,1.9 0 1,0 3.8,0 a1.9,1.9 0 1,0 -3.8,0 M52.1,61 a1.9,1.9 0 1,0 3.8,0 a1.9,1.9 0 1,0 -3.8,0 M59.1,61 a1.9,1.9 0 1,0 3.8,0 a1.9,1.9 0 1,0 -3.8,0 M66.1,61 a1.9,1.9 0 1,0 3.8,0 a1.9,1.9 0 1,0 -3.8,0 M41.6,67 a1.9,1.9 0 1,0 3.8,0 a1.9,1.9 0 1,0 -3.8,0 M48.6,67 a1.9,1.9 0 1,0 3.8,0 a1.9,1.9 0 1,0 -3.8,0 M55.6,67 a1.9,1.9 0 1,0 3.8,0 a1.9,1.9 0 1,0 -3.8,0 M62.6,67 a1.9,1.9 0 1,0 3.8,0 a1.9,1.9 0 1,0 -3.8,0 M45.1,73 a1.9,1.9 0 1,0 3.8,0 a1.9,1.9 0 1,0 -3.8,0 M52.1,73 a1.9,1.9 0 1,0 3.8,0 a1.9,1.9 0 1,0 -3.8,0 M59.1,73 a1.9,1.9 0 1,0 3.8,0 a1.9,1.9 0 1,0 -3.8,0" />
+</vector>
