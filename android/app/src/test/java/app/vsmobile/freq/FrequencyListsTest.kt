@@ -114,6 +114,39 @@ class FrequencyListsTest {
         assertEquals(0, db.freqDao().wordCount())
     }
 
+
+    @Test fun apostropheWordsKeepTheirApostrophe() {
+        assertEquals(listOf("l'", "l"), parseFrequencyList(sequenceOf("l' 10", "l 5")).toList())
+    }
+
+    private fun endless(byte: Int, size: Int) = object : java.io.InputStream() {
+        var left = size
+        override fun read(): Int = if (left-- > 0) byte else -1
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (left <= 0) return -1
+            val n = minOf(len, left); java.util.Arrays.fill(b, off, off + n, byte.toByte()); left -= n; return n
+        }
+    }
+
+    @Test fun fiveMegabytesWithoutANewlineFailsFast() = runBlocking {
+        val r = lists.import("L", "de") { endless('a'.code, 5_000_000) }
+        assertEquals("Not a frequency list", r.exceptionOrNull()?.message)
+        assertTrue(lists.lists().first().isEmpty())
+    }
+
+    @Test fun nulBytesFailAndLeaveNothing() = runBlocking {
+        val r = lists.import("L", "de") { endless(0, 5_000_000) }
+        assertEquals("Not a frequency list", r.exceptionOrNull()?.message)
+        assertTrue(lists.lists().first().isEmpty())
+        assertEquals(0, db.freqDao().wordCount())
+    }
+
+    @Test fun mostlyBadLinesAfterTheFirstTwoHundredFail() = runBlocking {
+        val text = (1..300).joinToString("\n") { if (it > 100) "ab\uFFFDc $it" else "w$it 1" }
+        assertTrue(lists.import("L", "de", text(text)).isFailure)
+        assertTrue(lists.lists().first().isEmpty())
+    }
+
     // ---- rank ----
 
     @Test fun rankLemmatizesFirstOrLooksAtTheWord() = runBlocking {

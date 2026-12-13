@@ -21,6 +21,10 @@ const val NOT_A_LIST_MESSAGE = "Not a frequency list"
 const val NO_DOWNLOAD_MESSAGE = "No list to download for this language; import one"
 
 private const val BATCH = 5_000
+private const val MAX_WORDS = 1_000_000
+private const val MAX_LINES = 5_000_000
+private const val MAX_LINE = 1000
+private const val HEAD_CHARS = 1024
 private val SEPARATORS = Regex("[\t,; ]+")
 
 /**
@@ -33,7 +37,7 @@ fun parseFrequencyList(lines: Sequence<String>): Sequence<String> = sequence {
     for (raw in lines) {
         val line = raw.removePrefix("\uFEFF").trim()
         if (line.isEmpty() || line.startsWith("#")) continue
-        val fields = line.split(SEPARATORS).map { it.trim('"', '\'') }.filter { it.isNotEmpty() }
+        val fields = line.split(SEPARATORS).map { it.trim('"') }.filter { it.isNotEmpty() }
         var word = fields.firstOrNull() ?: continue
         val second = fields.getOrNull(1)
         if (word.all { it.isDigit() } && second != null && !second.all { it.isDigit() }) word = second
@@ -88,28 +92,48 @@ class FrequencyLists(private val db: AppDatabase, private val http: HttpStream) 
     }
 
     private suspend fun importStream(name: String, lang: String, input: InputStream): Int {
-        var total = 0
-        var bad = 0
-        val reader = input.bufferedReader(Charsets.UTF_8)
-        val counted = reader.lineSequence().map { line ->
-            total++
-            if (line.indexOf('\u0000') >= 0 || line.indexOf('\uFFFD') >= 0) bad++
-            line
-        }
+        // Read (and validate) everything before the transaction so a slow source never holds the database write lock.
+        val words = readWords(input)
         return db.withTransaction {
             dao.deleteByName(name)
             val id = dao.insertList(FreqList(name = name, lang = lang, words = 0))
-            var rank = 0
-            val batch = ArrayList<FreqWord>(BATCH)
-            for (word in parseFrequencyList(counted)) {
-                batch += FreqWord(id, word, ++rank)
-                if (batch.size == BATCH) { dao.insertWords(batch); batch.clear() }
+            words.chunked(BATCH).forEachIndexed { b, chunk ->
+                dao.insertWords(chunk.mapIndexed { i, w -> FreqWord(id, w, b * BATCH + i + 1) })
             }
-            if (batch.isNotEmpty()) dao.insertWords(batch)
-            if (rank == 0 || bad * 10 > total) throw IOException(NOT_A_LIST_MESSAGE) // rolls the transaction back
-            dao.setWordCount(id, rank)
-            rank
+            dao.setWordCount(id, words.size)
+            words.size
         }
+    }
+
+    /** Parsed words of at most [MAX_WORDS]; fails early with [NOT_A_LIST_MESSAGE] on content that is not text. */
+    private fun readWords(input: InputStream): List<String> {
+        val notAList = { IOException(NOT_A_LIST_MESSAGE) }
+        val reader = input.bufferedReader(Charsets.UTF_8)
+        reader.mark(HEAD_CHARS * 2)
+        val head = CharArray(HEAD_CHARS)
+        val n = reader.read(head)
+        if (n > 0 && head.indexOf('\u0000') in 0 until n) throw notAList()
+        reader.reset()
+        var total = 0
+        var bad = 0
+        val lines = generateSequence {
+            if (total >= MAX_LINES) return@generateSequence null
+            val sb = StringBuilder()
+            var c = reader.read()
+            if (c == -1) return@generateSequence null
+            while (c != -1 && c != '\n'.code) {
+                if (sb.length >= MAX_LINE) throw notAList()
+                sb.append(c.toChar())
+                c = reader.read()
+            }
+            total++
+            if (sb.indexOf("\u0000") >= 0 || sb.indexOf("\uFFFD") >= 0) bad++
+            if (total >= 200 && bad * 10 > total) throw notAList()
+            sb.toString()
+        }
+        val words = parseFrequencyList(lines).take(MAX_WORDS).toList()
+        if (words.isEmpty() || bad * 10 > total) throw notAList()
+        return words
     }
 
     suspend fun download(lang: String): Result<Int> {
