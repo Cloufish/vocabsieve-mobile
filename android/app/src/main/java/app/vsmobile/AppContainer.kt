@@ -46,6 +46,10 @@ private val Context.settingsDataStore by preferencesDataStore(name = "settings")
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
     private val dataStore = appContext.settingsDataStore
+
+    /** Settings → Misc → Reset settings. */
+    suspend fun resetSettings() = app.vsmobile.settings.resetSettings(dataStore)
+
     val playerSettings = PlayerSettings(dataStore)
     val interfaceSettings = InterfaceSettings(dataStore)
     val appScope = CoroutineScope(
@@ -80,7 +84,7 @@ class AppContainer(context: Context) {
         appScope.launch(Dispatchers.IO) { runCatching { File(appContext.filesDir, "lang").deleteRecursively() } }
     }
 
-    private val httpGet = HttpUrlGet()
+    val httpGet = HttpUrlGet()
     val libraryRepository = LibraryRepository(appContext, playerSettings, ready::await)
     val database = Room.databaseBuilder(appContext, AppDatabase::class.java, "vsmobile.db")
         .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)

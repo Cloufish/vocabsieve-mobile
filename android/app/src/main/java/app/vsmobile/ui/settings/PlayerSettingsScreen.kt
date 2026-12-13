@@ -47,6 +47,7 @@ fun PlayerSettingsScreen(settings: PlayerSettings, miningSettings: MiningSetting
     var skip by remember(prefs.skipSeconds) { mutableFloatStateOf(prefs.skipSeconds.toFloat()) }
     var speed by remember(prefs.defaultSpeed) { mutableFloatStateOf(prefs.defaultSpeed) }
     var lastN by remember(mining.lastNSeconds) { mutableFloatStateOf(mining.lastNSeconds.toFloat()) }
+    var clipPadding by remember(mining.clipPaddingMs) { mutableFloatStateOf(mining.clipPaddingMs.toFloat()) }
 
     Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Library folders", style = MaterialTheme.typography.titleMedium)
@@ -117,5 +118,15 @@ fun PlayerSettingsScreen(settings: PlayerSettings, miningSettings: MiningSetting
             valueRange = 5f..60f,
             steps = 54,
         )
+
+        Text("Clip padding: ${clipPadding.roundToInt()} ms")
+        Slider(
+            value = clipPadding,
+            onValueChange = { clipPadding = (it / 50).roundToInt() * 50f },
+            onValueChangeFinished = { scope.launch { miningSettings.setClipPaddingMs(clipPadding.roundToInt()) } },
+            valueRange = 0f..1000f,
+            steps = 19,
+        )
+        Text("Extra audio kept before and after a mined sentence.", style = MaterialTheme.typography.bodySmall)
     }
 }

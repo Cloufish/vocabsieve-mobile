@@ -145,8 +145,8 @@ class MiningDeps(
     val plainLemma: suspend (profile: MiningProfile, word: String) -> String?,
     val lookup: suspend (profile: MiningProfile, names: List<String>, word: String, tokens: List<String>, policy: LemmaPolicy, useLemma: Boolean) -> List<LookupResult>,
     val cut: (startMs: Long, endMs: Long, out: OutputStream) -> ClipResult,
-    /** Decodes the cover and writes it as jpg at the given quality; null when that is not possible. */
-    val prepareCover: suspend (coverUri: String, quality: Int) -> File?,
+    /** Decodes the cover and writes it in [format] (jpg, png or webp) at the given quality; null when that is not possible. */
+    val prepareCover: suspend (coverUri: String, format: String, quality: Int) -> File?,
     val outbox: MiningOutbox,
     val bookPrefs: BookPrefsDao,
     val deckNames: suspend () -> List<String>?,
@@ -429,7 +429,7 @@ class MiningViewModel(
         val coverUri = request.book.coverUri
         val image = if (s.image == ImageChoice.Cover && coverUri != null && anki.fields.image.isNotEmpty()) {
             try {
-                deps.prepareCover(coverUri, s.prefs.imageQuality.let { q -> if (q < 0) 90 else q })
+                deps.prepareCover(coverUri, s.prefs.imageFormat, s.prefs.imageQuality.let { q -> if (q < 0) 90 else q })
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

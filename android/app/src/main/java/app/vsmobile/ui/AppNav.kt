@@ -50,7 +50,10 @@ import app.vsmobile.ui.library.LibraryViewModel
 import app.vsmobile.ui.player.PlayerScreen
 import app.vsmobile.anki.AddContentApiGateway
 import app.vsmobile.ui.settings.AnkiSettingsScreen
+import app.vsmobile.ui.settings.GeneralScreen
 import app.vsmobile.ui.settings.InterfaceScreen
+import app.vsmobile.ui.settings.MiscScreen
+import app.vsmobile.ui.settings.NetworkScreen
 import app.vsmobile.ui.settings.PlayerSettingsScreen
 import app.vsmobile.ui.settings.BUILT_IN_NAMES
 import app.vsmobile.ui.settings.LocalResourcesScreen
@@ -60,6 +63,7 @@ import app.vsmobile.ui.settings.SettingsHome
 import app.vsmobile.ui.profiles.ProfileEditDialog
 import app.vsmobile.ui.profiles.ProfileSwitcher
 import app.vsmobile.ui.profiles.ProfilesScreen
+import app.vsmobile.dict.LingvaSource
 import app.vsmobile.settings.Profile
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -129,6 +133,9 @@ fun AppNav(container: AppContainer) {
                             "settings/player" -> "Player settings"
                             "settings/anki" -> "Anki settings"
                             "settings/interface" -> "Interface"
+                            "settings/general" -> "General"
+                            "settings/network" -> "Network"
+                            "settings/misc" -> "Misc"
                             "settings/sources" -> "Sources"
                             "settings/local" -> "Local resources"
                             "settings/profiles" -> "Profiles"
@@ -186,11 +193,26 @@ fun AppNav(container: AppContainer) {
                     onOpenPlayer = { nav.navigate("settings/player") },
                     onOpenAnki = { nav.navigate("settings/anki") },
                     onOpenInterface = { nav.navigate("settings/interface") },
+                    onOpenGeneral = { nav.navigate("settings/general") },
+                    onOpenNetwork = { nav.navigate("settings/network") },
+                    onOpenMisc = { nav.navigate("settings/misc") },
                     onOpenSources = { nav.navigate("settings/sources") },
                     onOpenLocalResources = { nav.navigate("settings/local") },
                 )
             }
             composable("settings/interface") { InterfaceScreen(container.interfaceSettings, container.miningSettings) }
+            composable("settings/general") {
+                GeneralScreen(container.miningSettings, activeProfile, onOpenProfiles = { nav.navigate("settings/profiles") })
+            }
+            composable("settings/network") {
+                NetworkScreen(
+                    container.miningSettings, activeProfile,
+                    testLingva = { url, lang -> LingvaSource(container.httpGet) { url }.lookup("Haus", lang) },
+                )
+            }
+            composable("settings/misc") {
+                MiscScreen(container.miningSettings, onReset = container::resetSettings, onMessage = showMessage)
+            }
             composable("settings/sources") {
                 val names = remember { container.dictionaryRegistry.installed.map { l -> l.map { it.name } } }
                 SourcesScreen(container.miningSettings, names, BUILT_IN_NAMES, profileName = activeProfile?.name)

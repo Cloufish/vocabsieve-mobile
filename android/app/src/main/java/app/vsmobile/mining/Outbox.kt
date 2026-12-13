@@ -65,7 +65,7 @@ class Outbox(
         val sendable = ankiEnabled()
         // A note that is never sent (Anki off) keeps no media: the files would stay forever.
         val audioName = draft.clipFile?.takeIf { sendable }?.let { "vsm_$createdAt.mp3" }
-        val imageName = draft.imageFile?.takeIf { sendable }?.let { "vsm_$createdAt.jpg" }
+        val imageName = draft.imageFile?.takeIf { sendable }?.let { "vsm_$createdAt.${it.extension.ifEmpty { "jpg" }}" }
         val (audioPath, imagePath) = withContext(Dispatchers.IO) {
             files.mkdirs()
             val prefix = "$createdAt-${UUID.randomUUID().toString().take(8)}"

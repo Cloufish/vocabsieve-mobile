@@ -28,7 +28,11 @@ data class MiningPrefs(
     val webLookupPattern: String = "https://en.wiktionary.org/wiki/@@@@#German",
     val allowEditDefinitions: Boolean = true,
     val imageQuality: Int = -1,
+    /** `jpg`, `png` or `webp`. */
+    val imageFormat: String = "jpg",
 )
+
+val IMAGE_FORMATS = listOf("jpg", "png", "webp")
 
 class MiningSettings(private val dataStore: DataStore<Preferences>) {
     private val cachedLingva = MutableStateFlow(MiningPrefs().lingvaUrl)
@@ -47,6 +51,7 @@ class MiningSettings(private val dataStore: DataStore<Preferences>) {
     private fun webPatternKey(id: String?) = stringPreferencesKey(profileKey(id, "mining_web_lookup_pattern"))
     private fun allowEditKey(id: String?) = booleanPreferencesKey(profileKey(id, "mining_allow_edit_definitions"))
     private fun imageQualityKey(id: String?) = intPreferencesKey(profileKey(id, "mining_image_quality"))
+    private fun imageFormatKey(id: String?) = stringPreferencesKey(profileKey(id, "mining_image_format"))
 
     val prefs: Flow<MiningPrefs> = dataStore.data.map { p ->
         val d = MiningPrefs()
@@ -65,6 +70,7 @@ class MiningSettings(private val dataStore: DataStore<Preferences>) {
             webLookupPattern = p[webPatternKey(id)] ?: d.webLookupPattern,
             allowEditDefinitions = p[allowEditKey(id)] ?: d.allowEditDefinitions,
             imageQuality = p[imageQualityKey(id)] ?: d.imageQuality,
+            imageFormat = p[imageFormatKey(id)]?.takeIf { it in IMAGE_FORMATS } ?: d.imageFormat,
         )
     }
 
@@ -113,6 +119,7 @@ class MiningSettings(private val dataStore: DataStore<Preferences>) {
     suspend fun setWebLookupPattern(s: String) = set(::webPatternKey, s)
     suspend fun setAllowEditDefinitions(b: Boolean) = set(::allowEditKey, b)
     suspend fun setImageQuality(n: Int) = set(::imageQualityKey, n)
+    suspend fun setImageFormat(f: String) = set(::imageFormatKey, f.takeIf { it in IMAGE_FORMATS } ?: MiningPrefs().imageFormat)
 
     private fun splitList(s: String): List<String> = s.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
 }

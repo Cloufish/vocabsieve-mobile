@@ -1,8 +1,6 @@
 package app.vsmobile.ui.mining
 
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -18,8 +16,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
-
-private const val MAX_COVER_EDGE = 1600
 
 /** Builds the sheet's view model from the app's singletons. */
 class MiningViewModelFactory(
@@ -58,7 +54,7 @@ class MiningViewModelFactory(
                     start, end, out,
                 )
             },
-            prepareCover = { uri, quality -> withContext(Dispatchers.IO) { writeCover(uri, quality, File(clips, "cover.jpg")) } },
+            prepareCover = { uri, format, quality -> withContext(Dispatchers.IO) { writeCover(appContext.contentResolver, uri, format, quality, clips) } },
             outbox = object : MiningOutbox {
                 override suspend fun enqueue(draft: app.vsmobile.mining.NoteDraft, anki: AnkiPrefs, deck: String, allowDuplicate: Boolean, profileId: String?) =
                     container.outbox.enqueue(draft, anki, deck, allowDuplicate, profileId)
@@ -73,20 +69,5 @@ class MiningViewModelFactory(
             openNote = { id -> container.ankiConnect.guiBrowse("nid:$id") },
             clipFile = File(clips, "current.mp3"),
         )
-    }
-
-    private fun writeCover(uri: String, quality: Int, dst: File): File? {
-        val resolver = appContext.contentResolver
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        resolver.openInputStream(Uri.parse(uri))?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return null
-        var sample = 1
-        while (bounds.outWidth / sample > MAX_COVER_EDGE || bounds.outHeight / sample > MAX_COVER_EDGE) sample *= 2
-        val bitmap = resolver.openInputStream(Uri.parse(uri))?.use {
-            BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
-        } ?: return null
-        dst.parentFile?.mkdirs()
-        val ok = dst.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, quality.coerceIn(1, 100), it) }
-        bitmap.recycle()
-        return dst.takeIf { ok }
     }
 }

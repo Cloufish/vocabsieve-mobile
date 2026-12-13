@@ -15,6 +15,9 @@ fun SettingsHome(
     onOpenPlayer: () -> Unit,
     onOpenAnki: () -> Unit,
     onOpenInterface: () -> Unit,
+    onOpenGeneral: () -> Unit,
+    onOpenNetwork: () -> Unit,
+    onOpenMisc: () -> Unit,
     onOpenSources: () -> Unit,
     onOpenLocalResources: () -> Unit,
     modifier: Modifier = Modifier,
@@ -28,15 +31,18 @@ fun SettingsHome(
             modifier = Modifier.clickable(onClick = onOpenProfiles),
         )
         HorizontalDivider()
-        ListItem(headlineContent = { Text("Player") }, modifier = Modifier.clickable(onClick = onOpenPlayer))
-        HorizontalDivider()
-        ListItem(headlineContent = { Text("Anki") }, modifier = Modifier.clickable(onClick = onOpenAnki))
-        HorizontalDivider()
-        ListItem(headlineContent = { Text("Interface") }, modifier = Modifier.clickable(onClick = onOpenInterface))
-        HorizontalDivider()
-        ListItem(headlineContent = { Text("Sources") }, modifier = Modifier.clickable(onClick = onOpenSources))
-        HorizontalDivider()
-        ListItem(headlineContent = { Text("Manage local resources") }, modifier = Modifier.clickable(onClick = onOpenLocalResources))
-        HorizontalDivider()
+        for ((label, open) in listOf(
+            "General" to onOpenGeneral,
+            "Sources" to onOpenSources,
+            "Anki" to onOpenAnki,
+            "Network" to onOpenNetwork,
+            "Interface" to onOpenInterface,
+            "Misc" to onOpenMisc,
+            "Player" to onOpenPlayer,
+            "Manage local resources" to onOpenLocalResources,
+        )) {
+            ListItem(headlineContent = { Text(label) }, modifier = Modifier.clickable(onClick = open))
+            HorizontalDivider()
+        }
     }
 }
