@@ -1,2 +1,3 @@
 Lemma data (assets/lemmas-de.bin, lemmas-fr.bin, lemmas-es.bin, lemmas-it.bin, lemmas-ru.bin): lemmatization-lists by Michal Boleslav Měchura, Open Database License (ODbL) v1.0, https://github.com/michmech/lemmatization-lists
 Each file is a filtered, lowercased-form, re-sorted derivative of lemmatization-<code>.txt (de, fr, es, it, ru); they are made available under the same ODbL v1.0 (https://opendatacommons.org/licenses/odbl/1-0/).
+Frequency lists (downloaded on request, not shipped): FrequencyWords by Hermit Dave, https://github.com/hermitdave/FrequencyWords, content/2018/<code>/<code>_50k.txt, data licensed CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). Built from OpenSubtitles 2018 word counts; the app stores a lowercased word and rank per line.

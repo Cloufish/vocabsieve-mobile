@@ -16,6 +16,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -49,7 +50,7 @@ private fun pickedFile(context: Context, uri: Uri): PickedFile {
 }
 
 @Composable
-fun LocalResourcesScreen(vm: LocalResourcesViewModel, modifier: Modifier = Modifier) {
+fun LocalResourcesScreen(vm: LocalResourcesViewModel, languageName: String, modifier: Modifier = Modifier) {
     // Openers outlive the screen (imports run in the app scope), so they must not hold the Activity.
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
@@ -58,10 +59,17 @@ fun LocalResourcesScreen(vm: LocalResourcesViewModel, modifier: Modifier = Modif
     val dialog by vm.dialog.collectAsStateWithLifecycle()
     val deletePrompt by vm.deletePrompt.collectAsStateWithLifecycle()
     val freeing by vm.freeingSpace.collectAsStateWithLifecycle()
+    val freqLists by vm.freqLists.collectAsStateWithLifecycle(initialValue = emptyList())
+    val freqMessage by vm.freqMessage.collectAsStateWithLifecycle()
+    val freqBusy by vm.freqBusy.collectAsStateWithLifecycle()
 
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) scope.launch { vm.onPicked(uris.map { pickedFile(context, it) }) }
+    }
+
+    val freqPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch { vm.importFreq(pickedFile(context, uri)) }
     }
 
     Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -92,8 +100,25 @@ fun LocalResourcesScreen(vm: LocalResourcesViewModel, modifier: Modifier = Modif
         }
 
         HorizontalDivider()
+        Text("Frequency lists", style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { freqPicker.launch(arrayOf("*/*")) }, enabled = !freqBusy, modifier = Modifier.testTag("freq-import")) { Text("Import…") }
+            OutlinedButton(onClick = vm::launchDownloadFreq, enabled = !freqBusy, modifier = Modifier.testTag("freq-download")) { Text("Download for $languageName") }
+        }
+        if (freqBusy) Text("Working…", style = MaterialTheme.typography.bodySmall)
+        freqMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("freq-message")) }
+        if (freqLists.isEmpty()) Text("None yet", style = MaterialTheme.typography.bodySmall)
+        freqLists.forEach { l ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(l.name)
+                    Text("${l.words} words", style = MaterialTheme.typography.bodySmall)
+                }
+                TextButton(onClick = { vm.launchDeleteFreq(l) }, modifier = Modifier.testTag("freq-delete-${l.name}")) { Text("Delete") }
+            }
+        }
         Text(
-            "Frequency lists and local audio come in a later update.",
+            "Lists from FrequencyWords by Hermit Dave (CC BY-SA 4.0)",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

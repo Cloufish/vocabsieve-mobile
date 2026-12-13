@@ -58,6 +58,7 @@ import app.vsmobile.ui.settings.PlayerSettingsScreen
 import app.vsmobile.ui.settings.BUILT_IN_NAMES
 import app.vsmobile.ui.settings.LocalResourcesScreen
 import app.vsmobile.ui.settings.LocalResourcesViewModel
+import app.vsmobile.lang.languageInfo
 import app.vsmobile.ui.settings.ProcessingScreen
 import app.vsmobile.ui.settings.SourcesScreen
 import app.vsmobile.ui.settings.SettingsHome
@@ -205,7 +206,7 @@ fun AppNav(container: AppContainer) {
             }
             composable("settings/interface") { InterfaceScreen(container.interfaceSettings, container.miningSettings) }
             composable("settings/general") {
-                GeneralScreen(container.miningSettings, activeProfile, onOpenProfiles = { nav.navigate("settings/profiles") })
+                GeneralScreen(container.miningSettings, activeProfile, remember { container.frequencyLists.lists() }, onOpenProfiles = { nav.navigate("settings/profiles") })
             }
             composable("settings/network") {
                 NetworkScreen(
@@ -240,11 +241,15 @@ fun AppNav(container: AppContainer) {
             }
             composable("settings/local") {
                 val vm: LocalResourcesViewModel = viewModel(
-                    factory = LocalResourcesViewModel.Factory(container.importManager, container.database.dictDao()) {
+                    factory = LocalResourcesViewModel.Factory(
+                        container.importManager, container.database.dictDao(), container.frequencyLists,
+                        activeLang = { container.profileStore.active.first().lang },
+                        onFreqDeleted = { name -> if (container.miningSettings.prefs.first().freqList == name) container.miningSettings.setFreqList(null) },
+                    ) {
                         container.miningSettings.prefs.first().let { it.group1 to it.group2 }
                     },
                 )
-                LocalResourcesScreen(vm)
+                LocalResourcesScreen(vm, languageInfo(activeProfile?.lang ?: "de").englishName)
             }
             composable("settings/anki") {
                 val context = LocalContext.current

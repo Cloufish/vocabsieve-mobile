@@ -46,6 +46,24 @@ class LocalResourcesViewModelTest {
 
     @After fun tearDown() { scope.cancel(); db.close() }
 
+    @Test fun importFreqNamesTheListAfterTheFileAndDeleteNotifies() = runBlocking {
+        val fl = app.vsmobile.freq.FrequencyLists(db, object : app.vsmobile.freq.HttpStream {
+            override suspend fun open(url: String, timeoutMs: Int) = throw java.io.IOException("offline")
+        })
+        val deleted = mutableListOf<String>()
+        val v = LocalResourcesViewModel(vm.manager, db.dictDao(), BUILT_IN_NAMES, frequencyLists = fl, activeLang = { "fr" }, onFreqDeleted = { deleted += it })
+        v.importFreq(PickedFile("my.words.txt") { ByteArrayInputStream("le 5\nla 4\n".toByteArray()) })
+        val row = v.freqLists.first().single()
+        assertEquals("my.words", row.name); assertEquals("fr", row.lang); assertEquals(2, row.words)
+        assertEquals("Imported 2 words", v.freqMessage.value)
+        v.importFreq(PickedFile("empty.txt") { ByteArrayInputStream(ByteArray(0)) })
+        assertEquals("Not a frequency list", v.freqMessage.value)
+        assertEquals(1, v.freqLists.first().size)
+        v.deleteFreq(row)
+        assertEquals(listOf("my.words"), deleted)
+        assertTrue(v.freqLists.first().isEmpty())
+    }
+
     private fun plan(name: String, entries: List<DictEntry> = listOf(DictEntry("a", "<p>x</p>")), failAt: Int = -1) =
         ImportPlan("fake", { FakeParser(entries, failAt) }, listOf("$name.txt"), name)
 

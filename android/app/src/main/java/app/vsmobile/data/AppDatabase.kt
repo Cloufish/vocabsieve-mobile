@@ -33,8 +33,8 @@ data class Bookmark(
 )
 
 @Database(
-    entities = [BookState::class, Bookmark::class, NoteEntity::class, BookPrefs::class, DictionaryEntity::class, DictEntryEntity::class],
-    version = 4,
+    entities = [BookState::class, Bookmark::class, NoteEntity::class, BookPrefs::class, DictionaryEntity::class, DictEntryEntity::class, FreqList::class, FreqWord::class],
+    version = 5,
     exportSchema = true,
 )
 @TypeConverters(NoteStatusConverters::class)
@@ -44,6 +44,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun noteDao(): NoteDao
     abstract fun bookPrefsDao(): BookPrefsDao
     abstract fun dictDao(): DictDao
+    abstract fun freqDao(): FreqDao
 }
 
 val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -83,5 +84,20 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
 val MIGRATION_3_4 = object : Migration(3, 4) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE `notes` ADD COLUMN `profileId` TEXT")
+    }
+}
+
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `freq_lists` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`name` TEXT NOT NULL, `lang` TEXT NOT NULL, `words` INTEGER NOT NULL)",
+        )
+        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_freq_lists_name` ON `freq_lists` (`name`)")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `freq_words` (`listId` INTEGER NOT NULL, `word` TEXT NOT NULL, " +
+                "`rank` INTEGER NOT NULL, PRIMARY KEY(`listId`, `word`), " +
+                "FOREIGN KEY(`listId`) REFERENCES `freq_lists`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        )
     }
 }

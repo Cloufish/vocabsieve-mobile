@@ -29,7 +29,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.vsmobile.data.FreqList
 import app.vsmobile.lang.languageInfo
+import kotlinx.coroutines.flow.Flow
+import androidx.compose.ui.platform.testTag
 import app.vsmobile.settings.MiningPrefs
 import app.vsmobile.settings.MiningSettings
 import app.vsmobile.settings.Profile
@@ -46,9 +49,11 @@ internal fun isValidWebPattern(pattern: String) = pattern.contains(WORD_MARK)
 fun GeneralScreen(
     miningSettings: MiningSettings,
     profile: Profile?,
+    freqListsFlow: Flow<List<FreqList>>,
     onOpenProfiles: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val freqLists by freqListsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     val miningLoaded by miningSettings.prefs.collectAsStateWithLifecycle(initialValue = null)
     val mining = miningLoaded ?: MiningPrefs()
     val scope = rememberCoroutineScope()
@@ -76,6 +81,26 @@ fun GeneralScreen(
 
         Text("Web lookup", style = MaterialTheme.typography.titleMedium)
         miningLoaded?.let { WebLookupEditor(it.webLookupPattern, lang, onSave = { scope.launch { miningSettings.setWebLookupPattern(it) } }) }
+
+        FreqListPicker(mining.freqList, freqLists.filter { it.lang == lang.code }.map { it.name }) { name -> scope.launch { miningSettings.setFreqList(name) } }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Lemmatize before looking up frequency", Modifier.weight(1f))
+            Switch(checked = mining.lemmatizeFreq, onCheckedChange = { scope.launch { miningSettings.setLemmatizeFreq(it) } }, modifier = Modifier.testTag("lemmatize-freq"))
+        }
+    }
+}
+
+/** "None" plus the lists in [names]; [selected] is shown even when it is no longer in [names]. */
+@Composable
+private fun FreqListPicker(selected: String?, names: List<String>, onSelect: (String?) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Column {
+        Text("Frequency list", style = MaterialTheme.typography.titleMedium)
+        OutlinedButton(onClick = { open = true }, Modifier.fillMaxWidth().testTag("freq-list")) { Text(selected ?: "None") }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(text = { Text("None") }, onClick = { open = false; onSelect(null) })
+            names.forEach { n -> DropdownMenuItem(text = { Text(n) }, onClick = { open = false; onSelect(n) }) }
+        }
     }
 }
 

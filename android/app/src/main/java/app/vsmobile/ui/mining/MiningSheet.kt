@@ -49,6 +49,8 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.vsmobile.dict.LookupResult
+import app.vsmobile.freq.formatFreq
+import app.vsmobile.settings.FreqDisplay
 
 /** Everything the sheet can do; the view model supplies the real ones, tests supply their own. */
 class MiningActions(
@@ -81,7 +83,7 @@ private fun MiningViewModel.actions(openWeb: () -> Unit, openDeck: () -> Unit) =
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MiningSheet(vm: MiningViewModel, textScale: Float, onDismiss: () -> Unit, onMessage: (String) -> Unit) {
+fun MiningSheet(vm: MiningViewModel, textScale: Float, freqDisplay: FreqDisplay, onDismiss: () -> Unit, onMessage: (String) -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var deckDialog by remember { mutableStateOf(false) }
@@ -118,7 +120,7 @@ fun MiningSheet(vm: MiningViewModel, textScale: Float, onDismiss: () -> Unit, on
     ModalBottomSheet(onDismissRequest = onDismiss) {
         ScaledText(textScale) {
             Box {
-                MiningSheetContent(state, vm.request, vm.actions(openWeb, openDeck = { deckDialog = true }))
+                MiningSheetContent(state, vm.request, vm.actions(openWeb, openDeck = { deckDialog = true }), freqDisplay)
                 SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
             }
         }
@@ -137,7 +139,12 @@ fun MiningSheet(vm: MiningViewModel, textScale: Float, onDismiss: () -> Unit, on
 }
 
 @Composable
-fun MiningSheetContent(state: MiningUiState, request: MiningRequest, actions: MiningActions) {
+fun MiningSheetContent(
+    state: MiningUiState,
+    request: MiningRequest,
+    actions: MiningActions,
+    freqDisplay: FreqDisplay = FreqDisplay.STARS,
+) {
     Column(
         Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp).padding(bottom = 24.dp),
@@ -161,6 +168,7 @@ fun MiningSheetContent(state: MiningUiState, request: MiningRequest, actions: Mi
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 value = state.word, onValueChange = actions.onWord, label = { Text("Word") }, singleLine = true,
+                supportingText = state.freqRank?.let { r -> { Text(formatFreq(r, freqDisplay), Modifier.testTag("freq")) } },
                 modifier = Modifier.weight(1f).testTag("word"),
             )
             Column(horizontalAlignment = Alignment.CenterHorizontally) {

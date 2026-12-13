@@ -8,6 +8,9 @@ import app.vsmobile.data.AppDatabase
 import app.vsmobile.data.MIGRATION_1_2
 import app.vsmobile.data.MIGRATION_2_3
 import app.vsmobile.data.MIGRATION_3_4
+import app.vsmobile.data.MIGRATION_4_5
+import app.vsmobile.freq.FrequencyLists
+import app.vsmobile.freq.HttpUrlStream
 import app.vsmobile.data.cleanupIncomplete
 import app.vsmobile.dict.local.DictionaryImporter
 import app.vsmobile.dict.local.DictionaryRegistry
@@ -89,13 +92,14 @@ class AppContainer(context: Context) {
     val httpGet = HttpUrlGet()
     val libraryRepository = LibraryRepository(appContext, playerSettings, ready::await)
     val database = Room.databaseBuilder(appContext, AppDatabase::class.java, "vsmobile.db")
-        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
         .build()
     val dictionaryRegistry = DictionaryRegistry(
         listOf(WiktionarySource(httpGet), LingvaSource(httpGet, miningSettings::lingvaUrlNow)),
         database.dictDao(),
     )
     val dictionaryLookup = DictionaryLookup(dictionaryRegistry::sources)
+    val frequencyLists = FrequencyLists(database, HttpUrlStream())
     val dictionaryImporter = DictionaryImporter(database, database.dictDao())
     val importManager = ImportManager(appScope, dictionaryImporter)
     val bookStateRepository = BookStateRepository(database)

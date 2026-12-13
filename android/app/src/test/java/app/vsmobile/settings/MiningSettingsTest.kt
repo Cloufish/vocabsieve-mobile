@@ -34,6 +34,22 @@ class MiningSettingsTest {
         assertEquals(-1, p.imageQuality)
     }
 
+    @Test fun frequencySettingsDefaultAndRoundTripPerProfile() = runTest {
+        assertEquals(null, settings.prefs.first().freqList)
+        assertEquals(true, settings.prefs.first().lemmatizeFreq)
+        settings.setFreqList("German (FrequencyWords)")
+        settings.setLemmatizeFreq(false)
+        assertEquals("German (FrequencyWords)", settings.prefs.first().freqList)
+        assertEquals(false, settings.prefs.first().lemmatizeFreq)
+        profiles.migrateIfNeeded()
+        val fr = profiles.create("French", "fr")
+        profiles.switchTo(fr.id)
+        assertEquals(null, settings.prefs.first().freqList)
+        settings.setFreqList("X")
+        settings.setFreqList(null)
+        assertEquals(null, settings.prefs.first().freqList)
+    }
+
     @Test fun changesRoundTrip() = runTest {
         settings.setGroup1(listOf("A b", "C"))
         settings.setGroup2(emptyList())

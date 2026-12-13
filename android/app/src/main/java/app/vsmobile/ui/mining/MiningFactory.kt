@@ -43,6 +43,11 @@ class MiningViewModelFactory(
                 val w = normalizeWord(word).ifEmpty { word }
                 profile.lemmatizer?.lemmas(w)?.firstOrNull()
             },
+            freqRank = { profile, list, word, lemmatize ->
+                val w = normalizeWord(word).ifEmpty { word }
+                val lemmas = if (lemmatize) profile.lemmatizer?.lemmas(w).orEmpty() else emptyList()
+                container.frequencyLists.rank(list, w, lemmas, lemmatize)
+            },
             lookup = { profile, names, word, tokens, policy, useLemma, policyFor ->
                 container.dictionaryLookup.lookupGroup(
                     names, word, tokens, policy, profile.language, profile.translateTo, profile.lemmatizer, useLemma, policyFor,

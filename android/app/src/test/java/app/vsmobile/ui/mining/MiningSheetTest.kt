@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -103,6 +104,24 @@ class MiningSheetTest {
         show(initial = MiningUiState(sentence = "Er l\u00e4uft.", group1Loading = false, group2Loading = false))
         rule.onAllNodesWithText("Check the sentence \u2014 no transcript for this moment").assertCountEquals(0)
         rule.onNodeWithText("Add note").assertIsEnabled()
+    }
+
+    @Test fun showsStarsOrRankNextToTheWordAndNothingWhenUnranked() {
+        show(initial = MiningUiState(word = "laufen", freqRank = 1200))
+        rule.onNodeWithTag("freq", useUnmergedTree = true).assertExists()
+        rule.onNodeWithText("★★★★★", useUnmergedTree = true).assertExists()
+    }
+
+    @Test fun rankModeShowsTheNumber() {
+        rule.setContent {
+            MiningSheetContent(MiningUiState(word = "laufen", freqRank = 1234), request(), MiningActions(), app.vsmobile.settings.FreqDisplay.RANK)
+        }
+        rule.onNodeWithText("#1234", useUnmergedTree = true).assertExists()
+    }
+
+    @Test fun noRankShowsNoFrequencyBadge() {
+        show(initial = MiningUiState(word = "laufen", freqRank = null))
+        rule.onAllNodesWithTag("freq", useUnmergedTree = true).assertCountEquals(0)
     }
 }
 

@@ -37,6 +37,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -106,6 +109,8 @@ data class MiningUiState(
     val deckOverride: String? = null,
     /** Null while unknown (Anki unreachable or not asked yet). */
     val deckNames: List<String>? = null,
+    /** Frequency rank of the word field in the profile's chosen list; null when there is no list or the word is not in it. */
+    val freqRank: Int? = null,
     val duplicateWarning: Boolean = false,
     val adding: Boolean = false,
 ) {
@@ -154,6 +159,8 @@ class MiningDeps(
     val ankiPrefs: suspend () -> AnkiPrefs,
     /** The plain (non-separable) lemma of the tapped word, or null when the lemma table has none. */
     val plainLemma: suspend (profile: MiningProfile, word: String) -> String?,
+    /** Rank of [word] in the frequency list [listName]; the profile's lemmas of it are tried first when [lemmatize] is set. */
+    val freqRank: suspend (profile: MiningProfile, listName: String, word: String, lemmatize: Boolean) -> Int? = { _, _, _, _ -> null },
     val lookup: suspend (profile: MiningProfile, names: List<String>, word: String, tokens: List<String>, policy: LemmaPolicy, useLemma: Boolean, policyFor: (String) -> LemmaPolicy) -> List<LookupResult>,
     val cut: (startMs: Long, endMs: Long, out: OutputStream) -> ClipResult,
     /** Decodes the cover and writes it in [format] (jpg, png or webp) at the given quality; null when that is not possible. */
@@ -219,6 +226,10 @@ class MiningViewModel(
                 it.copy(prefs = prefs, tags = anki.tags, globalDeck = anki.deck, deckOverride = override, word = firstWord)
             }
             launch { _state.update { it.copy(deckNames = deps.deckNames()) } }
+            val list = prefs.freqList
+            if (list != null) {
+                launch { _state.map { it.word }.distinctUntilChanged().collectLatest { updateRank(list, it, prefs.lemmatizeFreq) } }
+            }
             recut()
             startLookup(delayMs = 0)
         }
@@ -255,6 +266,17 @@ class MiningViewModel(
 
     fun pageGroup2(delta: Int) = _state.update {
         it.copy(group2Index = (it.group2Index + delta).coerceIn(0, (it.group2.size - 1).coerceAtLeast(0)), def2Edit = null)
+    }
+
+    private suspend fun updateRank(list: String, word: String, lemmatize: Boolean) {
+        val rank = if (word.isBlank()) null else try {
+            deps.freqRank(profile.await(), list, word.trim(), lemmatize)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+        _state.update { it.copy(freqRank = rank) }
     }
 
     // ---- lookup ----
