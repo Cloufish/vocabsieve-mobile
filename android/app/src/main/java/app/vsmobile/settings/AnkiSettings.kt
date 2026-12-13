@@ -93,12 +93,13 @@ class AnkiSettings(private val dataStore: DataStore<Preferences>) {
     }
 
     /**
-     * The deck of profile [profileId], read without switching to it; the active profile's deck when [profileId] is
-     * null or no longer a profile (deleted).
+     * The deck of profile [profileId], read without switching to it; a note without a profile predates profiles and is
+     * German, and the active profile's deck stands in when [profileId] is
+     * no longer a profile (deleted).
      */
     suspend fun deckFor(profileId: String?): String {
         val p = dataStore.data.first()
-        return p[deckKey(existingOrActiveId(p, profileId))] ?: AnkiPrefs().deck
+        return p[deckKey(existingOrActiveId(p, profileId ?: GERMAN.id))] ?: AnkiPrefs().deck
     }
 
     /** Latest API URL seen by [track]; the default until the first emission. */

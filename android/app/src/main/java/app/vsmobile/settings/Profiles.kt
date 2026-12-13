@@ -13,6 +13,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import app.vsmobile.dict.LingvaSource
 import app.vsmobile.dict.WiktionarySource
+import app.vsmobile.lang.languageInfo
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.Json
@@ -23,7 +24,6 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
-import java.util.Locale
 
 /** A language profile; its settings live under `p_<id>_<key>`. [translateTo] is the Lingva target language. */
 data class Profile(val id: String, val name: String, val lang: String, val translateTo: String = "en")
@@ -39,6 +39,8 @@ private val nextIdKey = intPreferencesKey("next_profile_id")
 
 /** The storage name of per-profile setting [name] for profile [id]; the plain name in legacy mode (`id == null`). */
 internal fun profileKey(id: String?, name: String): String = if (id == null) name else "p_${id}_$name"
+
+private fun defaultWebPattern(lang: String) = "https://en.wiktionary.org/wiki/@@@@#${languageInfo(lang).englishName}"
 
 private fun prefix(id: String) = "p_${id}_"
 
@@ -63,9 +65,12 @@ private fun listIn(p: Preferences): List<Profile> =
 
 /** True for the unprefixed names of settings that each profile keeps separately. */
 internal fun isPerProfileKey(name: String): Boolean =
-    name in PER_PROFILE_ANKI || name.startsWith("anki_field_") || name.startsWith("mining_") || name == "library_roots"
+    name in PER_PROFILE_ANKI || name.startsWith("anki_field_") || (name.startsWith("mining_") && name !in SHARED_MINING) || name == "library_roots"
 
 private val PER_PROFILE_ANKI = setOf("anki_deck", "anki_tags", "anki_note_type")
+
+/** The player screen's mining settings: shared by all profiles, kept under their plain names. */
+private val SHARED_MINING = setOf("mining_last_n_seconds", "mining_headset_next_mines")
 
 private fun parseProfiles(json: String): List<Profile> = try {
     Json.parseToJsonElement(json).jsonArray.mapNotNull { e ->
@@ -99,7 +104,7 @@ class ProfileStore(private val dataStore: DataStore<Preferences>) {
     }
 
     /** Adds a profile with the new-profile defaults and returns it; the active profile stays as it is. */
-    suspend fun create(name: String, lang: String, translateTo: String = "en"): Profile {
+    suspend fun create(name: String, lang: String, translateTo: String = "en", switchTo: Boolean = false): Profile {
         lateinit var created: Profile
         dataStore.edit { p ->
             val list = migrateIn(p)
@@ -109,15 +114,24 @@ class ProfileStore(private val dataStore: DataStore<Preferences>) {
             created = Profile(id, name, lang, translateTo)
             writeNewProfileDefaults(p, id, lang)
             p[profilesKey] = encodeProfiles(list + created)
+            if (switchTo) p[activeKey] = id
         }
         return created
     }
 
-    /** Replaces the stored profile with [profile]'s id by [profile] (name, language, translate-to). */
+    /**
+     * Replaces the stored profile with [profile]'s id by [profile] (name, language, translate-to). A web-lookup
+     * pattern still at the old language's default follows the language change.
+     */
     suspend fun update(profile: Profile) {
         dataStore.edit { p ->
             val list = migrateIn(p)
-            require(list.any { it.id == profile.id }) { "No profile ${profile.id}" }
+            val old = list.firstOrNull { it.id == profile.id }
+            require(old != null) { "No profile ${profile.id}" }
+            if (old.lang != profile.lang) {
+                val key = stringPreferencesKey(profileKey(profile.id, "mining_web_lookup_pattern"))
+                if (p[key] == defaultWebPattern(old.lang)) p[key] = defaultWebPattern(profile.lang)
+            }
             p[profilesKey] = encodeProfiles(list.map { if (it.id == profile.id) profile else it })
         }
     }
@@ -207,7 +221,7 @@ class ProfileStore(private val dataStore: DataStore<Preferences>) {
         s("mining_group1", WiktionarySource.NAME)
         s("mining_group2", LingvaSource.NAME)
         p[booleanPreferencesKey(profileKey(id, "mining_group2_enabled"))] = true
-        s("mining_web_lookup_pattern", "https://en.wiktionary.org/wiki/@@@@#${Locale(lang).getDisplayLanguage(Locale.ENGLISH)}")
+        s("mining_web_lookup_pattern", defaultWebPattern(lang))
         s("library_roots", "")
     }
 }

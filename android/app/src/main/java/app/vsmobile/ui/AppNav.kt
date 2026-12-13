@@ -272,8 +272,7 @@ fun AppNav(container: AppContainer) {
                     runCatching {
                         val store = container.profileStore
                         if (d.editing == null) {
-                            val created = store.create(name, lang, translateTo)
-                            if (d.switchAfterCreate) store.switchTo(created.id)
+                            store.create(name, lang, translateTo, switchTo = d.switchAfterCreate)
                         } else {
                             store.update(d.editing.copy(name = name, lang = lang, translateTo = translateTo))
                         }

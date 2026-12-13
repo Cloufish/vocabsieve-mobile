@@ -1,6 +1,7 @@
 package app.vsmobile.ui.profiles
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -39,8 +40,8 @@ fun ProfileSwitcher(
     var open by remember { mutableStateOf(false) }
     Box {
         Text(
-            "${active?.name ?: "VocabSieve"} ▾",
-            modifier = Modifier.clickable { open = true }.testTag("profile-switcher"),
+            if (active == null) "" else "${active.name} ▾",
+            modifier = Modifier.defaultMinSize(minWidth = 48.dp).clickable { open = true }.testTag("profile-switcher"),
         )
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             for (p in profiles) {

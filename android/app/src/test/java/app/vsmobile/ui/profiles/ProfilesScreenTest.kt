@@ -146,4 +146,10 @@ class ProfilesScreenTest {
         rule.onNodeWithTag("profile-save").assertIsNotEnabled()
         rule.onNodeWithText("A profile with this name already exists").assertIsDisplayed()
     }
+
+    @Test fun switcherTitleIsEmptyBeforeTheActiveProfileEmits() {
+        rule.setContent { ProfileSwitcher(emptyList(), null, onSwitch = {}, onNew = {}, onManage = {}) }
+        rule.onAllNodesWithText("VocabSieve ▾").assertCountEquals(0)
+        rule.onNodeWithTag("profile-switcher").assertIsDisplayed()
+    }
 }

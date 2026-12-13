@@ -69,4 +69,31 @@ class LibraryViewModelProfileTest {
         assertNull(vm.query.value)
         assertEquals(emptySet<String>(), vm.selection.value)
     }
+
+    @Test fun aSwitchClearsTheOldLibraryUntilTheNewScanCompletes() = runBlocking {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val ds = PreferenceDataStoreFactory.create(produceFile = { file })
+        val store = ProfileStore(ds)
+        val player = PlayerSettings(ds)
+        store.migrateIfNeeded()
+        player.addRoot("content://german-books")
+        val fr = store.create("French", "fr")
+        store.switchTo(fr.id)
+        player.addRoot("content://french-books")
+        store.switchTo("1")
+        var gate = kotlinx.coroutines.CompletableDeferred<Unit>().also { it.complete(Unit) }
+        val vm = LibraryViewModel(LibraryRepository(ctx, player, awaitReady = { gate.await() }), player, BookStateRepository(db), store.active.map { it.id })
+        waitUntil { vm.loaded.value }
+        assertEquals(listOf("content://german-books"), vm.missingRoots.value)
+
+        gate = kotlinx.coroutines.CompletableDeferred()
+        store.switchTo(fr.id)
+        waitUntil { !vm.loaded.value }
+        assertEquals(emptyList<Any>(), vm.books.value)
+        assertEquals(emptyList<String>(), vm.missingRoots.value)
+
+        gate.complete(Unit)
+        waitUntil { vm.loaded.value }
+        assertEquals(listOf("content://french-books"), vm.missingRoots.value)
+    }
 }

@@ -31,13 +31,26 @@ class LibraryRepository(
     val missingRoots: StateFlow<List<String>> = _missingRoots
 
     /** Scans are serialised so a slow older scan can't overwrite a newer result. */
-    suspend fun rescan() = scanLock.withLock { scan() }
+    suspend fun rescan(clear: Boolean = false) {
+        if (clear) {
+            // The roots changed (a profile switch): the shown books belong to the previous roots. A scan that began
+            // before this point holds stale roots, so it must not publish.
+            generation.incrementAndGet()
+            _books.value = emptyList()
+            _missingRoots.value = emptyList()
+            _loaded.value = false
+        }
+        scanLock.withLock { scan() }
+    }
+
+    private val generation = java.util.concurrent.atomic.AtomicInteger()
 
     /** Scans once on first access (e.g. after process death restores straight to the player); later calls are no-ops. */
     suspend fun ensureLoaded() = scanLock.withLock { if (!_loaded.value) scan() }
 
     private suspend fun scan() {
         awaitReady()
+        val started = generation.get()
         withContext(Dispatchers.IO) {
             val roots = settings.prefs.first().libraryRoots
             val granted = context.contentResolver.persistedUriPermissions
@@ -50,7 +63,9 @@ class LibraryRepository(
                 } else null
                 if (node != null) nodes += node else lost += root
             }
-            _books.value = scanLibrary(nodes)
+            val found = scanLibrary(nodes)
+            if (generation.get() != started) return@withContext // superseded by a clearing rescan, which scans next
+            _books.value = found
             _missingRoots.value = lost
             _loaded.value = true
         }

@@ -33,7 +33,7 @@ data class MiningPrefs(
 class MiningSettings(private val dataStore: DataStore<Preferences>) {
     private val cachedLingva = MutableStateFlow(MiningPrefs().lingvaUrl)
 
-    // Every mining setting is per profile: [id] is the active profile of the snapshot (null in legacy mode).
+    // Every mining setting but the player-screen ones (last-N seconds, headset) is per profile: [id] is the active profile of the snapshot (null in legacy mode).
     private fun group1Key(id: String?) = stringPreferencesKey(profileKey(id, "mining_group1"))
     private fun group2Key(id: String?) = stringPreferencesKey(profileKey(id, "mining_group2"))
     private fun group2EnabledKey(id: String?) = booleanPreferencesKey(profileKey(id, "mining_group2_enabled"))
@@ -42,8 +42,8 @@ class MiningSettings(private val dataStore: DataStore<Preferences>) {
     private fun boldWordKey(id: String?) = booleanPreferencesKey(profileKey(id, "mining_bold_word"))
     private fun capitalizeFirstKey(id: String?) = booleanPreferencesKey(profileKey(id, "mining_capitalize_first"))
     private fun clipPaddingKey(id: String?) = intPreferencesKey(profileKey(id, "mining_clip_padding_ms"))
-    private fun lastNKey(id: String?) = intPreferencesKey(profileKey(id, "mining_last_n_seconds"))
-    private fun headsetKey(id: String?) = booleanPreferencesKey(profileKey(id, "mining_headset_next_mines"))
+    private fun lastNKey(@Suppress("UNUSED_PARAMETER") id: String?) = intPreferencesKey("mining_last_n_seconds")
+    private fun headsetKey(@Suppress("UNUSED_PARAMETER") id: String?) = booleanPreferencesKey("mining_headset_next_mines")
     private fun webPatternKey(id: String?) = stringPreferencesKey(profileKey(id, "mining_web_lookup_pattern"))
     private fun allowEditKey(id: String?) = booleanPreferencesKey(profileKey(id, "mining_allow_edit_definitions"))
     private fun imageQualityKey(id: String?) = intPreferencesKey(profileKey(id, "mining_image_quality"))

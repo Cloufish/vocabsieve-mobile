@@ -108,10 +108,10 @@ class ProfilesTest {
             assertTrue("original $name kept", p[k] != null)
         }
         for (name in listOf("mining_group2_enabled", "mining_bold_word", "mining_capitalize_first",
-            "mining_headset_next_mines", "mining_allow_edit_definitions")) {
+            "mining_allow_edit_definitions")) {
             assertEquals(name, p[booleanPreferencesKey(name)], p[booleanPreferencesKey("p_1_$name")])
         }
-        for (name in listOf("mining_clip_padding_ms", "mining_last_n_seconds", "mining_image_quality")) {
+        for (name in listOf("mining_clip_padding_ms", "mining_image_quality")) {
             assertEquals(name, p[intPreferencesKey(name)], p[intPreferencesKey("p_1_$name")])
         }
         // Shared keys are not copied.
@@ -281,5 +281,56 @@ class ProfilesTest {
         assertEquals("French::Deck", anki.deckFor(null))
         assertEquals("French::Deck", anki.deckFor("1")) // deleted profile
         assertEquals("French::Deck", anki.deckFor("99")) // never existed
+    }
+
+    @Test fun playerSettingsOnTheMiningScreenAreSharedAcrossProfiles() = runTest {
+        seedLegacy()
+        store.migrateIfNeeded()
+        val fr = store.create("Français", "fr")
+        assertEquals(20, mining.prefs.first().lastNSeconds)
+        assertEquals(true, mining.prefs.first().headsetNextMines)
+        store.switchTo(fr.id)
+        assertEquals(20, mining.prefs.first().lastNSeconds)
+        assertEquals(true, mining.prefs.first().headsetNextMines)
+        mining.setLastNSeconds(15)
+        mining.setHeadsetNextMines(false)
+        store.switchTo("1")
+        assertEquals(15, mining.prefs.first().lastNSeconds)
+        assertEquals(false, mining.prefs.first().headsetNextMines)
+        assertFalse(isPerProfileKey("mining_last_n_seconds"))
+        assertFalse(isPerProfileKey("mining_headset_next_mines"))
+    }
+
+    @Test fun deckForANoteWithoutAProfileIsGermans() = runTest {
+        seedLegacy()
+        store.migrateIfNeeded()
+        val fr = store.create("Français", "fr")
+        store.switchTo(fr.id)
+        anki.setDeck("French::Deck")
+        assertEquals("Old::Deck", anki.deckFor(null))
+    }
+
+    @Test fun defaultWebPatternUsesTheEnglishLanguageName() = runTest {
+        store.migrateIfNeeded()
+        val ja = store.create("J", "ja")
+        store.switchTo(ja.id)
+        assertEquals("https://en.wiktionary.org/wiki/@@@@#Japanese", mining.prefs.first().webLookupPattern)
+    }
+
+    @Test fun editingTheLanguageRewritesAnUntouchedWebPattern() = runTest {
+        store.migrateIfNeeded()
+        val p = store.create("X", "fr")
+        store.switchTo(p.id)
+        store.update(p.copy(lang = "es"))
+        assertEquals("https://en.wiktionary.org/wiki/@@@@#Spanish", mining.prefs.first().webLookupPattern)
+        mining.setWebLookupPattern("https://mine.example/@@@@")
+        store.update(p.copy(lang = "it"))
+        assertEquals("https://mine.example/@@@@", mining.prefs.first().webLookupPattern)
+    }
+
+    @Test fun createAndSwitchInOneEdit() = runTest {
+        store.migrateIfNeeded()
+        val fr = store.create("Français", "fr", switchTo = true)
+        assertEquals(fr, store.active.first())
     }
 }
