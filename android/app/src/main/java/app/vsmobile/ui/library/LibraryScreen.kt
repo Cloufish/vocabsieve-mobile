@@ -244,7 +244,7 @@ private fun BookRow(
         Column(Modifier.padding(start = 12.dp).weight(1f)) {
             Text(book.title, style = MaterialTheme.typography.titleMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
             Text(
-                "${book.chapters.size} chapters · ${srtSummary(book)}",
+                srtSummary(book),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
