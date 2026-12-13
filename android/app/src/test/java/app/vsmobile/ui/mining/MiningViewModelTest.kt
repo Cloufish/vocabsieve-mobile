@@ -345,6 +345,14 @@ class MiningViewModelTest {
         assertTrue(lookups.isNotEmpty() && lookups.all { it.word == "学习" && !it.useLemma })
     }
 
+    @Test fun theDraftBoldsTheTappedOccurrenceBySelectionStart() = runTest {
+        val vm = vm(req = request.copy(sentence = "学生は学校へ", selection = "学", selectionStart = 3))
+        advanceUntilIdle()
+        vm.addNote()
+        advanceUntilIdle()
+        assertEquals("学生は<b>学</b>校へ", enqueued.single().draft.sentence)
+    }
+
     @Test fun emptySelectionLeavesTheWordBlankAndSkipsLookups() = runTest {
         val vm = vm(req = request.copy(selection = ""))
         advanceUntilIdle()

@@ -38,6 +38,32 @@ class NoteBuilderTest {
         )
     }
 
+    @Test fun selectionStartBoldsExactlyThatSpanInUnspacedText() {
+        val s = "昨日りんごを食べました"
+        assertEquals("昨日りんごを<b>食べました</b>", NoteBuilder.formatSentence(s, "食べました", true, false, selectionStart = 6))
+        assertEquals(s, NoteBuilder.formatSentence(s, "食べました", true, false)) // no offset: the word-boundary search finds nothing
+        assertEquals("学生は<b>学</b>校へ", NoteBuilder.formatSentence("学生は学校へ", "学", true, false, selectionStart = 3))
+        assertEquals("<b>学</b>生は学校へ", NoteBuilder.formatSentence("学生は学校へ", "学", true, false, selectionStart = 0))
+    }
+
+    @Test fun selectionStartPicksTheTappedOccurrenceInSpacedText() {
+        assertEquals("Das Haus und das <b>Haus</b>", NoteBuilder.formatSentence("Das Haus und das Haus", "Haus", true, false, selectionStart = 17))
+        assertEquals("Er <b>kommt</b> heute.", NoteBuilder.formatSentence("er kommt heute.", "kommt", true, true, selectionStart = 3))
+        assertEquals("er kommt heute.", NoteBuilder.formatSentence("er kommt heute.", "kommt", false, false, selectionStart = 3))
+    }
+
+    @Test fun editedSentenceFallsBackToTheSearch() {
+        // The offset no longer points at the selection: the old whole-word search is used.
+        assertEquals("Gestern <b>kommt</b> er", NoteBuilder.formatSentence("Gestern kommt er", "kommt", true, false, selectionStart = 3))
+        assertEquals("Gestern kommt er", NoteBuilder.formatSentence("Gestern kommt er", "geht", true, false, selectionStart = 3))
+        assertEquals("kurz", NoteBuilder.formatSentence("kurz", "kommt", true, false, selectionStart = 3))
+        assertEquals("今日は寒い", NoteBuilder.formatSentence("今日は寒い", "食べました", true, false, selectionStart = 6))
+    }
+
+    @Test fun capitalisingThatChangesLengthKeepsTheOffsetOnTheSelection() {
+        assertEquals("SSx <b>kommt</b>", NoteBuilder.formatSentence("ßx kommt", "kommt", true, true, selectionStart = 3))
+    }
+
     @Test fun bookTagReplacesWhitespaceRuns() {
         assertEquals("Der_Marsianer", NoteBuilder.bookTag("Der  Marsianer"))
     }

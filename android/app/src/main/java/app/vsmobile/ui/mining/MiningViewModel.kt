@@ -61,6 +61,8 @@ data class MiningRequest(
     val unverified: Boolean = false,
     /** The word field's start value when it differs from the selection (a CJK tap's deinflected dictionary form). */
     val prefilledWord: String? = null,
+    /** Where [selection] starts in the cue text ([sentence] as first shown), so the Sentence field bolds that very span; null when unknown. */
+    val selectionStart: Int? = null,
 ) {
     /** Two or more words selected (a phrase): no lemma, and the word field starts as the phrase itself. */
     val isMultiWord: Boolean get() = app.vsmobile.transcript.tokenize(selection).count { it.isWord } >= 2
@@ -430,7 +432,7 @@ class MiningViewModel(
         val draft = NoteDraft(
             bookId = request.book.id,
             bookTitle = request.book.title,
-            sentence = NoteBuilder.formatSentence(s.sentence, request.selection, s.prefs.boldWord, s.prefs.capitalizeFirst),
+            sentence = NoteBuilder.formatSentence(s.sentence, request.selection, s.prefs.boldWord, s.prefs.capitalizeFirst, request.selectionStart),
             word = word,
             definition1 = definitionOf(s.group1.getOrNull(s.group1Index), s.def1Edit).second,
             definition2 = if (s.prefs.group2Enabled) definitionOf(s.group2.getOrNull(s.group2Index), s.def2Edit).second else "",

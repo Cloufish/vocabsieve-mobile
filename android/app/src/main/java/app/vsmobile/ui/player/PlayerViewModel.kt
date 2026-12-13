@@ -224,14 +224,14 @@ class PlayerViewModel(
     }
 
     /** Opens the sheet for a bookmark: its cue if the chapter's transcript has one there, else "Mine this moment". */
-    fun mineBookmark(bookmark: Bookmark) {
+    fun mineBookmark(bookmark: Bookmark, mode: TokenizerMode = TokenizerMode.SPACED) {
         val b = book.value ?: return
         viewModelScope.launch {
             if (settings.prefs.first().autoPauseOnTap) connection.pause()
             val chapter = b.chapters.firstOrNull { it.name == bookmark.chapterName } ?: b.chapters.getOrNull(bookmark.chapterIndex)
             val cues = chapter?.srtUri?.let { (readTranscript(it, stale = false) as? TranscriptUi.Ready)?.cues }
             val seconds = miningSettings.prefs.first().lastNSeconds
-            openMining(bookmarkRequest(library.withEmbeddedCover(b), bookmark, cues, seconds))
+            openMining(bookmarkRequest(library.withEmbeddedCover(b), bookmark, cues, seconds, mode))
         }
     }
 
@@ -274,17 +274,23 @@ fun miningRequestFor(
     tap: WordTap,
     mode: TokenizerMode = TokenizerMode.SPACED,
     prefilledWord: String? = null,
-): MiningRequest = MiningRequest(
-    book = book,
-    chapterIndex = tap.chapterIndex,
-    sentence = tap.cue.text,
-    cueStartMs = tap.cue.startMs,
-    cueEndMs = tap.cue.endMs,
-    selection = tap.word,
-    sentenceTokens = tokenize(tap.cue.text, mode).map { it.text },
-    maybePartial = tap.cue.maybePartial,
-    prefilledWord = prefilledWord,
-)
+): MiningRequest {
+    val tokens = tokenize(tap.cue.text, mode)
+    // The tapped token starts the selection (a CJK span or a drag starts there too); anything else gives no offset.
+    val start = tokens.getOrNull(tap.tokenIndex)?.start?.takeIf { tap.word.isNotEmpty() && tap.cue.text.startsWith(tap.word, it) }
+    return MiningRequest(
+        book = book,
+        chapterIndex = tap.chapterIndex,
+        sentence = tap.cue.text,
+        cueStartMs = tap.cue.startMs,
+        cueEndMs = tap.cue.endMs,
+        selection = tap.word,
+        sentenceTokens = tokens.map { it.text },
+        maybePartial = tap.cue.maybePartial,
+        prefilledWord = prefilledWord,
+        selectionStart = start,
+    )
+}
 
 /** "Mine this moment": no sentence, the audio of the last [lastNSeconds] ending at [positionMs] (start clamped at 0). */
 fun momentRequest(book: Book, chapterIndex: Int, positionMs: Long, lastNSeconds: Int): MiningRequest = MiningRequest(
@@ -304,7 +310,13 @@ fun momentRequest(book: Book, chapterIndex: Int, positionMs: Long, lastNSeconds:
  * moment" at that position when [cues] is null/empty or the position is before the first cue. The chapter is
  * found by name first, since indices shift when files are added or removed.
  */
-fun bookmarkRequest(book: Book, bookmark: Bookmark, cues: List<Cue>?, lastNSeconds: Int): MiningRequest {
+fun bookmarkRequest(
+    book: Book,
+    bookmark: Bookmark,
+    cues: List<Cue>?,
+    lastNSeconds: Int,
+    mode: TokenizerMode = TokenizerMode.SPACED,
+): MiningRequest {
     val chapterIndex = book.chapters.indexOfFirst { it.name == bookmark.chapterName }
         .takeIf { it >= 0 } ?: bookmark.chapterIndex
     val cueIndex = cues?.let { Transcript(it).indexAt(bookmark.positionMs) } ?: -1
@@ -316,7 +328,7 @@ fun bookmarkRequest(book: Book, bookmark: Bookmark, cues: List<Cue>?, lastNSecon
         cueStartMs = cue.startMs,
         cueEndMs = cue.endMs,
         selection = "",
-        sentenceTokens = tokenize(cue.text).map { it.text },
+        sentenceTokens = tokenize(cue.text, mode).map { it.text },
         maybePartial = cue.maybePartial,
     )
 }

@@ -141,7 +141,7 @@ fun PlayerScreen(bookId: String, container: AppContainer, onMessage: (String) ->
     if (bookmarksOpen) {
         BookmarksSheet(
             vm.bookmarks,
-            onOpen = { bookmarksOpen = false; vm.mineBookmark(it) },
+            onOpen = { bookmarksOpen = false; vm.mineBookmark(it, tokenizerMode) },
             onDelete = vm::deleteBookmark,
             onDismiss = { bookmarksOpen = false },
         )

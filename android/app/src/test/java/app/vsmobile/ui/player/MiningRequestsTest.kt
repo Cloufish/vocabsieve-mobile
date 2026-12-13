@@ -33,6 +33,29 @@ class MiningRequestsTest {
         assertEquals(null, miningRequestFor(book, tap).prefilledWord)
     }
 
+    @Test fun tapRequestCarriesTheSelectionStartWithinTheCue() = kotlinx.coroutines.runBlocking {
+        val text = "学生は学校へ"
+        val cue = Cue(0, 1000, text, false)
+        val mode = app.vsmobile.lang.TokenizerMode.CJK
+        val tokens = app.vsmobile.transcript.tokenize(text, mode)
+        val (sel, _) = resolveTap(text, tokens, 3, "学", TapDictionary("ja") { it == "学校" })
+        val r = miningRequestFor(book, app.vsmobile.transcript.WordTap(1, 0, cue, 3, sel), mode)
+        assertEquals("学校", r.selection)
+        assertEquals(3, r.selectionStart)
+        val spaced = miningRequestFor(book, app.vsmobile.transcript.WordTap(1, 1, cues[1], 2, "fängt"))
+        assertEquals(3, spaced.selectionStart)
+        // A token index that does not hold the selection gives no offset rather than a wrong one.
+        assertEquals(null, miningRequestFor(book, app.vsmobile.transcript.WordTap(1, 1, cues[1], 0, "fängt")).selectionStart)
+    }
+
+    @Test fun bookmarkRequestTokenizesTheCueWithTheProfilesMode() {
+        val ja = listOf(Cue(4000, 9000, "食べた。", false))
+        val r = bookmarkRequest(book, bookmark(5_000), ja, 10, app.vsmobile.lang.TokenizerMode.CJK)
+        assertEquals(listOf("食", "べ", "た", "。"), r.sentenceTokens)
+        assertEquals(listOf("食べた", "。"), bookmarkRequest(book, bookmark(5_000), ja, 10).sentenceTokens)
+        assertEquals(null, r.selectionStart)
+    }
+
     @Test fun momentRequestCoversTheLastNSecondsAndIsUnverified() {
         val r = momentRequest(book, 1, 30_000, 10)
         assertEquals("", r.sentence)

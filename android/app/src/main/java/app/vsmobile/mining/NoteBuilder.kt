@@ -9,17 +9,31 @@ const val UNVERIFIED_TAG = "vs-unverified"
 
 object NoteBuilder {
     /**
-     * HTML for the Sentence field: [sentence] escaped, with the first case-insensitive whole-word occurrence of
-     * [selection] in `<b>…</b>` (keeping the sentence's own casing) and the first letter capitalised if asked.
-     * A selection that isn't found leaves the text unbolded.
+     * HTML for the Sentence field: [sentence] escaped, with [selection] in `<b>…</b>` (keeping the sentence's own
+     * casing) and the first letter capitalised if asked. With [selectionStart] (the selection's offset in the cue)
+     * still pointing at the selection, exactly that span is bolded, which works for unspaced CJK text and repeated
+     * words. Otherwise (no offset, or the user edited the sentence) the first case-insensitive whole-word occurrence
+     * is bolded; a selection that isn't found leaves the text unbolded.
      */
-    fun formatSentence(sentence: String, selection: String, bold: Boolean, capitalize: Boolean): String {
+    fun formatSentence(sentence: String, selection: String, bold: Boolean, capitalize: Boolean, selectionStart: Int? = null): String {
         var text = sentence
+        val start = selectionStart?.takeIf {
+            selection.isNotEmpty() && it >= 0 && sentence.regionMatches(it, selection, 0, selection.length, ignoreCase = true)
+        }
+        var capital = -1
         if (capitalize) {
-            val i = text.indexOfFirst { it.isLetter() }
-            if (i >= 0) text = text.substring(0, i) + text[i].uppercase() + text.substring(i + 1)
+            capital = text.indexOfFirst { it.isLetter() }
+            if (capital >= 0) text = text.substring(0, capital) + text[capital].uppercase() + text.substring(capital + 1)
         }
         if (!bold || selection.isEmpty()) return escapeHtml(text)
+        if (start != null) {
+            // Uppercasing can change the length (ß → SS): offsets after the capitalised letter move with it.
+            val grow = text.length - sentence.length
+            fun shifted(at: Int) = if (capital in 0 until at) at + grow else at
+            val a = shifted(start)
+            val b = shifted(start + selection.length)
+            return escapeHtml(text.substring(0, a)) + "<b>" + escapeHtml(text.substring(a, b)) + "</b>" + escapeHtml(text.substring(b))
+        }
         var from = 0
         while (true) {
             val i = text.indexOf(selection, from, ignoreCase = true)
