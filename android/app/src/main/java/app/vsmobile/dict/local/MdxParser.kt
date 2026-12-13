@@ -6,6 +6,7 @@ import app.vsmobile.dict.sanitizeDefinitionHtml
 import java.io.BufferedInputStream
 import java.io.DataInputStream
 import java.io.EOFException
+import java.io.InputStream
 import java.nio.charset.Charset
 import java.util.Locale
 import java.util.zip.Adler32
@@ -46,6 +47,19 @@ class MdxParser : DictionaryParser {
             }
         }
         return ParsedInfo(title ?: fileBaseName(mdx.key), notes)
+    }
+
+
+    /** Header Title of an `.mdx` without reading past the header (at most 64 KB of it); null when absent, blank or the placeholder. */
+    internal fun peekTitle(raw: InputStream): String? {
+        val din = DataInputStream(raw)
+        val len = din.readInt()
+        if (len <= 0) return null
+        val bytes = ByteArray(minOf(len, 64 * 1024) and 1.inv()).also(din::readFully)
+        for (m in ATTR.findAll(String(bytes, Charsets.UTF_16LE))) {
+            if (m.groupValues[1] == "Title") return unescapeXml(m.groupValues[2]).trim().takeIf { it.isNotEmpty() && it != PLACEHOLDER_TITLE }
+        }
+        return null
     }
 
     /** Returns the header Title, or null when it is blank or MdxBuilder's placeholder. */

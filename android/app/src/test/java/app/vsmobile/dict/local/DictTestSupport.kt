@@ -19,3 +19,21 @@ class FakeParser(
 }
 
 val noFiles: ImportFiles = mapOf("a.txt" to { ByteArrayInputStream(ByteArray(0)) })
+
+/** Blocks inside parse until [gate] opens; records that it [started]. Emits one entry, then returns [notes]. */
+class GatedParser(
+    val tag: String,
+    private val order: MutableList<String>? = null,
+    private val notes: List<String> = emptyList(),
+    val gate: kotlinx.coroutines.CompletableDeferred<Unit> = kotlinx.coroutines.CompletableDeferred(),
+) : DictionaryParser {
+    override val format = "gated"
+    val started = kotlinx.coroutines.CompletableDeferred<Unit>()
+    override suspend fun parse(files: ImportFiles, emit: suspend (DictEntry) -> Unit): ParsedInfo {
+        synchronized(this) { order?.add(tag) }
+        started.complete(Unit)
+        gate.await()
+        emit(DictEntry("word", "<p>x</p>"))
+        return ParsedInfo(null, notes)
+    }
+}

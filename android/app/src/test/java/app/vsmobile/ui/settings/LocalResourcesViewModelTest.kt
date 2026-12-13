@@ -7,10 +7,12 @@ import app.vsmobile.data.AppDatabase
 import app.vsmobile.dict.local.DictEntry
 import app.vsmobile.dict.local.DictionaryImporter
 import app.vsmobile.dict.local.FakeParser
+import app.vsmobile.dict.local.GatedParser
 import app.vsmobile.dict.local.ImportManager
 import app.vsmobile.dict.local.ImportPlan
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -67,7 +69,7 @@ class LocalResourcesViewModelTest {
         open("D")
         runBlocking { vm.confirm() }
         waitFor("first import") { db.dictDao().getByName("D") != null && vm.manager.message.value != null }
-        vm.manager.clearMessage()
+        vm.manager.clearMessage(vm.manager.message.value!!)
         open("D")
         runBlocking { vm.confirm() }
         assertEquals("Replace \"D\"?", vm.dialog.value!!.replacePrompt)
@@ -97,5 +99,30 @@ class LocalResourcesViewModelTest {
         runBlocking { vm.confirmDelete() }
         waitFor("delete") { db.dictDao().getByName("D") == null }
         assertEquals(0, runBlocking { db.dictDao().entries(d.id, "a").size })
+    }
+
+    @Test fun duplicateDisplayNamesAreSkippedNotDropped() {
+        runBlocking { vm.onPicked(listOf(picked("a"), picked("A"))) }
+        val d = vm.dialog.value!!
+        assertEquals(1, d.rows.size)
+        assertEquals(listOf("A.txt (duplicate name)"), d.skipped)
+    }
+
+    @Test fun dialogNamesComeFromThePeekedHeader() {
+        val ifo = "StarDict's dict ifo file\nversion=2.4.2\nbookname=Peeked\n".toByteArray()
+        runBlocking { vm.onPicked(listOf(PickedFile("x.ifo") { ByteArrayInputStream(ifo) })) }
+        assertEquals("Peeked", vm.dialog.value!!.rows.single().name)
+    }
+
+    @Test fun doubleTapOnImportQueuesOnce() {
+        val p = GatedParser("A")
+        vm.showDialog(listOf(ImportPlan("gated", { p }, listOf("A.txt"), "A")), listOf(picked("A")), emptyList())
+        runBlocking {
+            val a = async(Dispatchers.Default) { vm.confirm() }
+            val b = async(Dispatchers.Default) { vm.confirm() }
+            a.await(); b.await()
+        }
+        assertEquals(1, vm.manager.jobs.value.size)
+        p.gate.complete(Unit)
     }
 }

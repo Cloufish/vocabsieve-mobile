@@ -74,7 +74,7 @@ class DslParser : DictionaryParser {
     }
 
     /** BOM first (UTF-16LE/BE, UTF-8), then UTF-16LE if every second byte of the first 200 is 0, else UTF-8. Consumes the BOM. */
-    private fun detectCharset(s: BufferedInputStream): Charset {
+    internal fun detectCharset(s: BufferedInputStream): Charset {
         s.mark(256)
         val head = ByteArray(200)
         var n = 0

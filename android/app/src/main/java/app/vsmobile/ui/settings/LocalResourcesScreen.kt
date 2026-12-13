@@ -22,6 +22,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -49,6 +51,7 @@ private fun pickedFile(context: Context, uri: Uri): PickedFile {
 @Composable
 fun LocalResourcesScreen(vm: LocalResourcesViewModel, onMessage: (String) -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val installed by vm.installed.collectAsStateWithLifecycle(initialValue = emptyList())
     val jobs by vm.manager.jobs.collectAsStateWithLifecycle()
     val message by vm.manager.message.collectAsStateWithLifecycle()
@@ -57,11 +60,11 @@ fun LocalResourcesScreen(vm: LocalResourcesViewModel, onMessage: (String) -> Uni
 
     // Imports finish in the app scope, possibly while this screen is away; the message waits until it is shown.
     LaunchedEffect(message) {
-        message?.let { onMessage(it); vm.manager.clearMessage() }
+        message?.let { onMessage(it); vm.manager.clearMessage(it) }
     }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty()) vm.onPicked(uris.map { pickedFile(context, it) })
+        if (uris.isNotEmpty()) scope.launch { vm.onPicked(uris.map { pickedFile(context, it) }) }
     }
 
     Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -70,7 +73,7 @@ fun LocalResourcesScreen(vm: LocalResourcesViewModel, onMessage: (String) -> Uni
         jobs.forEachIndexed { i, job ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (i == 0) "Importing ${job.name}… ${job.count} entries" else "${job.name}: Waiting…",
+                    if (job.running) "Importing ${job.name}… ${job.count} entries" else "${job.name}: Waiting…",
                     Modifier.weight(1f),
                 )
                 TextButton(onClick = { vm.manager.cancel(job.id) }) { Text("Cancel") }

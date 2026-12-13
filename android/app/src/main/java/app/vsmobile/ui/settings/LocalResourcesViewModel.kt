@@ -9,12 +9,16 @@ import app.vsmobile.dict.local.FormatDetect
 import app.vsmobile.dict.local.ImportFiles
 import app.vsmobile.dict.local.ImportManager
 import app.vsmobile.dict.local.ImportPlan
+import app.vsmobile.dict.local.NamePeek
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withContext
 import java.io.InputStream
 
 /** Names of the built-in sources; imported dictionaries may not use them. */
@@ -51,15 +55,22 @@ class LocalResourcesViewModel(
     val deletePrompt: StateFlow<DictionaryEntity?> = _deletePrompt.asStateFlow()
 
     private var picked: Map<String, PickedFile> = emptyMap()
+    private val confirmLock = Mutex()
 
-    fun onPicked(files: List<PickedFile>) {
-        val d = FormatDetect.detect(files.map { it.name })
-        showDialog(d.plans, files, d.skipped)
+    /** Detects dictionaries among [files], peeks each one's own name off the main thread, and opens the dialog. */
+    suspend fun onPicked(files: List<PickedFile>) {
+        val seen = HashSet<String>()
+        val unique = files.filter { seen.add(it.name.lowercase()) }
+        val duplicates = files.filter { it !in unique }.map { "${it.name} (duplicate name)" }
+        val d = FormatDetect.detect(unique.map { it.name })
+        val byName = unique.associateBy { it.name }
+        val names = withContext(Dispatchers.IO) { d.plans.map { p -> NamePeek.peek(p) { n -> byName.getValue(n).open() } } }
+        showDialog(d.plans, unique, d.skipped + duplicates, names)
     }
 
-    fun showDialog(plans: List<ImportPlan>, files: List<PickedFile>, skipped: List<String>) {
+    fun showDialog(plans: List<ImportPlan>, files: List<PickedFile>, skipped: List<String>, names: List<String>? = null) {
         picked = files.associateBy { it.name }
-        _dialog.value = ImportDialogState(plans.map { DialogRow(it, it.suggestedName) }, skipped)
+        _dialog.value = ImportDialogState(plans.mapIndexed { i, p -> DialogRow(p, names?.get(i) ?: p.suggestedName) }, skipped)
     }
 
     fun setName(index: Int, name: String) {
@@ -77,6 +88,12 @@ class LocalResourcesViewModel(
 
     /** Validates names, asks about replacing existing dictionaries, then queues every row. */
     suspend fun confirm() {
+        // A double tap would otherwise queue every row twice before the first call clears the dialog.
+        if (!confirmLock.tryLock()) return
+        try { confirmLocked() } finally { confirmLock.unlock() }
+    }
+
+    private suspend fun confirmLocked() {
         val state = _dialog.value ?: return
         val trimmed = state.rows.map { it.copy(name = it.name.trim()) }
         val validated = trimmed.map { r ->
