@@ -22,7 +22,6 @@ import app.vsmobile.dict.DictionaryLookup
 import app.vsmobile.dict.HttpUrlGet
 import app.vsmobile.dict.LingvaSource
 import app.vsmobile.dict.WiktionarySource
-import app.vsmobile.lang.LanguagePacks
 import app.vsmobile.lang.LemmatizerRegistry
 import app.vsmobile.settings.InterfaceSettings
 import app.vsmobile.settings.MiningSettings
@@ -38,6 +37,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import java.io.File
 
 private val Context.settingsDataStore by preferencesDataStore(name = "settings")
@@ -73,11 +73,13 @@ class AppContainer(context: Context) {
     val ankiConnect = AnkiConnect(HttpTransport(), ankiSettings::apiUrlNow)
     val statusMonitor = StatusMonitor(ankiConnect, ankiSettings, appScope, awaitReady = ready::await)
     val miningSettings = MiningSettings(dataStore).also { it.track(appScope) }
-    val languagePacks: LanguagePacks = LanguagePacks(appContext.filesDir, onChanged = { lemmatizers.invalidate(it) })
-    val lemmatizers: LemmatizerRegistry = LemmatizerRegistry(
-        openAsset = { appContext.assets.open(it) },
-        packFile = { code -> languagePacks.file(code).takeIf { languagePacks.installed(code) } },
-    )
+    val lemmatizers: LemmatizerRegistry = LemmatizerRegistry(openAsset = { appContext.assets.open(it) })
+
+    init {
+        // Leftover from 0.5.0, which downloaded the fr/es/it/ru tables here; they ship in the APK now.
+        appScope.launch(Dispatchers.IO) { runCatching { File(appContext.filesDir, "lang").deleteRecursively() } }
+    }
+
     private val httpGet = HttpUrlGet()
     val libraryRepository = LibraryRepository(appContext, playerSettings, ready::await)
     val database = Room.databaseBuilder(appContext, AppDatabase::class.java, "vsmobile.db")

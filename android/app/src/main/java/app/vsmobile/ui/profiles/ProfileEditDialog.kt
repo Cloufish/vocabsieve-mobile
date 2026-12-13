@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -25,16 +24,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
-import app.vsmobile.lang.LemmaSource
-import app.vsmobile.lang.PackState
 import app.vsmobile.lang.SUPPORTED_LANGUAGES
 import app.vsmobile.lang.TokenizerMode
 import app.vsmobile.lang.languageInfo
 import app.vsmobile.settings.Profile
 import java.util.Locale
-
-/** Approximate download size in MB of each language's word-form list (michmech/lemmatization-lists, 2026-12). */
-private val PACK_SIZE_MB = mapOf("fr" to 5, "es" to 11, "it" to 8, "ru" to 21)
 
 /** "French (fr)": how the language pickers show a language. */
 internal fun languageLabel(code: String) = "${languageInfo(code).englishName} ($code)"
@@ -45,19 +39,15 @@ internal fun searchLanguages(query: String): List<String> {
     return SUPPORTED_LANGUAGES.filter { q.isEmpty() || languageLabel(it).lowercase(Locale.ROOT).contains(q) }
 }
 
-private fun megabytes(bytes: Long) = String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
-
 /**
  * Creates ([initial] null) or edits a profile: name, language and translate-to. A new profile's name follows the
- * chosen language until the user types one. [packs] is [app.vsmobile.lang.LanguagePacks.state].
+ * chosen language until the user types one.
  */
 @Composable
 fun ProfileEditDialog(
     initial: Profile?,
     /** Names of the existing profiles; a new name must differ from them (the edited profile's own name aside). */
     existingNames: List<String>,
-    packs: Map<String, PackState>,
-    onDownload: (code: String) -> Unit,
     onSave: (name: String, lang: String, translateTo: String) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -93,7 +83,7 @@ fun ProfileEditDialog(
                         if (!nameEdited) name = languageInfo(code).englishName
                     },
                 )
-                lang?.let { LanguageNote(it, packs, onDownload) }
+                lang?.let { LanguageNote(it) }
                 LanguagePicker(label = "Translate to", selected = translateTo, tag = "translate", onSelect = { translateTo = it })
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = onDismiss) { Text("Cancel") }
@@ -144,43 +134,14 @@ private fun LanguagePicker(label: String, selected: String?, tag: String, onSele
     }
 }
 
-/** The word-form download for a downloadable language, or how CJK words become selectable. */
+/** How CJK words become selectable; other languages need no note. */
 @Composable
-private fun LanguageNote(lang: String, packs: Map<String, PackState>, onDownload: (String) -> Unit) {
+private fun LanguageNote(lang: String) {
     val info = languageInfo(lang)
-    val src = info.lemmaSource
-    val hint = MaterialTheme.colorScheme.onSurfaceVariant
-    if (src is LemmaSource.Downloadable) {
-        val what = "${info.englishName} word forms"
-        val approxMb = PACK_SIZE_MB[src.code]
-        when (val state = packs[src.code] ?: PackState.NotInstalled) {
-            PackState.Installed -> Text("$what installed", color = hint, style = MaterialTheme.typography.bodyMedium)
-            PackState.NotInstalled -> TextButton(onClick = { onDownload(src.code) }, modifier = Modifier.testTag("pack-download")) {
-                Text("Download $what" + (approxMb?.let { " (~$it MB)" } ?: ""))
-            }
-            is PackState.Downloading -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Downloading $what… ${megabytes(state.bytes)}", style = MaterialTheme.typography.bodyMedium)
-                if (approxMb != null) {
-                    LinearProgressIndicator(
-                        progress = { (state.bytes / (approxMb * 1024f * 1024f)).coerceIn(0f, 1f) },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                } else LinearProgressIndicator(Modifier.fillMaxWidth())
-            }
-            is PackState.Failed -> Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "Couldn't download $what: ${state.message}",
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(onClick = { onDownload(src.code) }, modifier = Modifier.testTag("pack-retry")) { Text("Retry") }
-            }
-        }
-    } else if (info.tokenizer == TokenizerMode.CJK) {
+    if (info.tokenizer == TokenizerMode.CJK) {
         Text(
             "Import a ${info.englishName} dictionary (e.g. JMdict / CC-CEDICT) in Manage local resources to select words",
-            color = hint,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodyMedium,
         )
     }

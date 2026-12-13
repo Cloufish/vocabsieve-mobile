@@ -3,14 +3,12 @@ package app.vsmobile.lang
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
-import java.io.File
 import java.util.zip.GZIPOutputStream
 
 class LanguageTest {
@@ -21,11 +19,11 @@ class LanguageTest {
         assertEquals(LemmaSource.Bundled("lemmas-de.bin"), de.lemmaSource)
     }
 
-    @Test fun frenchIsDownloadableWithoutSeparableVerbs() {
+    @Test fun frenchIsBundledWithoutSeparableVerbs() {
         val fr = languageInfo("fr")
         assertFalse(fr.hasSeparableVerbs)
-        assertEquals(LemmaSource.Downloadable("fr"), fr.lemmaSource)
-        for (c in listOf("es", "it", "ru")) assertEquals(LemmaSource.Downloadable(c), languageInfo(c).lemmaSource)
+        assertEquals(LemmaSource.Bundled("lemmas-fr.bin"), fr.lemmaSource)
+        for (c in listOf("es", "it", "ru")) assertEquals(LemmaSource.Bundled("lemmas-$c.bin"), languageInfo(c).lemmaSource)
     }
 
     @Test fun japaneseAndChineseAreCjkWithoutLemmas() {
@@ -59,28 +57,23 @@ class LanguageTest {
 
     @Test fun registryServesGermanFromTheAssetAndCachesIt() = runBlocking {
         var opened = 0
-        val reg = LemmatizerRegistry(openAsset = { opened++; ByteArrayInputStream(gz("läuft\tlaufen\n")) }, packFile = { null })
+        val reg = LemmatizerRegistry(openAsset = { opened++; ByteArrayInputStream(gz("läuft\tlaufen\n")) })
         val de = reg.forLanguage("de")!!
         assertEquals(listOf("laufen"), de.lemmas("läuft"))
         assertSame(de, reg.forLanguage("de"))
         assertEquals(1, opened)
     }
 
-    @Test fun registryReturnsNullWithoutPackOrForLanguagesWithoutLemmas() = runBlocking {
-        val reg = LemmatizerRegistry(openAsset = { error("no asset") }, packFile = { null })
-        assertNull(reg.forLanguage("fr"))
-        assertNull(reg.forLanguage("ja"))
-        assertNull(reg.forLanguage("pt"))
+    @Test fun registryServesFrenchFromItsAsset() = runBlocking {
+        val names = mutableListOf<String>()
+        val reg = LemmatizerRegistry(openAsset = { names += it; ByteArrayInputStream(gz("maisons\tmaison\n")) })
+        assertEquals(listOf("maison"), reg.forLanguage("fr")!!.lemmas("maisons"))
+        assertEquals(listOf("lemmas-fr.bin"), names)
     }
 
-    @Test fun registryReadsAnInstalledPackAndPicksUpLaterInstalls() = runBlocking {
-        val f = File.createTempFile("pack", ".bin").apply { writeBytes(gz("maisons\tmaison\n")); deleteOnExit() }
-        var installed: File? = null
-        val reg = LemmatizerRegistry(openAsset = { error("no asset") }, packFile = { if (it == "fr") installed else null })
-        assertNull(reg.forLanguage("fr"))
-        installed = f
-        val fr = reg.forLanguage("fr")
-        assertNotNull(fr)
-        assertEquals(listOf("maison"), fr!!.lemmas("maisons"))
+    @Test fun registryReturnsNullForLanguagesWithoutLemmas() = runBlocking {
+        val reg = LemmatizerRegistry(openAsset = { error("no asset") })
+        assertNull(reg.forLanguage("ja"))
+        assertNull(reg.forLanguage("pt"))
     }
 }

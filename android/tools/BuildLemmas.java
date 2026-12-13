@@ -5,10 +5,10 @@ import java.util.*;
 import java.util.zip.GZIPOutputStream;
 
 /**
- * Builds app/src/main/assets/lemmas-de.bin from michmech/lemmatization-lists lemmatization-de.txt
+ * Builds app/src/main/assets/lemmas-<code>.bin (de, fr, es, it, ru) from michmech/lemmatization-lists lemmatization-<code>.txt
  * (ODbL 1.0; one "lemma<TAB>token" pair per line, CRLF, possibly a UTF-8 BOM).
  *
- * Usage: java tools/BuildLemmas.java <lemmatization-de.txt> app/src/main/assets/lemmas-de.bin
+ * Usage: java tools/BuildLemmas.java <lemmatization-fr.txt> app/src/main/assets/lemmas-fr.bin
  *
  * Output format: gzip of UTF-8 text, one line per distinct form, LF-terminated:
  *   form TAB lemma1 [| lemma2 ...]

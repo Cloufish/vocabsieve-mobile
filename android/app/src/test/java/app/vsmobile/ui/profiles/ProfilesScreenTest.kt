@@ -1,8 +1,5 @@
 package app.vsmobile.ui.profiles
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -15,7 +12,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.assertCountEquals
-import app.vsmobile.lang.PackState
 import app.vsmobile.settings.Profile
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -73,42 +69,11 @@ class ProfilesScreenTest {
         assertEquals(listOf(french), deleted)
     }
 
-    @Test fun creatingAFrenchProfileShowsTheDownloadRow() {
-        val downloads = mutableListOf<String>()
-        rule.setContent {
-            ProfileEditDialog(
-                initial = null, existingNames = listOf("German"), packs = mapOf("fr" to PackState.NotInstalled),
-                onDownload = { downloads += it }, onSave = { _, _, _ -> }, onDismiss = {},
-            )
-        }
-        rule.onNodeWithTag("lang-search").performTextInput("fren")
-        rule.onNodeWithText("French (fr)").performClick()
-        rule.onNodeWithText("Download French word forms (~5 MB)").assertIsDisplayed().performClick()
-        rule.waitForIdle()
-        assertEquals(listOf("fr"), downloads)
-    }
-
-    @Test fun downloadShowsMegabytesAndAFailureOffersRetry() {
-        var packs by mutableStateOf(mapOf<String, PackState>("fr" to PackState.Downloading(1_572_864)))
-        val downloads = mutableListOf<String>()
-        rule.setContent {
-            ProfileEditDialog(
-                initial = french, existingNames = listOf("German", "Français"), packs = packs,
-                onDownload = { downloads += it }, onSave = { _, _, _ -> }, onDismiss = {},
-            )
-        }
-        rule.onNodeWithText("Downloading French word forms… 1.5 MB").assertIsDisplayed()
-        packs = mapOf("fr" to PackState.Failed("HTTP 503"))
-        rule.onNodeWithText("Retry").performClick()
-        rule.waitForIdle()
-        assertEquals(listOf("fr"), downloads)
-    }
-
     @Test fun japaneseNotesTheDictionaryImport() {
         rule.setContent {
             ProfileEditDialog(
-                initial = null, existingNames = emptyList(), packs = emptyMap(),
-                onDownload = {}, onSave = { _, _, _ -> }, onDismiss = {},
+                initial = null, existingNames = emptyList(),
+                onSave = { _, _, _ -> }, onDismiss = {},
             )
         }
         rule.onNodeWithTag("lang-search").performTextInput("japan")
@@ -122,8 +87,8 @@ class ProfilesScreenTest {
         val saved = mutableListOf<Triple<String, String, String>>()
         rule.setContent {
             ProfileEditDialog(
-                initial = null, existingNames = listOf("German"), packs = emptyMap(),
-                onDownload = {}, onSave = { n, l, t -> saved += Triple(n, l, t) }, onDismiss = {},
+                initial = null, existingNames = listOf("German"),
+                onSave = { n, l, t -> saved += Triple(n, l, t) }, onDismiss = {},
             )
         }
         rule.onNodeWithTag("profile-save").assertIsNotEnabled()
@@ -137,8 +102,8 @@ class ProfilesScreenTest {
     @Test fun aDuplicateNameCannotBeSaved() {
         rule.setContent {
             ProfileEditDialog(
-                initial = null, existingNames = listOf("German"), packs = emptyMap(),
-                onDownload = {}, onSave = { _, _, _ -> }, onDismiss = {},
+                initial = null, existingNames = listOf("German"),
+                onSave = { _, _, _ -> }, onDismiss = {},
             )
         }
         rule.onNodeWithTag("lang-search").performTextInput("german")

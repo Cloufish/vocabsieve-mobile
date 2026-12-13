@@ -86,7 +86,6 @@ fun AppNav(container: AppContainer) {
     val ankiStatus by container.statusMonitor.status.collectAsStateWithLifecycle()
     val profiles by container.profileStore.profiles.collectAsStateWithLifecycle(emptyList())
     val activeProfile by container.profileStore.active.collectAsStateWithLifecycle(null)
-    val packStates by container.languagePacks.state.collectAsStateWithLifecycle()
     // The new/edit profile dialog, open from the library's profile menu or the Profiles screen.
     var profileDialog by remember { mutableStateOf<ProfileDialog?>(null) }
     val showMessage: (String) -> Unit = { msg -> scope.launch { snackbar.showSnackbar(msg) } }
@@ -267,9 +266,6 @@ fun AppNav(container: AppContainer) {
         ProfileEditDialog(
             initial = d.editing,
             existingNames = profiles.map { it.name },
-            packs = packStates,
-            // App scope: the download goes on when the dialog closes; its progress and outcome are in packStates.
-            onDownload = { code -> container.appScope.launch { container.languagePacks.download(code) {} } },
             onSave = { name, lang, translateTo ->
                 profileDialog = null
                 scope.launch {
