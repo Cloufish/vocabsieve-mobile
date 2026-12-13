@@ -11,7 +11,12 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-class LibraryRepository(private val context: Context, private val settings: PlayerSettings) {
+class LibraryRepository(
+    private val context: Context,
+    private val settings: PlayerSettings,
+    /** Suspends until the startup profile migration is done; scans wait for it (see AppContainer.ready). */
+    private val awaitReady: suspend () -> Unit = {},
+) {
     private val scanLock = Mutex()
 
     private val _books = MutableStateFlow<List<Book>>(emptyList())
@@ -32,6 +37,7 @@ class LibraryRepository(private val context: Context, private val settings: Play
     suspend fun ensureLoaded() = scanLock.withLock { if (!_loaded.value) scan() }
 
     private suspend fun scan() {
+        awaitReady()
         withContext(Dispatchers.IO) {
             val roots = settings.prefs.first().libraryRoots
             val granted = context.contentResolver.persistedUriPermissions

@@ -20,7 +20,8 @@ data class PlayerPrefs(
 )
 
 class PlayerSettings(private val dataStore: DataStore<Preferences>) {
-    private val rootsKey = stringPreferencesKey("library_roots") // newline-separated tree URIs
+    /** Per profile ([id] is the active profile of the snapshot; null in legacy mode): newline-separated tree URIs. */
+    private fun rootsKey(id: String?) = stringPreferencesKey(profileKey(id, "library_roots"))
     private val skipKey = intPreferencesKey("skip_seconds")
     private val speedKey = floatPreferencesKey("default_speed")
     private val autoPauseKey = booleanPreferencesKey("auto_pause_on_tap")
@@ -28,7 +29,7 @@ class PlayerSettings(private val dataStore: DataStore<Preferences>) {
 
     val prefs: Flow<PlayerPrefs> = dataStore.data.map { p ->
         PlayerPrefs(
-            libraryRoots = p[rootsKey].toRoots(),
+            libraryRoots = p[rootsKey(activeId(p))].toRoots(),
             skipSeconds = p[skipKey] ?: 15,
             defaultSpeed = p[speedKey] ?: 1.0f,
             autoPauseOnTap = p[autoPauseKey] ?: true,
@@ -38,21 +39,26 @@ class PlayerSettings(private val dataStore: DataStore<Preferences>) {
 
     suspend fun addRoot(uri: String) {
         dataStore.edit { p ->
-            val roots = p[rootsKey].toRoots()
-            if (uri !in roots) p[rootsKey] = (roots + uri).joinToString("\n")
+            val key = rootsKey(activeId(p))
+            val roots = p[key].toRoots()
+            if (uri !in roots) p[key] = (roots + uri).joinToString("\n")
         }
     }
 
     suspend fun removeRoot(uri: String) {
-        dataStore.edit { p -> p[rootsKey] = p[rootsKey].toRoots().filter { it != uri }.joinToString("\n") }
+        dataStore.edit { p ->
+            val key = rootsKey(activeId(p))
+            p[key] = p[key].toRoots().filter { it != uri }.joinToString("\n")
+        }
     }
 
     /** Swap [old] for [new] in place (new is dropped if already present). */
     suspend fun replaceRoot(old: String, new: String) {
         dataStore.edit { p ->
-            val roots = p[rootsKey].toRoots()
+            val key = rootsKey(activeId(p))
+            val roots = p[key].toRoots()
             val swapped = if (old in roots) roots.map { if (it == old) new else it } else roots + new
-            p[rootsKey] = swapped.distinct().joinToString("\n")
+            p[key] = swapped.distinct().joinToString("\n")
         }
     }
 

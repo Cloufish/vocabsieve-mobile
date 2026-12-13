@@ -13,10 +13,13 @@ import java.io.File
 class MiningSettingsTest {
     private lateinit var file: File
     private lateinit var settings: MiningSettings
+    private lateinit var profiles: ProfileStore
 
     @Before fun setUp() {
         file = File.createTempFile("mining", ".preferences_pb").also { it.delete() }
-        settings = MiningSettings(PreferenceDataStoreFactory.create(produceFile = { file }))
+        val ds = PreferenceDataStoreFactory.create(produceFile = { file })
+        settings = MiningSettings(ds)
+        profiles = ProfileStore(ds)
     }
 
     @After fun tearDown() { file.delete() }
@@ -60,5 +63,22 @@ class MiningSettingsTest {
         val p = settings.prefs.first()
         assertEquals(listOf("B"), p.group1)
         assertEquals(listOf("C", "A"), p.group2)
+    }
+
+    @Test fun roundTripsInProfileMode() = runTest {
+        settings.setLingvaUrl("https://de.example")
+        profiles.migrateIfNeeded()
+        assertEquals("https://de.example", settings.prefs.first().lingvaUrl)
+        val fr = profiles.create("French", "fr")
+        profiles.switchTo(fr.id)
+        assertEquals("https://lingva.lunar.icu", settings.prefs.first().lingvaUrl)
+        settings.setClipPaddingMs(100)
+        settings.updateGroups { g1, g2 -> g2 to g1 }
+        assertEquals(listOf("Google Translate"), settings.prefs.first().group1)
+        profiles.switchTo("1")
+        val p = settings.prefs.first()
+        assertEquals(250, p.clipPaddingMs)
+        assertEquals(MiningPrefs().group1, p.group1)
+        assertEquals("https://de.example", p.lingvaUrl)
     }
 }

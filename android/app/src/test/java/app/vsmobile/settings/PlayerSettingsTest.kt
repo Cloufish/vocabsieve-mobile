@@ -15,10 +15,13 @@ import java.io.File
 class PlayerSettingsTest {
     private lateinit var file: File
     private lateinit var settings: PlayerSettings
+    private lateinit var profiles: ProfileStore
 
     @Before fun setUp() {
         file = File.createTempFile("prefs", ".preferences_pb").also { it.delete() }
-        settings = PlayerSettings(PreferenceDataStoreFactory.create(produceFile = { file }))
+        val ds = PreferenceDataStoreFactory.create(produceFile = { file })
+        settings = PlayerSettings(ds)
+        profiles = ProfileStore(ds)
     }
 
     @After fun tearDown() { file.delete() }
@@ -59,5 +62,24 @@ class PlayerSettingsTest {
         assertEquals(listOf("content://c", "content://b"), settings.prefs.first().libraryRoots)
         settings.replaceRoot("content://c", "content://b")
         assertEquals(listOf("content://b"), settings.prefs.first().libraryRoots)
+    }
+
+    @Test fun rootsArePerProfileAndPlayerSettingsShared() = runTest {
+        settings.addRoot("content://de")
+        settings.setSkipSeconds(30)
+        profiles.migrateIfNeeded()
+        assertEquals(listOf("content://de"), settings.prefs.first().libraryRoots)
+        val fr = profiles.create("French", "fr")
+        profiles.switchTo(fr.id)
+        assertEquals(emptyList<String>(), settings.prefs.first().libraryRoots)
+        assertEquals(30, settings.prefs.first().skipSeconds)
+        settings.addRoot("content://fr")
+        settings.replaceRoot("content://fr", "content://fr2")
+        assertEquals(listOf("content://fr2"), settings.prefs.first().libraryRoots)
+        profiles.switchTo("1")
+        assertEquals(listOf("content://de"), settings.prefs.first().libraryRoots)
+        settings.removeRoot("content://de")
+        profiles.switchTo(fr.id)
+        assertEquals(listOf("content://fr2"), settings.prefs.first().libraryRoots)
     }
 }

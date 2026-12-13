@@ -57,38 +57,37 @@ fun normalizeApiUrl(raw: String): String {
 }
 
 class AnkiSettings(private val dataStore: DataStore<Preferences>) {
+    // Shared by all profiles.
     private val enabledKey = booleanPreferencesKey("anki_enabled")
     private val apiUrlKey = stringPreferencesKey("anki_api_url")
-    private val deckKey = stringPreferencesKey("anki_deck")
-    private val tagsKey = stringPreferencesKey("anki_tags")
-    private val noteTypeKey = stringPreferencesKey("anki_note_type")
-    private val fSentenceKey = stringPreferencesKey("anki_field_sentence")
-    private val fWordKey = stringPreferencesKey("anki_field_word")
-    private val fDefinitionKey = stringPreferencesKey("anki_field_definition")
-    private val fDefinition2Key = stringPreferencesKey("anki_field_definition2")
-    private val fPronunciationKey = stringPreferencesKey("anki_field_pronunciation")
-    private val fImageKey = stringPreferencesKey("anki_field_image")
-    private val fSentenceAudioKey = stringPreferencesKey("anki_field_sentence_audio")
+
+    // Per profile: [id] is the active profile of the snapshot being read or edited (null in legacy mode).
+    private fun deckKey(id: String?) = stringPreferencesKey(profileKey(id, "anki_deck"))
+    private fun tagsKey(id: String?) = stringPreferencesKey(profileKey(id, "anki_tags"))
+    private fun noteTypeKey(id: String?) = stringPreferencesKey(profileKey(id, "anki_note_type"))
+    private fun fieldKey(id: String?, role: String) = stringPreferencesKey(profileKey(id, "anki_field_$role"))
 
     private val cachedUrl = MutableStateFlow<String?>(null)
     @Volatile private var cachedEnabled: Boolean? = null
 
     val prefs: Flow<AnkiPrefs> = dataStore.data.map { p ->
         val d = AnkiPrefs()
+        val id = activeId(p)
+        fun field(role: String, default: String) = p[fieldKey(id, role)] ?: default
         AnkiPrefs(
             enabled = p[enabledKey] ?: d.enabled,
             apiUrl = p[apiUrlKey] ?: d.apiUrl,
-            deck = p[deckKey] ?: d.deck,
-            tags = p[tagsKey] ?: d.tags,
-            noteType = p[noteTypeKey] ?: d.noteType,
+            deck = p[deckKey(id)] ?: d.deck,
+            tags = p[tagsKey(id)] ?: d.tags,
+            noteType = p[noteTypeKey(id)] ?: d.noteType,
             fields = FieldMap(
-                sentence = p[fSentenceKey] ?: d.fields.sentence,
-                word = p[fWordKey] ?: d.fields.word,
-                definition = p[fDefinitionKey] ?: d.fields.definition,
-                definition2 = p[fDefinition2Key] ?: d.fields.definition2,
-                pronunciation = p[fPronunciationKey] ?: d.fields.pronunciation,
-                image = p[fImageKey] ?: d.fields.image,
-                sentenceAudio = p[fSentenceAudioKey] ?: d.fields.sentenceAudio,
+                sentence = field("sentence", d.fields.sentence),
+                word = field("word", d.fields.word),
+                definition = field("definition", d.fields.definition),
+                definition2 = field("definition2", d.fields.definition2),
+                pronunciation = field("pronunciation", d.fields.pronunciation),
+                image = field("image", d.fields.image),
+                sentenceAudio = field("sentence_audio", d.fields.sentenceAudio),
             ),
         )
     }
@@ -123,18 +122,19 @@ class AnkiSettings(private val dataStore: DataStore<Preferences>) {
 
     suspend fun setEnabled(b: Boolean) { dataStore.edit { it[enabledKey] = b } }
     suspend fun setApiUrl(raw: String) { dataStore.edit { it[apiUrlKey] = normalizeApiUrl(raw) } }
-    suspend fun setDeck(s: String) { dataStore.edit { it[deckKey] = s } }
-    suspend fun setTags(s: String) { dataStore.edit { it[tagsKey] = s } }
-    suspend fun setNoteType(s: String) { dataStore.edit { it[noteTypeKey] = s } }
+    suspend fun setDeck(s: String) { dataStore.edit { it[deckKey(activeId(it))] = s } }
+    suspend fun setTags(s: String) { dataStore.edit { it[tagsKey(activeId(it))] = s } }
+    suspend fun setNoteType(s: String) { dataStore.edit { it[noteTypeKey(activeId(it))] = s } }
     suspend fun setFields(f: FieldMap) {
         dataStore.edit {
-            it[fSentenceKey] = f.sentence
-            it[fWordKey] = f.word
-            it[fDefinitionKey] = f.definition
-            it[fDefinition2Key] = f.definition2
-            it[fPronunciationKey] = f.pronunciation
-            it[fImageKey] = f.image
-            it[fSentenceAudioKey] = f.sentenceAudio
+            val id = activeId(it)
+            it[fieldKey(id, "sentence")] = f.sentence
+            it[fieldKey(id, "word")] = f.word
+            it[fieldKey(id, "definition")] = f.definition
+            it[fieldKey(id, "definition2")] = f.definition2
+            it[fieldKey(id, "pronunciation")] = f.pronunciation
+            it[fieldKey(id, "image")] = f.image
+            it[fieldKey(id, "sentence_audio")] = f.sentenceAudio
         }
     }
 }

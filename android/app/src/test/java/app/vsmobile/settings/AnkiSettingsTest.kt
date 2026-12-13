@@ -15,10 +15,13 @@ import java.io.File
 class AnkiSettingsTest {
     private lateinit var file: File
     private lateinit var settings: AnkiSettings
+    private lateinit var profiles: ProfileStore
 
     @Before fun setUp() {
         file = File.createTempFile("anki", ".preferences_pb").also { it.delete() }
-        settings = AnkiSettings(PreferenceDataStoreFactory.create(produceFile = { file }))
+        val ds = PreferenceDataStoreFactory.create(produceFile = { file })
+        settings = AnkiSettings(ds)
+        profiles = ProfileStore(ds)
     }
 
     @After fun tearDown() { file.delete() }
@@ -55,5 +58,22 @@ class AnkiSettingsTest {
         assertEquals("http://127.0.0.1:8765", normalizeApiUrl("http://"))
         assertEquals("http://127.0.0.1:8765", normalizeApiUrl("///"))
         assertEquals("http://127.0.0.1:8765", normalizeApiUrl("https:///"))
+    }
+
+    @Test fun roundTripsInProfileModeAndSharedKeysStayShared() = runTest {
+        settings.setDeck("German::Deck")
+        profiles.migrateIfNeeded()
+        assertEquals("German::Deck", settings.prefs.first().deck)
+        settings.setFields(FieldMap(word = "Wort"))
+        settings.setApiUrl("10.0.0.3")
+        val fr = profiles.create("French", "fr")
+        profiles.switchTo(fr.id)
+        assertEquals(FieldMap(), settings.prefs.first().fields)
+        assertEquals("http://10.0.0.3", settings.prefs.first().apiUrl)
+        settings.setTags("fr")
+        profiles.switchTo("1")
+        val p = settings.prefs.first()
+        assertEquals(FieldMap(word = "Wort"), p.fields)
+        assertEquals("vocabsieve", p.tags)
     }
 }

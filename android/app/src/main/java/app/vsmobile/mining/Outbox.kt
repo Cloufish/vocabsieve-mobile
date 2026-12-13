@@ -45,6 +45,8 @@ class Outbox(
     private val ankiEnabled: suspend () -> Boolean,
     /** The current global deck; a note whose own deck Anki lacks is sent there. Null disables the fallback. */
     private val globalDeck: suspend () -> String? = { null },
+    /** Suspends until the startup profile migration is done; the first drain waits for it (see AppContainer.ready). */
+    private val awaitReady: suspend () -> Unit = {},
 ) {
     private val drainLock = Mutex()
     private val queueLock = Any()
@@ -122,6 +124,7 @@ class Outbox(
     suspend fun retryNow() = trySend().join()
 
     private suspend fun drain() {
+        awaitReady()
         if (!recovered) {
             // A SENDING row can only be left over from a dead process; this runs before any claim of this one.
             dao.resetSending(clock())

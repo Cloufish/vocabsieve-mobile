@@ -32,40 +32,43 @@ data class MiningPrefs(
 
 class MiningSettings(private val dataStore: DataStore<Preferences>) {
     private val cachedLingva = MutableStateFlow(MiningPrefs().lingvaUrl)
-    private val group1Key = stringPreferencesKey("mining_group1")
-    private val group2Key = stringPreferencesKey("mining_group2")
-    private val group2EnabledKey = booleanPreferencesKey("mining_group2_enabled")
-    private val lemmaPolicyKey = stringPreferencesKey("mining_lemma_policy")
-    private val lingvaUrlKey = stringPreferencesKey("mining_lingva_url")
-    private val boldWordKey = booleanPreferencesKey("mining_bold_word")
-    private val capitalizeFirstKey = booleanPreferencesKey("mining_capitalize_first")
-    private val clipPaddingKey = intPreferencesKey("mining_clip_padding_ms")
-    private val lastNKey = intPreferencesKey("mining_last_n_seconds")
-    private val headsetKey = booleanPreferencesKey("mining_headset_next_mines")
-    private val webPatternKey = stringPreferencesKey("mining_web_lookup_pattern")
-    private val allowEditKey = booleanPreferencesKey("mining_allow_edit_definitions")
-    private val imageQualityKey = intPreferencesKey("mining_image_quality")
+
+    // Every mining setting is per profile: [id] is the active profile of the snapshot (null in legacy mode).
+    private fun group1Key(id: String?) = stringPreferencesKey(profileKey(id, "mining_group1"))
+    private fun group2Key(id: String?) = stringPreferencesKey(profileKey(id, "mining_group2"))
+    private fun group2EnabledKey(id: String?) = booleanPreferencesKey(profileKey(id, "mining_group2_enabled"))
+    private fun lemmaPolicyKey(id: String?) = stringPreferencesKey(profileKey(id, "mining_lemma_policy"))
+    private fun lingvaUrlKey(id: String?) = stringPreferencesKey(profileKey(id, "mining_lingva_url"))
+    private fun boldWordKey(id: String?) = booleanPreferencesKey(profileKey(id, "mining_bold_word"))
+    private fun capitalizeFirstKey(id: String?) = booleanPreferencesKey(profileKey(id, "mining_capitalize_first"))
+    private fun clipPaddingKey(id: String?) = intPreferencesKey(profileKey(id, "mining_clip_padding_ms"))
+    private fun lastNKey(id: String?) = intPreferencesKey(profileKey(id, "mining_last_n_seconds"))
+    private fun headsetKey(id: String?) = booleanPreferencesKey(profileKey(id, "mining_headset_next_mines"))
+    private fun webPatternKey(id: String?) = stringPreferencesKey(profileKey(id, "mining_web_lookup_pattern"))
+    private fun allowEditKey(id: String?) = booleanPreferencesKey(profileKey(id, "mining_allow_edit_definitions"))
+    private fun imageQualityKey(id: String?) = intPreferencesKey(profileKey(id, "mining_image_quality"))
 
     val prefs: Flow<MiningPrefs> = dataStore.data.map { p ->
         val d = MiningPrefs()
+        val id = activeId(p)
         MiningPrefs(
-            group1 = p[group1Key]?.let(::splitList) ?: d.group1,
-            group2 = p[group2Key]?.let(::splitList) ?: d.group2,
-            group2Enabled = p[group2EnabledKey] ?: d.group2Enabled,
-            lemmaPolicy = p[lemmaPolicyKey]?.let { n -> LemmaPolicy.entries.firstOrNull { it.name == n } } ?: d.lemmaPolicy,
-            lingvaUrl = p[lingvaUrlKey] ?: d.lingvaUrl,
-            boldWord = p[boldWordKey] ?: d.boldWord,
-            capitalizeFirst = p[capitalizeFirstKey] ?: d.capitalizeFirst,
-            clipPaddingMs = p[clipPaddingKey] ?: d.clipPaddingMs,
-            lastNSeconds = p[lastNKey] ?: d.lastNSeconds,
-            headsetNextMines = p[headsetKey] ?: d.headsetNextMines,
-            webLookupPattern = p[webPatternKey] ?: d.webLookupPattern,
-            allowEditDefinitions = p[allowEditKey] ?: d.allowEditDefinitions,
-            imageQuality = p[imageQualityKey] ?: d.imageQuality,
+            group1 = p[group1Key(id)]?.let(::splitList) ?: d.group1,
+            group2 = p[group2Key(id)]?.let(::splitList) ?: d.group2,
+            group2Enabled = p[group2EnabledKey(id)] ?: d.group2Enabled,
+            lemmaPolicy = p[lemmaPolicyKey(id)]?.let { n -> LemmaPolicy.entries.firstOrNull { it.name == n } } ?: d.lemmaPolicy,
+            lingvaUrl = p[lingvaUrlKey(id)] ?: d.lingvaUrl,
+            boldWord = p[boldWordKey(id)] ?: d.boldWord,
+            capitalizeFirst = p[capitalizeFirstKey(id)] ?: d.capitalizeFirst,
+            clipPaddingMs = p[clipPaddingKey(id)] ?: d.clipPaddingMs,
+            lastNSeconds = p[lastNKey(id)] ?: d.lastNSeconds,
+            headsetNextMines = p[headsetKey(id)] ?: d.headsetNextMines,
+            webLookupPattern = p[webPatternKey(id)] ?: d.webLookupPattern,
+            allowEditDefinitions = p[allowEditKey(id)] ?: d.allowEditDefinitions,
+            imageQuality = p[imageQualityKey(id)] ?: d.imageQuality,
         )
     }
 
-    /** Latest Lingva URL seen by [track]; the default until the first emission. */
+    /** Latest Lingva URL (of the active profile) seen by [track]; the default until the first emission. */
     fun lingvaUrlNow(): String = cachedLingva.value
 
     fun track(scope: CoroutineScope) {
@@ -80,30 +83,36 @@ class MiningSettings(private val dataStore: DataStore<Preferences>) {
         }
     }
 
-    suspend fun setGroup1(l: List<String>) { dataStore.edit { it[group1Key] = l.joinToString("\n") } }
-    suspend fun setGroup2(l: List<String>) { dataStore.edit { it[group2Key] = l.joinToString("\n") } }
+    /** Writes [value] under the active profile's [key], resolving the profile inside the same edit. */
+    private suspend fun <T> set(key: (String?) -> Preferences.Key<T>, value: T) {
+        dataStore.edit { it[key(activeId(it))] = value }
+    }
+
+    suspend fun setGroup1(l: List<String>) = set(::group1Key, l.joinToString("\n"))
+    suspend fun setGroup2(l: List<String>) = set(::group2Key, l.joinToString("\n"))
     /** Reads both groups and writes the result inside one edit, so concurrent changes cannot interleave. */
     suspend fun updateGroups(f: (List<String>, List<String>) -> Pair<List<String>, List<String>>) {
         dataStore.edit { p ->
             val d = MiningPrefs()
-            val g1 = p[group1Key]?.let(::splitList) ?: d.group1
-            val g2 = p[group2Key]?.let(::splitList) ?: d.group2
+            val id = activeId(p)
+            val g1 = p[group1Key(id)]?.let(::splitList) ?: d.group1
+            val g2 = p[group2Key(id)]?.let(::splitList) ?: d.group2
             val (n1, n2) = f(g1, g2)
-            if (n1 != g1) p[group1Key] = n1.joinToString("\n")
-            if (n2 != g2) p[group2Key] = n2.joinToString("\n")
+            if (n1 != g1) p[group1Key(id)] = n1.joinToString("\n")
+            if (n2 != g2) p[group2Key(id)] = n2.joinToString("\n")
         }
     }
-    suspend fun setGroup2Enabled(b: Boolean) { dataStore.edit { it[group2EnabledKey] = b } }
-    suspend fun setLemmaPolicy(p: LemmaPolicy) { dataStore.edit { it[lemmaPolicyKey] = p.name } }
-    suspend fun setLingvaUrl(s: String) { dataStore.edit { it[lingvaUrlKey] = s.trim().trimEnd('/').ifEmpty { MiningPrefs().lingvaUrl } } }
-    suspend fun setBoldWord(b: Boolean) { dataStore.edit { it[boldWordKey] = b } }
-    suspend fun setCapitalizeFirst(b: Boolean) { dataStore.edit { it[capitalizeFirstKey] = b } }
-    suspend fun setClipPaddingMs(n: Int) { dataStore.edit { it[clipPaddingKey] = n } }
-    suspend fun setLastNSeconds(n: Int) { dataStore.edit { it[lastNKey] = n } }
-    suspend fun setHeadsetNextMines(b: Boolean) { dataStore.edit { it[headsetKey] = b } }
-    suspend fun setWebLookupPattern(s: String) { dataStore.edit { it[webPatternKey] = s } }
-    suspend fun setAllowEditDefinitions(b: Boolean) { dataStore.edit { it[allowEditKey] = b } }
-    suspend fun setImageQuality(n: Int) { dataStore.edit { it[imageQualityKey] = n } }
+    suspend fun setGroup2Enabled(b: Boolean) = set(::group2EnabledKey, b)
+    suspend fun setLemmaPolicy(p: LemmaPolicy) = set(::lemmaPolicyKey, p.name)
+    suspend fun setLingvaUrl(s: String) = set(::lingvaUrlKey, s.trim().trimEnd('/').ifEmpty { MiningPrefs().lingvaUrl })
+    suspend fun setBoldWord(b: Boolean) = set(::boldWordKey, b)
+    suspend fun setCapitalizeFirst(b: Boolean) = set(::capitalizeFirstKey, b)
+    suspend fun setClipPaddingMs(n: Int) = set(::clipPaddingKey, n)
+    suspend fun setLastNSeconds(n: Int) = set(::lastNKey, n)
+    suspend fun setHeadsetNextMines(b: Boolean) = set(::headsetKey, b)
+    suspend fun setWebLookupPattern(s: String) = set(::webPatternKey, s)
+    suspend fun setAllowEditDefinitions(b: Boolean) = set(::allowEditKey, b)
+    suspend fun setImageQuality(n: Int) = set(::imageQualityKey, n)
 
     private fun splitList(s: String): List<String> = s.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
 }

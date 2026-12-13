@@ -45,6 +45,8 @@ class StatusMonitor(
     private val scope: CoroutineScope,
     private val clock: () -> Long = System::currentTimeMillis,
     private val intervalMs: Long = 5000,
+    /** Suspends until the startup profile migration is done; checks wait for it (see AppContainer.ready). */
+    private val awaitReady: suspend () -> Unit = {},
 ) {
     private val _status = MutableStateFlow(AnkiStatus())
     val status: StateFlow<AnkiStatus> = _status
@@ -64,6 +66,7 @@ class StatusMonitor(
     fun start() {
         configDirty = true
         if (pollJob?.isActive != true) pollJob = scope.launch {
+            awaitReady()
             // DataStore is read asynchronously; don't poll the default URL before the stored one is known.
             settings.awaitApiUrl()
             settings.prefs.map { it.enabled }.distinctUntilChanged().collectLatest { enabled ->
@@ -86,6 +89,7 @@ class StatusMonitor(
             }
         }
         if (configJob?.isActive != true) configJob = scope.launch {
+            awaitReady()
             try {
                 settings.prefs
                     .map { ConfigKey(it.apiUrl, it.deck, it.noteType, it.fields) }

@@ -25,11 +25,15 @@ import app.vsmobile.lang.Lemmatizer
 import app.vsmobile.settings.MiningSettings
 import app.vsmobile.settings.AnkiSettings
 import app.vsmobile.settings.PlayerSettings
+import app.vsmobile.settings.ProfileStore
 import app.vsmobile.status.StatusMonitor
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import java.io.File
 
@@ -38,18 +42,36 @@ private val Context.settingsDataStore by preferencesDataStore(name = "settings")
 /** Manual DI: owns app-wide singletons. */
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
-    val playerSettings = PlayerSettings(appContext.settingsDataStore)
+    private val dataStore = appContext.settingsDataStore
+    val playerSettings = PlayerSettings(dataStore)
     val appScope = CoroutineScope(
         SupervisorJob() + Dispatchers.Default +
             CoroutineExceptionHandler { _, e -> Log.e("VsApp", "Uncaught exception in appScope", e) },
     )
-    val ankiSettings = AnkiSettings(appContext.settingsDataStore).also { it.track(appScope) }
+    val profileStore = ProfileStore(dataStore)
+
+    /**
+     * Completes once an A4 install has been migrated into profile "German" (at once when it already was). Reads are
+     * right before that too (legacy mode reads the old keys), so only launch-time work that may write waits for it:
+     * the library scan, the status monitor and the outbox drain. A failed migration is logged and still completes
+     * [ready]: the app then keeps working in legacy mode and the next launch retries.
+     */
+    val ready: Deferred<Unit> = appScope.async {
+        try {
+            profileStore.migrateIfNeeded()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("VsApp", "Profile migration failed", e)
+        }
+    }
+    val ankiSettings = AnkiSettings(dataStore).also { it.track(appScope) }
     val ankiConnect = AnkiConnect(HttpTransport(), ankiSettings::apiUrlNow)
-    val statusMonitor = StatusMonitor(ankiConnect, ankiSettings, appScope)
-    val miningSettings = MiningSettings(appContext.settingsDataStore).also { it.track(appScope) }
+    val statusMonitor = StatusMonitor(ankiConnect, ankiSettings, appScope, awaitReady = ready::await)
+    val miningSettings = MiningSettings(dataStore).also { it.track(appScope) }
     val lemmatizer = Lemmatizer { appContext.assets.open("lemmas-de.bin") }
     private val httpGet = HttpUrlGet()
-    val libraryRepository = LibraryRepository(appContext, playerSettings)
+    val libraryRepository = LibraryRepository(appContext, playerSettings, ready::await)
     val database = Room.databaseBuilder(appContext, AppDatabase::class.java, "vsmobile.db")
         .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
         .build()
@@ -64,6 +86,7 @@ class AppContainer(context: Context) {
     val outbox = Outbox(
         database.noteDao(), ankiConnect, File(appContext.filesDir, "outbox"), System::currentTimeMillis, appScope, { ankiSettings.prefs.first().enabled },
         globalDeck = { ankiSettings.prefs.first().deck },
+        awaitReady = ready::await,
     )
 
     /**
