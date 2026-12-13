@@ -50,7 +50,7 @@ The mining sheet also gains word frequency (stars or rank) and a pronunciation r
    - Shared: theme, accent, Material You, text scale, frequency display mode, per-dictionary processing (the pool is shared), and the Forvo API key.
 
 ## Global Constraints
-- minSdk 29, compileSdk 36. Add no new dependencies. The release APK must stay ≤ 6.8 MB.
+- minSdk 29, compileSdk 36. Add no new dependencies. The release APK must stay ≤ 12 MB (raised from 6.8 MB on 2026-12-13, when the user asked for the fr/es/it/ru word-form data to be built in: about +5 MB).
 - Never delete or rename existing DataStore keys or Room data, except through the user-confirmed Reset or Delete actions in Task 2. Room goes to version 5 with `MIGRATION_4_5`. Commit the exported `schemas/…/5.json`.
 - Network calls send only the looked-up word, language code and, for Forvo, the user's key. The User-Agent is `VocabSieveMobile/0.6`. Use the existing `SOURCE_TIMEOUT_MS`.
 - Defaults (the user's desktop values):
@@ -400,3 +400,35 @@ The mining sheet also gains word frequency (stars or rank) and a pronunciation r
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4:** Run `./gradlew testDebugUnitTest assembleDebug`. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(pron): Forvo and Wiktionary pronunciation`.
+
+### Task 6: Built-in word-form data for French, Spanish, Italian and Russian (user request, 2026-12-13; runs right after Task 1)
+
+The user asked for the fr/es/it/ru lemma data to ship inside the app instead of being downloaded. This supersedes A5 ruling 1.
+
+**Files:**
+- Create:
+  - `assets/lemmas-fr.bin`, `lemmas-es.bin`, `lemmas-it.bin`, `lemmas-ru.bin`. These are already built with `tools/BuildLemmas.java` from michmech `lemmatization-<code>.txt`; the controller supplies them.
+- Modify:
+  - `lang/Language.kt`: fr, es, it, ru use `LemmaSource.Bundled("lemmas-<code>.bin")`.
+  - `assets/LICENSES-data.txt`: credit the four bundled files like German, and drop the "Downloadable language packs" paragraph.
+  - `AppContainer.kt`
+  - `ui/profiles/ProfileEditDialog.kt` (and `ProfilesScreen.kt` if it passes pack state)
+  - `tools/BuildLemmas.java` (doc comment only)
+- Delete:
+  - `lang/LanguagePacks.kt` and its test
+  - `LemmaSource.Downloadable` and the `packFile` parameter of `LemmatizerRegistry`
+  - the download UI and pack state in the profile dialog
+
+**Interfaces:**
+- `LemmatizerRegistry(openAsset)`. `invalidate` may go if nothing else needs it.
+- At startup, delete the leftover `filesDir/lang/` directory (packs downloaded by 0.5.0) once, in the background, ignoring errors.
+
+- [ ] **Step 1: Update the tests.**
+  - `LanguageTest`: fr/es/it/ru are `Bundled("lemmas-<code>.bin")`.
+  - The registry serves French from `openAsset("lemmas-fr.bin")`.
+  - Remove the pack-install tests.
+  - An instrumentation-free check: a Robolectric test that opens each real asset through the app's `AssetManager` and gets `aller` for `vais`, `ser` for `soy`, `essere` for `sono` and `быть` for `был`.
+- [ ] **Step 2:** Run the tests. Expected: FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4:** Run `./gradlew testDebugUnitTest assembleDebug assembleRelease`, and report the release APK size. Expected: PASS, APK ≤ 12 MB.
+- [ ] **Step 5: Commit** `feat(lang): bundle fr/es/it/ru word forms`.

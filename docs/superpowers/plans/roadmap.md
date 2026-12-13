@@ -12,4 +12,4 @@ The order of milestones, as the user set it on 2026-12-13.
 | A5 | Profiles and languages (de, fr/es/it/ru packs, ja/zh selection, basic for others) | done |
 | A6 | Remaining settings tabs (General, Processing, Network, Interface, Misc, Player additions), Forvo pronunciation, frequency lists | in progress |
 | A7 | Tracking-based word colouring and the Tracking tab | |
-| A8 | E-book reader: EPUB, MOBI/AZW3 (no DRM), PDF (text mining on Android 15+), with tap-to-mine | last |
+| A8 | E-book reader: EPUB, MOBI/AZW3 (no DRM), PDF (text mining on Android 15+; the user's phone runs Android 16), with tap-to-mine | last |
