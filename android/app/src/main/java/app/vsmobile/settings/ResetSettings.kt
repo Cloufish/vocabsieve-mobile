@@ -11,7 +11,7 @@ private fun isKept(name: String) = name in KEPT || (name.startsWith("p_") && nam
 
 /**
  * Removes every setting except the profiles, the library folders and the Forvo key, then re-seeds the new-profile
- * defaults of every profile but the first (profile 1's defaults are the global ones).
+ * defaults of every profile except the original German profile 1 (whose defaults are the global ones).
  */
 suspend fun resetSettings(dataStore: DataStore<Preferences>) {
     dataStore.edit { p ->
@@ -19,7 +19,7 @@ suspend fun resetSettings(dataStore: DataStore<Preferences>) {
             @Suppress("UNCHECKED_CAST")
             p.remove(k as Preferences.Key<Any>)
         }
-        for (profile in profilesIn(p).filter { it.id != GERMAN.id }) {
+        for (profile in profilesIn(p).filter { !(it.id == GERMAN.id && it.lang == "de") }) {
             val rootsKey = stringPreferencesKey(profileKey(profile.id, "library_roots"))
             val roots = p[rootsKey]
             writeNewProfileDefaults(p, profile.id, profile.lang)

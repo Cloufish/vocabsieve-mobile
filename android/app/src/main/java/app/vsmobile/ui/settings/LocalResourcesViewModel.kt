@@ -57,6 +57,8 @@ class LocalResourcesViewModel(
     private val activeLang: suspend () -> String = { "de" },
     /** Called with the name of a list just deleted, so a profile that had chosen it can let go of it. */
     private val onFreqDeleted: suspend (String) -> Unit = {},
+    /** Frequency imports and downloads run here (like dictionary imports) so leaving the screen does not cancel them. */
+    private val appScope: kotlinx.coroutines.CoroutineScope? = null,
 ) : ViewModel() {
     val installed = dao.observeComplete()
 
@@ -193,8 +195,8 @@ class LocalResourcesViewModel(
     fun clearFreqMessage() { _freqMessage.value = null }
 
     fun launchConfirm() { viewModelScope.launch { confirm() } }
-    fun launchImportFreq(file: PickedFile) { viewModelScope.launch { importFreq(file) } }
-    fun launchDownloadFreq() { viewModelScope.launch { downloadFreq() } }
+    fun launchImportFreq(file: PickedFile) { (appScope ?: viewModelScope).launch { importFreq(file) } }
+    fun launchDownloadFreq() { (appScope ?: viewModelScope).launch { downloadFreq() } }
     fun launchDeleteFreq(list: FreqList) { viewModelScope.launch { deleteFreq(list) } }
     fun launchConfirmReplace() { viewModelScope.launch { confirmReplace() } }
     fun launchConfirmDelete() { viewModelScope.launch { confirmDelete() } }
@@ -205,9 +207,10 @@ class LocalResourcesViewModel(
         private val frequencyLists: FrequencyLists? = null,
         private val activeLang: suspend () -> String = { "de" },
         private val onFreqDeleted: suspend (String) -> Unit = {},
+        private val appScope: kotlinx.coroutines.CoroutineScope? = null,
         private val groupNames: suspend () -> Pair<List<String>, List<String>>,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T = LocalResourcesViewModel(manager, dao, groupNames = groupNames, frequencyLists = frequencyLists, activeLang = activeLang, onFreqDeleted = onFreqDeleted) as T
+        override fun <T : ViewModel> create(modelClass: Class<T>): T = LocalResourcesViewModel(manager, dao, groupNames = groupNames, frequencyLists = frequencyLists, activeLang = activeLang, onFreqDeleted = onFreqDeleted, appScope = appScope) as T
     }
 }

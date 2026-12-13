@@ -5,12 +5,17 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import java.io.File
+
+/** Previews take audio focus, so the audiobook pauses or ducks instead of playing underneath. */
+private val PREVIEW_AUDIO = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build()
 
 /**
  * Plays [file] from the start each time [request] rises, with its own short-lived player. The player is released when
@@ -26,6 +31,7 @@ fun ClipPreview(file: File?, request: Int, version: Int) {
         if (file != null && request > started.intValue && file.isFile) {
             started.intValue = request
             player = ExoPlayer.Builder(context).build().also { p ->
+                p.setAudioAttributes(PREVIEW_AUDIO, true)
                 p.addListener(object : Player.Listener {
                     override fun onPlaybackStateChanged(state: Int) {
                         if (state == Player.STATE_ENDED) {
@@ -58,6 +64,7 @@ fun UrlPreview(url: String?, request: Int, onError: (String) -> Unit = {}) {
             // The data source carries the app's User-Agent (ExoPlayer's default would announce itself instead).
             val sources = DefaultMediaSourceFactory(DefaultHttpDataSource.Factory().setUserAgent("VocabSieveMobile/0.6"))
             player = ExoPlayer.Builder(context).setMediaSourceFactory(sources).build().also { p ->
+                p.setAudioAttributes(PREVIEW_AUDIO, true)
                 p.addListener(object : Player.Listener {
                     override fun onPlaybackStateChanged(state: Int) {
                         if (state == Player.STATE_ENDED) {

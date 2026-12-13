@@ -7,6 +7,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -54,7 +56,7 @@ import app.vsmobile.ui.theme.ScaledText
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun InterfaceScreen(settings: InterfaceSettings, miningSettings: MiningSettings, modifier: Modifier = Modifier) {
     val prefs by settings.prefs.collectAsStateWithLifecycle(initialValue = InterfacePrefs())
@@ -90,7 +92,7 @@ fun InterfaceScreen(settings: InterfaceSettings, miningSettings: MiningSettings,
         }
 
         Text("Accent", style = MaterialTheme.typography.titleMedium)
-        Row(Modifier.alpha(if (accentEnabled) 1f else 0.4f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        FlowRow(Modifier.alpha(if (accentEnabled) 1f else 0.4f), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Accent.entries.forEach { a ->
                 val selected = prefs.accent == a
                 Box(

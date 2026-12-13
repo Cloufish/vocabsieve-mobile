@@ -539,6 +539,18 @@ class MiningViewModelTest {
         assertEquals(file, enqueued.single().draft.pronunciationFile)
     }
 
+    @Test fun flagsAnUnmappedPronunciationFieldOnlyWhenSourcesAreEnabled() = runTest {
+        miningPrefs = MiningPrefs(pronSources = listOf("Forvo"))
+        ankiPrefsValue = AnkiPrefs()
+        val unmapped = vm()
+        advanceUntilIdle()
+        assertTrue(unmapped.state.value.pron.fieldUnmapped)
+        ankiPrefsValue = AnkiPrefs(fields = app.vsmobile.settings.FieldMap(pronunciation = "Pron"))
+        val mapped = vm()
+        advanceUntilIdle()
+        assertFalse(mapped.state.value.pron.fieldUnmapped)
+    }
+
     @Test fun anUnmappedPronunciationFieldDownloadsNothing() = runTest {
         ankiPrefsValue = AnkiPrefs()
         miningPrefs = MiningPrefs(pronSources = listOf("Forvo"))

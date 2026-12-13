@@ -32,7 +32,7 @@ class UrlCoverHttp : CoverHttp {
         try {
             conn.connectTimeout = 8_000
             conn.readTimeout = 10_000
-            conn.setRequestProperty("User-Agent", "VocabSieveMobile/0.4")
+            conn.setRequestProperty("User-Agent", "VocabSieveMobile/0.6")
             if (conn.responseCode !in 200..299) return@withContext null
             conn.inputStream.use { input ->
                 // Covers are small; refuse anything over 5 MB.

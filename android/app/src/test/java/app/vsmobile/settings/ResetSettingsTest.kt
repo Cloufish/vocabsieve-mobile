@@ -34,6 +34,25 @@ class ResetSettingsTest {
         }
     }
 
+    @Test fun reseedsAFirstProfileThatIsNoLongerGerman() = runTest {
+        val file = File.createTempFile("prefs", ".preferences_pb").also { it.delete() }
+        try {
+            val ds = PreferenceDataStoreFactory.create(produceFile = { file })
+            ds.edit {
+                it[stringPreferencesKey("profiles_json")] = """[{"id":"1","name":"Fran\u00e7ais","lang":"fr"}]"""
+                it[stringPreferencesKey("p_1_mining_web_lookup_pattern")] = "https://x/@@@@"
+                it[stringPreferencesKey("p_1_library_roots")] = "content://r"
+            }
+            resetSettings(ds)
+            val p = ds.data.first()
+            assertEquals(defaultWebPattern("fr"), p[stringPreferencesKey("p_1_mining_web_lookup_pattern")])
+            assertEquals("vocabsieve-notes", p[stringPreferencesKey("p_1_anki_note_type")])
+            assertEquals("content://r", p[stringPreferencesKey("p_1_library_roots")])
+        } finally {
+            file.delete()
+        }
+    }
+
     @Test fun reseedsNewProfileDefaultsForOtherProfilesOnly() = runTest {
         val file = File.createTempFile("prefs", ".preferences_pb").also { it.delete() }
         try {

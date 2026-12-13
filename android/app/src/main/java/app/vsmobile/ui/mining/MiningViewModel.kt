@@ -68,6 +68,8 @@ data class PronState(
     val selected: Int? = null,
     val playUrl: String? = null,
     val playRequest: Int = 0,
+    /** Sources are enabled but the Anki Pronunciation field is unmapped, so an Add attaches nothing. */
+    val fieldUnmapped: Boolean = false,
 )
 
 /** What the player hands the sheet: a tapped word today, later a selection, bookmark or "Mine this moment". */
@@ -116,6 +118,8 @@ data class MiningUiState(
     val clipError: String? = null,
     /** Bumped by [MiningViewModel.playClip]; the sheet plays [file] whenever it changes. */
     val playRequest: Int = 0,
+    /** Sources are enabled but the Anki Pronunciation field is unmapped, so an Add attaches nothing. */
+    val fieldUnmapped: Boolean = false,
     /** Incremented by every cut, so a preview of the previous cut is released. */
     val clipVersion: Int = 0,
     val image: ImageChoice = ImageChoice.Cover,
@@ -252,7 +256,7 @@ class MiningViewModel(
                 launch { _state.map { it.word }.distinctUntilChanged().collectLatest { updateRank(list, it, prefs.lemmatizeFreq) } }
             }
             if (prefs.pronSources.isNotEmpty()) {
-                _state.update { it.copy(pron = it.pron.copy(enabled = true)) }
+                _state.update { it.copy(pron = it.pron.copy(enabled = true, fieldUnmapped = anki.fields.pronunciation.isEmpty())) }
                 launch {
                     var first = true
                     _state.map { it.word }.distinctUntilChanged().collectLatest { w ->

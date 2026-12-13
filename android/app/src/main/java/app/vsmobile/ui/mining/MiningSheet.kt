@@ -270,6 +270,7 @@ private fun PronunciationRow(pron: PronState, actions: MiningActions) {
                 FilterChip(selected = pron.selected == null, onClick = actions.onNoPron, label = { Text("None") }, modifier = Modifier.testTag("pron-none"))
             }
         }
+        if (pron.fieldUnmapped) Text("Map the Pronunciation field in Settings → Anki to attach a recording", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary, modifier = Modifier.testTag("pron-unmapped"))
         pron.playError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
         pron.statuses.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }

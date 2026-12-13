@@ -40,7 +40,7 @@ private val nextIdKey = intPreferencesKey("next_profile_id")
 /** The storage name of per-profile setting [name] for profile [id]; the plain name in legacy mode (`id == null`). */
 internal fun profileKey(id: String?, name: String): String = if (id == null) name else "p_${id}_$name"
 
-private fun defaultWebPattern(lang: String) = WebPreset.ENGLISH_WIKTIONARY.pattern(languageInfo(lang))!!
+internal fun defaultWebPattern(lang: String) = WebPreset.ENGLISH_WIKTIONARY.pattern(languageInfo(lang))!!
 
 private fun prefix(id: String) = "p_${id}_"
 
