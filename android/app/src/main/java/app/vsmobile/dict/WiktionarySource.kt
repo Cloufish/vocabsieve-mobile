@@ -11,18 +11,17 @@ import java.net.URLEncoder
 
 class WiktionarySource(
     private val http: HttpGet,
-    private val targetLang: String = "de",
 ) : DictionarySource {
     override val name = NAME
 
-    override suspend fun lookup(term: String): LookupResult {
+    override suspend fun lookup(term: String, lang: LookupLang): LookupResult {
         val enc = URLEncoder.encode(term.trim().replace(' ', '_'), "UTF-8").replace("+", "%20")
         return try {
             val r = http.get("https://en.wiktionary.org/api/rest_v1/page/definition/$enc", SOURCE_TIMEOUT_MS)
             when {
                 r.code == 404 -> LookupResult.NotFound(name)
                 r.code !in 200..299 -> LookupResult.Unavailable(name, "HTTP ${r.code}")
-                else -> parse(term, r.body)
+                else -> parse(term, r.body, lang.lang)
             }
         } catch (e: CancellationException) {
             throw e
@@ -31,8 +30,8 @@ class WiktionarySource(
         }
     }
 
-    private fun parse(term: String, body: String): LookupResult {
-        val entries = Json.parseToJsonElement(body).jsonObject[targetLang] as? JsonArray
+    private fun parse(term: String, body: String, section: String): LookupResult {
+        val entries = Json.parseToJsonElement(body).jsonObject[section] as? JsonArray
             ?: return LookupResult.NotFound(name)
         val sb = StringBuilder()
         for (entry in entries) {

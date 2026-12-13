@@ -10,6 +10,7 @@ import app.vsmobile.data.DictionaryEntity
 import app.vsmobile.data.cleanupIncomplete
 import app.vsmobile.dict.Definition
 import app.vsmobile.dict.DictionarySource
+import app.vsmobile.dict.LookupLang
 import app.vsmobile.dict.LookupResult
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -42,19 +43,19 @@ class LocalDictionarySourceTest {
 
     @Test fun combinesSameKeyInInsertionOrder() = runBlocking {
         val id = dict("D", true, "Bank" to "<p>bench</p>", "bank" to "<p>bank</p>", "Tisch" to "t")
-        val r = LocalDictionarySource("D", id, dao).lookup("bank")
+        val r = LocalDictionarySource("D", id, dao).lookup("bank", LookupLang("de", "en"))
         assertEquals(LookupResult.Found("D", listOf(Definition("Bank", "<div><p>bench</p></div><hr><div><p>bank</p></div>"))), r)
     }
 
     @Test fun notFound() = runBlocking {
         val id = dict("D", true, "Bank" to "x")
-        assertEquals(LookupResult.NotFound("D"), LocalDictionarySource("D", id, dao).lookup("zzz"))
+        assertEquals(LookupResult.NotFound("D"), LocalDictionarySource("D", id, dao).lookup("zzz", LookupLang("de", "en")))
     }
 
     @Test fun onlyOwnDictionary() = runBlocking {
         val a = dict("A", true, "bank" to "a")
         dict("B", true, "bank" to "b")
-        val r = LocalDictionarySource("A", a, dao).lookup("Bank") as LookupResult.Found
+        val r = LocalDictionarySource("A", a, dao).lookup("Bank", LookupLang("de", "en")) as LookupResult.Found
         assertEquals("a", r.definitions.single().html)
     }
 
@@ -66,7 +67,7 @@ class LocalDictionarySourceTest {
     }
 
     private class Fake(override val name: String) : DictionarySource {
-        override suspend fun lookup(term: String): LookupResult = LookupResult.NotFound(name)
+        override suspend fun lookup(term: String, lang: LookupLang): LookupResult = LookupResult.NotFound(name)
     }
 
     @Test fun registryReflectsCompletenessAndDeletes() = runBlocking {
@@ -77,7 +78,7 @@ class LocalDictionarySourceTest {
         val id = dict("Duden", true, "bank" to "x")
         val s = reg.sources()
         assertTrue(s["Duden"] is LocalDictionarySource)
-        assertTrue(s["Duden"]!!.lookup("bank") is LookupResult.Found)
+        assertTrue(s["Duden"]!!.lookup("bank", LookupLang("de", "en")) is LookupResult.Found)
         dao.deleteDictionary(id)
         assertTrue("Duden" !in reg.sources())
         assertEquals(emptyList<String>(), reg.installed.first().map { it.name })
@@ -91,7 +92,7 @@ class LocalDictionarySourceTest {
 
     @Test fun combinedPartsStaySeparateInPlainText() = runBlocking {
         val id = dict("D", true, "bank" to "bench", "bank" to "money")
-        val r = LocalDictionarySource("D", id, dao).lookup("bank") as LookupResult.Found
+        val r = LocalDictionarySource("D", id, dao).lookup("bank", LookupLang("de", "en")) as LookupResult.Found
         assertEquals("bench\nmoney", app.vsmobile.dict.htmlToPlain(r.definitions.single().html))
     }
 
@@ -99,6 +100,6 @@ class LocalDictionarySourceTest {
         val broken = object : DictDao by dao {
             override suspend fun entries(dictId: Long, key: String): List<DictEntryEntity> = throw android.database.sqlite.SQLiteException("disk")
         }
-        assertEquals(LookupResult.Unavailable("D", "Dictionary read failed"), LocalDictionarySource("D", 1, broken).lookup("bank"))
+        assertEquals(LookupResult.Unavailable("D", "Dictionary read failed"), LocalDictionarySource("D", 1, broken).lookup("bank", LookupLang("de", "en")))
     }
 }

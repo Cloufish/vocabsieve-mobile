@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import app.vsmobile.data.AppDatabase
 import app.vsmobile.data.DictDao
+import app.vsmobile.dict.LookupLang
 import app.vsmobile.dict.LookupResult
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -180,7 +181,7 @@ class MdxLinkTest {
     }
 
     private fun html(src: LocalDictionarySource, term: String): String? = runBlocking {
-        (src.lookup(term) as? LookupResult.Found)?.definitions?.single()?.let { "${it.headword}|${it.html}" }
+        (src.lookup(term, LookupLang("de", "en")) as? LookupResult.Found)?.definitions?.single()?.let { "${it.headword}|${it.html}" }
     }
 
     @Test fun linkGivesTargetHtmlUnderLinkHeadword() {

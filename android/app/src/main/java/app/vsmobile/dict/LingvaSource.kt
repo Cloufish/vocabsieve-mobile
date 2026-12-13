@@ -10,16 +10,14 @@ import java.net.URLEncoder
 class LingvaSource(
     private val http: HttpGet,
     private val baseUrl: () -> String,
-    private val from: String = "de",
-    private val to: String = "en",
 ) : DictionarySource {
     override val name = NAME
     override val usesSeparableCandidates = false
 
-    override suspend fun lookup(term: String): LookupResult {
+    override suspend fun lookup(term: String, lang: LookupLang): LookupResult {
         return try {
             val q = URLEncoder.encode(term, "UTF-8").replace("+", "%20")
-            val r = http.get("${baseUrl().trimEnd('/')}/api/v1/$from/$to/$q", SOURCE_TIMEOUT_MS)
+            val r = http.get("${baseUrl().trimEnd('/')}/api/v1/${lang.lang}/${lang.translateTo}/$q", SOURCE_TIMEOUT_MS)
             val o = try { Json.parseToJsonElement(r.body).jsonObject } catch (e: Exception) { null }
             val translation = o?.get("translation")?.jsonPrimitive?.contentOrNull
             when {

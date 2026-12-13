@@ -3,6 +3,7 @@ package app.vsmobile.dict.local
 import app.vsmobile.data.DictDao
 import app.vsmobile.dict.Definition
 import app.vsmobile.dict.DictionarySource
+import app.vsmobile.dict.LookupLang
 import app.vsmobile.dict.LookupResult
 import kotlinx.coroutines.CancellationException
 import java.util.Locale
@@ -13,7 +14,7 @@ class LocalDictionarySource(
     private val dictId: Long,
     private val dao: DictDao,
 ) : DictionarySource {
-    override suspend fun lookup(term: String): LookupResult {
+    override suspend fun lookup(term: String, lang: LookupLang): LookupResult {
         val rows = try {
             dao.entries(dictId, term.trim().lowercase(Locale.ROOT))
         } catch (e: CancellationException) {

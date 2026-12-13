@@ -21,9 +21,12 @@ sealed class LookupResult {
     data class NotInstalled(override val source: String) : LookupResult()
 }
 
+/** The profile language a lookup runs in: the word's language [lang] and the language [translateTo] translators target. */
+data class LookupLang(val lang: String, val translateTo: String)
+
 interface DictionarySource {
     val name: String
-    suspend fun lookup(term: String): LookupResult
+    suspend fun lookup(term: String, lang: LookupLang): LookupResult
 
     /** False for sources (translators) that return something for any string, so bogus separable terms must not be tried. */
     val usesSeparableCandidates: Boolean get() = true

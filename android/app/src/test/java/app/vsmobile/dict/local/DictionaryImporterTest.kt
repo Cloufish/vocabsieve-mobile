@@ -8,6 +8,7 @@ import app.vsmobile.data.DictDao
 import app.vsmobile.data.DictEntryEntity
 import app.vsmobile.data.DictionaryEntity
 import app.vsmobile.data.cleanupIncomplete
+import app.vsmobile.dict.LookupLang
 import app.vsmobile.dict.LookupResult
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
@@ -53,7 +54,7 @@ class DictionaryImporterTest {
         assertEquals("fake", d.format)
         assertEquals(1200, count("dict_entries"))
         assertEquals(listOf(500, 1000, 1200), progress)
-        val found = LocalDictionarySource("D", d.id, dao).lookup("haus")
+        val found = LocalDictionarySource("D", d.id, dao).lookup("haus", LookupLang("de", "en"))
         assertEquals("Haus", (found as LookupResult.Found).definitions.single().headword)
     }
 

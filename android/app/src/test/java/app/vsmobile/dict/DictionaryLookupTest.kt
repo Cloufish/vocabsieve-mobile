@@ -6,14 +6,17 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import app.vsmobile.lang.languageInfo
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.util.zip.GZIPOutputStream
 
+private val DE = languageInfo("de")
+
 class DictionaryLookupTest {
     private class FakeSource(override val name: String, val finds: Set<String>) : DictionarySource {
         val terms = mutableListOf<String>()
-        override suspend fun lookup(term: String): LookupResult {
+        override suspend fun lookup(term: String, lang: LookupLang): LookupResult {
             terms += term
             return if (term in finds) LookupResult.Found(name, listOf(Definition(term, term)))
             else LookupResult.NotFound(name)
@@ -28,8 +31,8 @@ class DictionaryLookupTest {
 
     @Test fun unknownNameIsNotInstalledAndOrderKept() = runBlocking {
         val wik = FakeSource("Wiktionary (English)", setOf("laufen"))
-        val r = DictionaryLookup({ mapOf(wik.name to wik) }, lemmatizer)
-            .lookupGroup(listOf("duden", wik.name), "läuft", listOf("Er", "läuft"), LemmaPolicy.LEMMA_FIRST)
+        val r = DictionaryLookup({ mapOf(wik.name to wik) })
+            .lookupGroup(listOf("duden", wik.name), "läuft", listOf("Er", "läuft"), LemmaPolicy.LEMMA_FIRST, DE, "en", lemmatizer)
         assertEquals(LookupResult.NotInstalled("duden"), r[0])
         assertEquals(LookupResult.Found(wik.name, listOf(Definition("laufen", "laufen"))), r[1])
         assertEquals(1, firstFoundIndex(r))
@@ -37,33 +40,33 @@ class DictionaryLookupTest {
 
     @Test fun lemmaFirstStopsAtFirstHit() = runBlocking {
         val s = FakeSource("S", setOf("laufen"))
-        DictionaryLookup({ mapOf("S" to s) }, lemmatizer)
-            .lookupGroup(listOf("S"), "läuft", listOf("Er", "läuft"), LemmaPolicy.LEMMA_FIRST)
+        DictionaryLookup({ mapOf("S" to s) })
+            .lookupGroup(listOf("S"), "läuft", listOf("Er", "läuft"), LemmaPolicy.LEMMA_FIRST, DE, "en", lemmatizer)
         assertEquals(listOf("laufen"), s.terms)
     }
 
     @Test fun useLemmaFalseLooksUpOriginalOnly() = runBlocking {
         val s = FakeSource("S", emptySet())
-        val r = DictionaryLookup({ mapOf("S" to s) }, lemmatizer)
-            .lookupGroup(listOf("S"), "„läuft“,", listOf("Er", "läuft"), LemmaPolicy.LEMMA_FIRST, useLemma = false)
+        val r = DictionaryLookup({ mapOf("S" to s) })
+            .lookupGroup(listOf("S"), "„läuft“,", listOf("Er", "läuft"), LemmaPolicy.LEMMA_FIRST, DE, "en", lemmatizer, useLemma = false)
         assertEquals(listOf("läuft"), s.terms)
         assertEquals(LookupResult.NotFound("S"), r.single())
     }
 
     @Test fun separableCandidateComesFirst() = runBlocking {
         val s = FakeSource("S", setOf("anlaufen"))
-        DictionaryLookup({ mapOf("S" to s) }, lemmatizer)
-            .lookupGroup(listOf("S"), "läuft", listOf("Er", "läuft", "an"), LemmaPolicy.LEMMA_FIRST)
+        DictionaryLookup({ mapOf("S" to s) })
+            .lookupGroup(listOf("S"), "läuft", listOf("Er", "läuft", "an"), LemmaPolicy.LEMMA_FIRST, DE, "en", lemmatizer)
         assertEquals(listOf("anlaufen"), s.terms)
     }
 
     @Test fun unavailableIsKeptWhenNothingFound() = runBlocking {
         val bad = object : DictionarySource {
             override val name = "B"
-            override suspend fun lookup(term: String): LookupResult = LookupResult.Unavailable("B", "down")
+            override suspend fun lookup(term: String, lang: LookupLang): LookupResult = LookupResult.Unavailable("B", "down")
         }
-        val r = DictionaryLookup({ mapOf("B" to bad) }, lemmatizer)
-            .lookupGroup(listOf("B"), "läuft", listOf("läuft"), LemmaPolicy.LEMMA_FIRST)
+        val r = DictionaryLookup({ mapOf("B" to bad) })
+            .lookupGroup(listOf("B"), "läuft", listOf("läuft"), LemmaPolicy.LEMMA_FIRST, DE, "en", lemmatizer)
         assertEquals(LookupResult.Unavailable("B", "down"), r.single())
     }
 
@@ -78,13 +81,13 @@ class DictionaryLookupTest {
             val terms = mutableListOf<String>()
             override val name = "T"
             override val usesSeparableCandidates = false
-            override suspend fun lookup(term: String): LookupResult {
+            override suspend fun lookup(term: String, lang: LookupLang): LookupResult {
                 terms += term
                 return LookupResult.NotFound("T")
             }
         }
-        DictionaryLookup({ mapOf("T" to tr) }, lemmatizer)
-            .lookupGroup(listOf("T"), "läuft", listOf("Er", "läuft", "an"), LemmaPolicy.LEMMA_FIRST)
+        DictionaryLookup({ mapOf("T" to tr) })
+            .lookupGroup(listOf("T"), "läuft", listOf("Er", "läuft", "an"), LemmaPolicy.LEMMA_FIRST, DE, "en", lemmatizer)
         assertEquals(listOf("laufen", "läuft"), tr.terms)
     }
 
@@ -92,13 +95,13 @@ class DictionaryLookupTest {
         var calls = 0
         val down = object : DictionarySource {
             override val name = "D"
-            override suspend fun lookup(term: String): LookupResult {
+            override suspend fun lookup(term: String, lang: LookupLang): LookupResult {
                 calls++
                 return LookupResult.Unavailable("D", "timeout", network = true)
             }
         }
-        DictionaryLookup({ mapOf("D" to down) }, lemmatizer)
-            .lookupGroup(listOf("D"), "läuft", listOf("Er", "läuft"), LemmaPolicy.LEMMA_FIRST)
+        DictionaryLookup({ mapOf("D" to down) })
+            .lookupGroup(listOf("D"), "läuft", listOf("Er", "läuft"), LemmaPolicy.LEMMA_FIRST, DE, "en", lemmatizer)
         assertEquals(1, calls)
     }
 }
@@ -108,14 +111,54 @@ class DictionaryLookupDynamicSourcesTest {
 
     @Test fun sourcesAreResolvedOnEveryLookup() = runBlocking {
         var current = emptyMap<String, DictionarySource>()
-        val lookup = DictionaryLookup({ current }, lemmatizer)
-        assertEquals(LookupResult.NotInstalled("D"), lookup.lookupGroup(listOf("D"), "haus", emptyList(), LemmaPolicy.ORIGINAL_ONLY).single())
+        val lookup = DictionaryLookup({ current })
+        assertEquals(LookupResult.NotInstalled("D"), lookup.lookupGroup(listOf("D"), "haus", emptyList(), LemmaPolicy.ORIGINAL_ONLY, DE, "en", lemmatizer).single())
         current = mapOf("D" to object : DictionarySource {
             override val name = "D"
-            override suspend fun lookup(term: String): LookupResult = LookupResult.Found("D", listOf(Definition(term, term)))
+            override suspend fun lookup(term: String, lang: LookupLang): LookupResult = LookupResult.Found("D", listOf(Definition(term, term)))
         })
-        assertTrue(lookup.lookupGroup(listOf("D"), "haus", emptyList(), LemmaPolicy.ORIGINAL_ONLY).single() is LookupResult.Found)
+        assertTrue(lookup.lookupGroup(listOf("D"), "haus", emptyList(), LemmaPolicy.ORIGINAL_ONLY, DE, "en", lemmatizer).single() is LookupResult.Found)
         current = emptyMap()
-        assertEquals(LookupResult.NotInstalled("D"), lookup.lookupGroup(listOf("D"), "haus", emptyList(), LemmaPolicy.ORIGINAL_ONLY).single())
+        assertEquals(LookupResult.NotInstalled("D"), lookup.lookupGroup(listOf("D"), "haus", emptyList(), LemmaPolicy.ORIGINAL_ONLY, DE, "en", lemmatizer).single())
+    }
+}
+
+class DictionaryLookupLanguageTest {
+    private class Rec(override val name: String, override val usesSeparableCandidates: Boolean = true) : DictionarySource {
+        val calls = mutableListOf<Pair<String, LookupLang>>()
+        override suspend fun lookup(term: String, lang: LookupLang): LookupResult {
+            calls += term to lang
+            return LookupResult.NotFound(name)
+        }
+    }
+
+    private fun lemmatizer(vararg lines: String) = Lemmatizer {
+        val out = ByteArrayOutputStream()
+        GZIPOutputStream(out).use { it.write((lines.joinToString("\n") + "\n").toByteArray()) }
+        ByteArrayInputStream(out.toByteArray())
+    }
+
+    @Test fun frenchWithoutPackLooksUpTheWordOnlyAndPassesTheLanguage() = runBlocking {
+        val s = Rec("S")
+        DictionaryLookup({ mapOf("S" to s) })
+            .lookupGroup(listOf("S"), "maisons", listOf("les", "maisons", "an"), LemmaPolicy.LEMMA_FIRST, languageInfo("fr"), "en", null)
+        assertEquals(listOf("maisons" to LookupLang("fr", "en")), s.calls)
+    }
+
+    @Test fun separableVerbsAreSkippedForNonGermanEvenWithALemmatizer() = runBlocking {
+        val s = Rec("S")
+        // The same input yields "anlaufen" first for German (see separableCandidateComesFirst).
+        DictionaryLookup({ mapOf("S" to s) }).lookupGroup(
+            listOf("S"), "läuft", listOf("Er", "läuft", "an"), LemmaPolicy.LEMMA_FIRST,
+            languageInfo("fr"), "en", lemmatizer("läuft\tlaufen"),
+        )
+        assertEquals(listOf("laufen", "läuft"), s.calls.map { it.first })
+    }
+
+    @Test fun translateToIsPassedThrough() = runBlocking {
+        val s = Rec("S")
+        DictionaryLookup({ mapOf("S" to s) })
+            .lookupGroup(listOf("S"), "Haus", emptyList(), LemmaPolicy.ORIGINAL_ONLY, languageInfo("de"), "pl", null)
+        assertEquals(LookupLang("de", "pl"), s.calls.single().second)
     }
 }

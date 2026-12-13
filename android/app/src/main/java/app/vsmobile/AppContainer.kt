@@ -21,7 +21,7 @@ import app.vsmobile.dict.DictionaryLookup
 import app.vsmobile.dict.HttpUrlGet
 import app.vsmobile.dict.LingvaSource
 import app.vsmobile.dict.WiktionarySource
-import app.vsmobile.lang.Lemmatizer
+import app.vsmobile.lang.LemmatizerRegistry
 import app.vsmobile.settings.MiningSettings
 import app.vsmobile.settings.AnkiSettings
 import app.vsmobile.settings.PlayerSettings
@@ -69,7 +69,7 @@ class AppContainer(context: Context) {
     val ankiConnect = AnkiConnect(HttpTransport(), ankiSettings::apiUrlNow)
     val statusMonitor = StatusMonitor(ankiConnect, ankiSettings, appScope, awaitReady = ready::await)
     val miningSettings = MiningSettings(dataStore).also { it.track(appScope) }
-    val lemmatizer = Lemmatizer { appContext.assets.open("lemmas-de.bin") }
+    val lemmatizers = LemmatizerRegistry(openAsset = { appContext.assets.open(it) }, packFile = { null }) // Task 3 wires installed packs
     private val httpGet = HttpUrlGet()
     val libraryRepository = LibraryRepository(appContext, playerSettings, ready::await)
     val database = Room.databaseBuilder(appContext, AppDatabase::class.java, "vsmobile.db")
@@ -79,7 +79,7 @@ class AppContainer(context: Context) {
         listOf(WiktionarySource(httpGet), LingvaSource(httpGet, miningSettings::lingvaUrlNow)),
         database.dictDao(),
     )
-    val dictionaryLookup = DictionaryLookup(dictionaryRegistry::sources, lemmatizer)
+    val dictionaryLookup = DictionaryLookup(dictionaryRegistry::sources)
     val dictionaryImporter = DictionaryImporter(database, database.dictDao())
     val importManager = ImportManager(appScope, dictionaryImporter)
     val bookStateRepository = BookStateRepository(database)

@@ -9,6 +9,7 @@ import androidx.lifecycle.ViewModelProvider
 import app.vsmobile.AppContainer
 import app.vsmobile.anki.NewNote
 import app.vsmobile.data.NoteStatus
+import app.vsmobile.lang.languageInfo
 import app.vsmobile.lang.normalizeWord
 import app.vsmobile.mining.cutClip
 import app.vsmobile.settings.AnkiPrefs
@@ -39,10 +40,14 @@ class MiningViewModelFactory(
             ankiPrefs = { container.ankiSettings.prefs.first() },
             plainLemma = { word ->
                 val w = normalizeWord(word).ifEmpty { word }
-                container.lemmatizer.lemmas(w).firstOrNull()
+                container.lemmatizers.forLanguage(container.profileStore.active.first().lang)?.lemmas(w)?.firstOrNull()
             },
             lookup = { names, word, tokens, policy, useLemma ->
-                container.dictionaryLookup.lookupGroup(names, word, tokens, policy, useLemma)
+                val profile = container.profileStore.active.first()
+                container.dictionaryLookup.lookupGroup(
+                    names, word, tokens, policy, languageInfo(profile.lang), profile.translateTo,
+                    container.lemmatizers.forLanguage(profile.lang), useLemma,
+                )
             },
             cut = { start, end, out ->
                 val uri = mp3Uri ?: throw IOException("No audio for this chapter")
