@@ -251,7 +251,7 @@ private fun BookRow(
             Spacer(Modifier.weight(1f, fill = false).height(8.dp))
             Text(
                 timeLine(progress, finished, durations?.sum()),
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.titleSmall,
                 modifier = Modifier.align(Alignment.End).padding(top = 8.dp),
             )
         }
