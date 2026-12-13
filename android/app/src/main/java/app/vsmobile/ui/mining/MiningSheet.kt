@@ -129,7 +129,7 @@ fun MiningSheet(vm: MiningViewModel, textScale: Float, freqDisplay: FreqDisplay,
         }
     }
     ClipPreview(state.file, state.playRequest, state.clipVersion)
-    UrlPreview(state.pron.playUrl, state.pron.playRequest)
+    UrlPreview(state.pron.playUrl, state.pron.playRequest, vm::pronPlayFailed)
     if (deckDialog) {
         BookDeckDialog(
             initial = vm.deckDialogInitial(),
@@ -270,6 +270,7 @@ private fun PronunciationRow(pron: PronState, actions: MiningActions) {
                 FilterChip(selected = pron.selected == null, onClick = actions.onNoPron, label = { Text("None") }, modifier = Modifier.testTag("pron-none"))
             }
         }
+        pron.playError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
         pron.statuses.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }

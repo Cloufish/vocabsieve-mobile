@@ -551,6 +551,46 @@ class MiningViewModelTest {
         assertNull(enqueued.single().draft.pronunciationFile)
     }
 
+    @Test fun aWordChangeClearsTheRowAndAddBeforeTheNewLookupAttachesNothing() = runTest {
+        miningPrefs = MiningPrefs(pronSources = listOf("Forvo"))
+        pronResult = { found("a") }
+        var downloads = 0
+        pronDownload = { downloads++; tmp.newFile() }
+        val vm = vm()
+        advanceUntilIdle()
+        assertEquals(0, vm.state.value.pron.selected)
+        vm.setWord("zurückkommen")
+        assertTrue(vm.state.value.pron.loading)
+        assertTrue(vm.state.value.pron.items.isEmpty())
+        assertNull(vm.state.value.pron.selected)
+        vm.addNote()
+        assertNull(enqueued.single().draft.pronunciationFile)
+        assertEquals(0, downloads)
+    }
+
+    @Test fun aRecordingForAnotherWordIsNeverAttached() = runTest {
+        miningPrefs = MiningPrefs(pronSources = listOf("Forvo"))
+        pronResult = { found("a") }
+        pronDownload = { error("must not download") }
+        val vm = vm()
+        advanceUntilIdle()
+        vm.playPronunciation(0)
+        vm.setWord("gehen") // the row is cleared at once; the new lookup has not finished
+        vm.addNote()
+        assertNull(enqueued.single().draft.pronunciationFile)
+    }
+
+    @Test fun aFailedPreviewIsShownInTheRow() = runTest {
+        miningPrefs = MiningPrefs(pronSources = listOf("Forvo"))
+        pronResult = { found("a") }
+        val vm = vm()
+        advanceUntilIdle()
+        vm.pronPlayFailed("Source error")
+        assertEquals("Can't play: Source error", vm.state.value.pron.playError)
+        vm.playPronunciation(0)
+        assertNull(vm.state.value.pron.playError)
+    }
+
     @Test fun noneSelectedDownloadsNothing() = runTest {
         miningPrefs = MiningPrefs(pronSources = listOf("Forvo"))
         pronResult = { found("a") }

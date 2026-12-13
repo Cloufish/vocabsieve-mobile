@@ -7,7 +7,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import java.io.File
 
 /**
@@ -46,14 +48,16 @@ fun ClipPreview(file: File?, request: Int, version: Int) {
  * when it finishes, on a later request and when this leaves the composition. A failed stream just ends silently.
  */
 @Composable
-fun UrlPreview(url: String?, request: Int) {
+fun UrlPreview(url: String?, request: Int, onError: (String) -> Unit = {}) {
     val context = LocalContext.current
     val started = remember { mutableIntStateOf(0) }
     DisposableEffect(request) {
         var player: ExoPlayer? = null
         if (url != null && request > started.intValue) {
             started.intValue = request
-            player = ExoPlayer.Builder(context).build().also { p ->
+            // The data source carries the app's User-Agent (ExoPlayer's default would announce itself instead).
+            val sources = DefaultMediaSourceFactory(DefaultHttpDataSource.Factory().setUserAgent("VocabSieveMobile/0.6"))
+            player = ExoPlayer.Builder(context).setMediaSourceFactory(sources).build().also { p ->
                 p.addListener(object : Player.Listener {
                     override fun onPlaybackStateChanged(state: Int) {
                         if (state == Player.STATE_ENDED) {
@@ -62,6 +66,7 @@ fun UrlPreview(url: String?, request: Int) {
                         }
                     }
                     override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                        onError(error.cause?.message ?: error.errorCodeName)
                         p.release()
                         player = null
                     }

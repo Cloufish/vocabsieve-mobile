@@ -47,7 +47,7 @@ class ForvoSource(
                     }
                     if (list.isEmpty()) PronResult.NotFound else PronResult.Found(list)
                 }
-                else -> PronResult.Unavailable(errorMessage(r.code, r.body, root).replace(k, "…").take(120))
+                else -> PronResult.Unavailable(errorMessage(r.code, root).replace(k, "…").take(120))
             }
         } catch (e: CancellationException) {
             throw e
@@ -58,12 +58,12 @@ class ForvoSource(
         }
     }
 
-    private fun errorMessage(code: Int, body: String, root: kotlinx.serialization.json.JsonElement?): String {
+    private fun errorMessage(code: Int, root: kotlinx.serialization.json.JsonElement?): String {
         val text = when (root) {
             is JsonArray -> root.mapNotNull { it.jsonPrimitive.contentOrNull }.joinToString(" ")
             is JsonObject -> (root["error"] ?: root["message"])?.jsonPrimitive?.contentOrNull.orEmpty()
             else -> ""
-        }.ifBlank { body.trim() }
+        }
         return text.ifBlank { "HTTP $code" }
     }
 }

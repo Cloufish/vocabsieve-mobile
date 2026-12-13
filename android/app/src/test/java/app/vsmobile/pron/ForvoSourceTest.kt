@@ -65,6 +65,11 @@ class ForvoSourceTest {
         assertEquals(120, (r as PronResult.Unavailable).reason.length)
     }
 
+    @Test fun nonJsonErrorBodyShowsOnlyTheStatus() = runBlocking {
+        val r = source(http = FakeHttp { HttpResponse(403, "<html><body>Forbidden by proxy</body></html>") }).lookup("Haus", "de")
+        assertEquals(PronResult.Unavailable("HTTP 403"), r)
+    }
+
     @Test fun emptyItemsIsNotFound() = runBlocking {
         assertEquals(PronResult.NotFound, source(http = FakeHttp { HttpResponse(200, """{"attributes":{"total":0},"items":[]}""") }).lookup("Haus", "de"))
     }

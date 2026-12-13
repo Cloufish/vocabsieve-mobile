@@ -59,6 +59,9 @@ enum class ImageChoice { Cover, None }
 /** The Pronunciation row: [selected] indexes [items] (null is "None"); the sheet plays [playUrl] whenever [playRequest] rises. */
 data class PronState(
     val enabled: Boolean = false,
+    /** The word [items] were looked up for; a recording is only attached while this is the current word and nothing is loading. */
+    val word: String = "",
+    val playError: String? = null,
     val loading: Boolean = false,
     val items: List<Pronunciation> = emptyList(),
     val statuses: List<String> = emptyList(),
@@ -253,6 +256,7 @@ class MiningViewModel(
                 launch {
                     var first = true
                     _state.map { it.word }.distinctUntilChanged().collectLatest { w ->
+                        _state.update { it.copy(pron = it.pron.copy(word = w, loading = w.isNotBlank(), items = emptyList(), statuses = emptyList(), selected = null, playError = null)) }
                         if (!first) delay(deps.wordDebounceMs)
                         first = false
                         updatePron(prefs, w)
@@ -314,7 +318,7 @@ class MiningViewModel(
             _state.update { it.copy(pron = it.pron.copy(loading = false, items = emptyList(), statuses = emptyList(), selected = null)) }
             return
         }
-        _state.update { it.copy(pron = it.pron.copy(loading = true)) }
+
         val outcome = try {
             deps.pronounce(profile.await(), prefs.pronSources, word.trim(), prefs.pronPolicy)
         } catch (e: CancellationException) {
@@ -324,17 +328,20 @@ class MiningViewModel(
         }
         val statuses = outcome.statuses.ifEmpty { if (outcome.items.isEmpty()) listOf("No pronunciation found") else emptyList() }
         _state.update {
-            it.copy(pron = it.pron.copy(loading = false, items = outcome.items, statuses = statuses, selected = if (outcome.items.isEmpty()) null else 0))
+            it.copy(pron = it.pron.copy(word = word, loading = false, items = outcome.items, statuses = statuses, selected = if (outcome.items.isEmpty()) null else 0))
         }
     }
 
     /** Selects the recording at [index] and plays it. */
     fun playPronunciation(index: Int) {
         val item = _state.value.pron.items.getOrNull(index) ?: return
-        _state.update { it.copy(pron = it.pron.copy(selected = index, playUrl = item.url, playRequest = it.pron.playRequest + 1)) }
+        _state.update { it.copy(pron = it.pron.copy(selected = index, playUrl = item.url, playRequest = it.pron.playRequest + 1, playError = null)) }
     }
 
     fun selectNoPronunciation() = _state.update { it.copy(pron = it.pron.copy(selected = null)) }
+
+    /** A preview that failed to stream: shown in the row, nothing else is affected. */
+    fun pronPlayFailed(reason: String) = _state.update { it.copy(pron = it.pron.copy(playError = "Can't play: ${reason.take(120)}")) }
 
     // ---- lookup ----
 
@@ -540,7 +547,8 @@ class MiningViewModel(
         } else null
         // A recording that can't be fetched never blocks the note: it is added without it and the reason is told.
         var pronNote: String? = null
-        val pron = s.pron.selected?.let { s.pron.items.getOrNull(it) }?.takeIf { anki.fields.pronunciation.isNotEmpty() }
+        val pron = s.pron.selected?.let { s.pron.items.getOrNull(it) }
+            ?.takeIf { anki.fields.pronunciation.isNotEmpty() && !s.pron.loading && s.pron.word == s.word }
         val pronFile = if (pron == null) null else try {
             deps.downloadPron(pron)
         } catch (e: CancellationException) {
