@@ -43,8 +43,11 @@ class Outbox(
     private val clock: () -> Long,
     private val scope: CoroutineScope,
     private val ankiEnabled: suspend () -> Boolean,
-    /** The current global deck; a note whose own deck Anki lacks is sent there. Null disables the fallback. */
-    private val globalDeck: suspend () -> String? = { null },
+    /**
+     * The global deck of the note's profile (the active profile's for a null or deleted profile); a note whose own deck
+     * Anki lacks is sent there. Null disables the fallback.
+     */
+    private val globalDeck: suspend (profileId: String?) -> String? = { null },
     /** Suspends until the startup profile migration is done; the first drain waits for it (see AppContainer.ready). */
     private val awaitReady: suspend () -> Unit = {},
 ) {
@@ -53,8 +56,11 @@ class Outbox(
     private var queued: Job? = null
     private var recovered = false
 
-    /** Stores the note (PENDING, or LOCAL_ONLY when Anki is disabled) and triggers a send. Returns the row id. */
-    suspend fun enqueue(draft: NoteDraft, anki: AnkiPrefs, deck: String, allowDuplicate: Boolean): Long {
+    /**
+     * Stores the note (PENDING, or LOCAL_ONLY when Anki is disabled) and triggers a send. Returns the row id.
+     * [profileId] is the profile the note was mined in: its deck is the fallback when Anki lacks [deck].
+     */
+    suspend fun enqueue(draft: NoteDraft, anki: AnkiPrefs, deck: String, allowDuplicate: Boolean, profileId: String? = null): Long {
         val createdAt = clock()
         val sendable = ankiEnabled()
         // A note that is never sent (Anki off) keeps no media: the files would stay forever.
@@ -94,6 +100,7 @@ class Outbox(
                 ankiNoteId = null,
                 lastError = null,
                 updatedAt = createdAt,
+                profileId = profileId,
             ),
         )
         trySend()
@@ -155,7 +162,7 @@ class Outbox(
     private suspend fun send(id: Long, decks: DeckNames): Boolean {
         val row = dao.get(id) ?: return true
         var note = toNewNote(row)
-        val global = globalDeck()
+        val global = globalDeck(row.profileId)
         if (global != null && global != row.deck) {
             val names = decks.get(client)
             if (names.exceptionOrNull() is AnkiError.Unreachable) {

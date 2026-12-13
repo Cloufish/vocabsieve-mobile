@@ -7,10 +7,13 @@ import app.vsmobile.data.BookStateRepository
 import app.vsmobile.library.Book
 import app.vsmobile.library.LibraryRepository
 import app.vsmobile.settings.PlayerSettings
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -19,6 +22,8 @@ class LibraryViewModel(
     private val repo: LibraryRepository,
     private val settings: PlayerSettings,
     private val bookStates: BookStateRepository,
+    /** The active profile's id; a switch clears the search and the selection. */
+    profileIds: Flow<String> = emptyFlow(),
 ) : ViewModel() {
     val books: StateFlow<List<Book>> = repo.books
     val loaded: StateFlow<Boolean> = repo.loaded
@@ -38,10 +43,22 @@ class LibraryViewModel(
     /** Selected book ids; non-empty means the library is in selection mode. */
     val selection: StateFlow<Set<String>> = _selection
 
+    private val _query = MutableStateFlow<String?>(null)
+    /** Search text; null when the search field is closed. */
+    val query: StateFlow<String?> = _query
+
     init {
-        // Initial scan, and a rescan whenever the set of roots changes.
+        // Initial scan, and a rescan whenever the set of roots changes. The roots are the active profile's, so a
+        // profile switch rescans whenever the new profile's roots differ.
         viewModelScope.launch {
             settings.prefs.map { it.libraryRoots }.distinctUntilChanged().collect { repo.rescan() }
+        }
+        // Search text and selected books belong to the previous profile's library.
+        viewModelScope.launch {
+            profileIds.distinctUntilChanged().drop(1).collect {
+                _query.value = null
+                _selection.value = emptySet()
+            }
         }
     }
 
@@ -52,10 +69,6 @@ class LibraryViewModel(
     /** Download covers for books that have none (folder image and embedded picture both missing). */
     val downloadCovers: StateFlow<Boolean> =
         settings.prefs.map { it.downloadCovers }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
-
-    private val _query = MutableStateFlow<String?>(null)
-    /** Search text; null when the search field is closed. */
-    val query: StateFlow<String?> = _query
 
     fun setQuery(q: String?) { _query.value = q }
 
@@ -97,9 +110,10 @@ class LibraryViewModel(
         private val repo: LibraryRepository,
         private val settings: PlayerSettings,
         private val bookStates: BookStateRepository,
+        private val profileIds: Flow<String> = emptyFlow(),
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T = LibraryViewModel(repo, settings, bookStates) as T
+        override fun <T : ViewModel> create(modelClass: Class<T>): T = LibraryViewModel(repo, settings, bookStates, profileIds) as T
     }
 }
 

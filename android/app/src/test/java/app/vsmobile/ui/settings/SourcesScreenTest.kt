@@ -74,4 +74,10 @@ class SourcesScreenTest {
         show()
         rule.onNodeWithText("Pronunciation sources: Forvo (coming in a later update)").assertExists()
     }
+
+    @Test fun showsWhichProfileIsBeingEdited() {
+        rule.setContent { SourcesScreen(settings, flowOf(listOf("A")), BUILT_IN_NAMES, profileName = "Français") }
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("sources-loading").fetchSemanticsNodes().isEmpty() }
+        rule.onNodeWithText("Profile: Français").assertExists()
+    }
 }

@@ -45,7 +45,7 @@ class MiningViewModelTest {
     @After fun resetMain() = Dispatchers.resetMain()
 
     private data class LookupCall(val names: List<String>, val word: String, val useLemma: Boolean)
-    private data class Enqueued(val draft: NoteDraft, val deck: String, val allowDuplicate: Boolean)
+    private data class Enqueued(val draft: NoteDraft, val deck: String, val allowDuplicate: Boolean, val profileId: String? = null)
 
     private val book = Book("b1", "Testbuch", listOf(Chapter("c1", "content://x/c1.mp3", null, TranscriptStatus.READY)), null)
     private val request = MiningRequest(
@@ -97,9 +97,9 @@ class MiningViewModelTest {
             },
             prepareCover = { _, _ -> null },
             outbox = object : MiningOutbox {
-                override suspend fun enqueue(draft: NoteDraft, anki: AnkiPrefs, deck: String, allowDuplicate: Boolean): Long {
+                override suspend fun enqueue(draft: NoteDraft, anki: AnkiPrefs, deck: String, allowDuplicate: Boolean, profileId: String?): Long {
                     enqueueFailure?.let { throw it }
-                    enqueued += Enqueued(draft, deck, allowDuplicate)
+                    enqueued += Enqueued(draft, deck, allowDuplicate, profileId)
                     return 1
                 }
                 override suspend fun checkDuplicate(note: NewNote) = duplicate
@@ -126,6 +126,16 @@ class MiningViewModelTest {
         assertEquals(1, reads)
         assertTrue(lookupProfiles.size >= 3)
         assertTrue(lookupProfiles.all { it === fr })
+    }
+
+    @Test fun addNoteTagsTheNoteWithTheSessionProfile() = runTest {
+        var reads = 0
+        profileSource = { MiningProfile(app.vsmobile.lang.languageInfo("de"), "en", null, profileId = if (reads++ == 0) "3" else "4") }
+        val vm = vm()
+        advanceUntilIdle()
+        vm.addNote()
+        advanceUntilIdle()
+        assertEquals("3", enqueued.single().profileId)
     }
 
     @Test fun initialWordIsFirstLemmaAndToggleRerunsWithTheOriginal() = runTest {
@@ -418,7 +428,7 @@ class MiningViewModelFixesTest {
             cut = { s: Long, e: Long, out: OutputStream -> cutGate?.await(); cuts += s to e; out.write(ByteArray(10)); ClipResult(s, e, 10) },
             prepareCover = { _, _ -> null },
             outbox = object : MiningOutbox {
-                override suspend fun enqueue(draft: NoteDraft, anki: AnkiPrefs, deck: String, allowDuplicate: Boolean): Long {
+                override suspend fun enqueue(draft: NoteDraft, anki: AnkiPrefs, deck: String, allowDuplicate: Boolean, profileId: String?): Long {
                     enqueueGate?.await()
                     enqueued += draft
                     return 1

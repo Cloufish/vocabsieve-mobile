@@ -7,6 +7,7 @@ import androidx.room.Room
 import app.vsmobile.data.AppDatabase
 import app.vsmobile.data.MIGRATION_1_2
 import app.vsmobile.data.MIGRATION_2_3
+import app.vsmobile.data.MIGRATION_3_4
 import app.vsmobile.data.cleanupIncomplete
 import app.vsmobile.dict.local.DictionaryImporter
 import app.vsmobile.dict.local.DictionaryRegistry
@@ -78,7 +79,7 @@ class AppContainer(context: Context) {
     private val httpGet = HttpUrlGet()
     val libraryRepository = LibraryRepository(appContext, playerSettings, ready::await)
     val database = Room.databaseBuilder(appContext, AppDatabase::class.java, "vsmobile.db")
-        .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
         .build()
     val dictionaryRegistry = DictionaryRegistry(
         listOf(WiktionarySource(httpGet), LingvaSource(httpGet, miningSettings::lingvaUrlNow)),
@@ -90,7 +91,7 @@ class AppContainer(context: Context) {
     val bookStateRepository = BookStateRepository(database)
     val outbox = Outbox(
         database.noteDao(), ankiConnect, File(appContext.filesDir, "outbox"), System::currentTimeMillis, appScope, { ankiSettings.prefs.first().enabled },
-        globalDeck = { ankiSettings.prefs.first().deck },
+        globalDeck = ankiSettings::deckFor,
         awaitReady = ready::await,
     )
 

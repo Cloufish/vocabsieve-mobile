@@ -30,6 +30,8 @@ data class NoteEntity(
     val lastError: String?,
     val attempts: Int = 0,
     val updatedAt: Long,
+    /** The profile the note was mined in; its deck is the send-time fallback. Null for notes from before profiles. */
+    val profileId: String? = null,
 )
 
 /** Per-book settings; a null [deckOverride] means the global deck applies. */

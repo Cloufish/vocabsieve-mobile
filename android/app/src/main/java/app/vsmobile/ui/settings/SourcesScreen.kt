@@ -40,6 +40,8 @@ fun SourcesScreen(
     installed: Flow<List<String>>,
     builtIns: List<String>,
     modifier: Modifier = Modifier,
+    /** The profile whose groups are shown (the active one); null shows no profile line. */
+    profileName: String? = null,
 ) {
     val loadedPrefs by settings.prefs.collectAsStateWithLifecycle(initialValue = null)
     val loadedInstalled by installed.collectAsStateWithLifecycle(initialValue = null)
@@ -62,6 +64,13 @@ fun SourcesScreen(
     }
 
     Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (profileName != null) {
+            Text(
+                "Profile: $profileName",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         Text("Group 1", style = MaterialTheme.typography.titleMedium)
         if (g1.isEmpty()) Text("No sources", style = MaterialTheme.typography.bodySmall)
         g1.forEachIndexed { i, name ->

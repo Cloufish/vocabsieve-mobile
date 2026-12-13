@@ -233,4 +233,53 @@ class ProfilesTest {
         assertEquals(listOf("1", "2"), store.profiles.first().map { it.id })
         assertEquals(german, all())
     }
+
+    @Test fun idsAreNeverReused() = runTest {
+        store.migrateIfNeeded()
+        val fr = store.create("Français", "fr")
+        store.delete(fr.id)
+        assertEquals("3", store.create("Español", "es").id)
+    }
+
+    @Test fun anInstallWithoutTheCounterStartsItAfterTheHighestId() = runTest {
+        // A list stored before the counter existed: ids 1 and 5; deleting 5 must not make 5 free again.
+        ds.edit {
+            it[stringPreferencesKey("profiles_json")] =
+                """[{"id":"1","name":"German","lang":"de","translateTo":"en"},{"id":"5","name":"French","lang":"fr","translateTo":"en"}]"""
+            it[stringPreferencesKey("active_profile")] = "1"
+        }
+        store.delete("5")
+        assertEquals("6", store.create("Español", "es").id)
+    }
+
+    @Test fun createTakesTheTranslateToLanguage() = runTest {
+        store.migrateIfNeeded()
+        assertEquals("pl", store.create("Français", "fr", translateTo = "pl").translateTo)
+        assertEquals("pl", store.profiles.first().last().translateTo)
+    }
+
+    @Test fun deckForReadsAnotherProfilesDeckWithoutSwitching() = runTest {
+        seedLegacy()
+        store.migrateIfNeeded()
+        val fr = store.create("Français", "fr")
+        store.switchTo(fr.id)
+        anki.setDeck("French::Deck")
+        store.switchTo("1")
+        assertEquals("French::Deck", anki.deckFor(fr.id))
+        assertEquals("Old::Deck", anki.deckFor("1"))
+        assertEquals("1", store.active.first().id)
+    }
+
+    @Test fun deckForFallsBackToTheActiveProfile() = runTest {
+        seedLegacy()
+        assertEquals("Old::Deck", anki.deckFor("1")) // legacy mode: the unprefixed keys
+        store.migrateIfNeeded()
+        val fr = store.create("Français", "fr")
+        store.switchTo(fr.id)
+        anki.setDeck("French::Deck")
+        store.delete("1")
+        assertEquals("French::Deck", anki.deckFor(null))
+        assertEquals("French::Deck", anki.deckFor("1")) // deleted profile
+        assertEquals("French::Deck", anki.deckFor("99")) // never existed
+    }
 }

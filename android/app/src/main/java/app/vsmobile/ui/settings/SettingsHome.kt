@@ -11,13 +11,22 @@ import androidx.compose.ui.Modifier
 /** Settings index. */
 @Composable
 fun SettingsHome(
+    onOpenProfiles: () -> Unit,
     onOpenPlayer: () -> Unit,
     onOpenAnki: () -> Unit,
     onOpenSources: () -> Unit,
     onOpenLocalResources: () -> Unit,
     modifier: Modifier = Modifier,
+    /** The active profile's name, shown under "Profiles". */
+    activeProfile: String? = null,
 ) {
     Column(modifier) {
+        ListItem(
+            headlineContent = { Text("Profiles") },
+            supportingContent = activeProfile?.let { name -> { Text("Active: $name") } },
+            modifier = Modifier.clickable(onClick = onOpenProfiles),
+        )
+        HorizontalDivider()
         ListItem(headlineContent = { Text("Player") }, modifier = Modifier.clickable(onClick = onOpenPlayer))
         HorizontalDivider()
         ListItem(headlineContent = { Text("Anki") }, modifier = Modifier.clickable(onClick = onOpenAnki))

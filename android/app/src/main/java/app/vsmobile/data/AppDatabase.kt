@@ -34,7 +34,7 @@ data class Bookmark(
 
 @Database(
     entities = [BookState::class, Bookmark::class, NoteEntity::class, BookPrefs::class, DictionaryEntity::class, DictEntryEntity::class],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 @TypeConverters(NoteStatusConverters::class)
@@ -77,5 +77,11 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
                 "FOREIGN KEY(`dictId`) REFERENCES `dictionaries`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
         )
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_dict_entries_dictId_key` ON `dict_entries` (`dictId`, `key`)")
+    }
+}
+
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `notes` ADD COLUMN `profileId` TEXT")
     }
 }

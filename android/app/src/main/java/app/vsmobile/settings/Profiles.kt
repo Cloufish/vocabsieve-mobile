@@ -34,6 +34,9 @@ internal val GERMAN = Profile("1", "German", "de")
 private val profilesKey = stringPreferencesKey("profiles_json")
 private val activeKey = stringPreferencesKey("active_profile")
 
+/** The next id [ProfileStore.create] hands out; it only grows, so a deleted profile's id is never reused. */
+private val nextIdKey = intPreferencesKey("next_profile_id")
+
 /** The storage name of per-profile setting [name] for profile [id]; the plain name in legacy mode (`id == null`). */
 internal fun profileKey(id: String?, name: String): String = if (id == null) name else "p_${id}_$name"
 
@@ -43,6 +46,15 @@ private fun prefix(id: String) = "p_${id}_"
 fun activeId(p: Preferences): String? {
     val list = parseProfiles(p[profilesKey] ?: return null)
     return p[activeKey]?.takeIf { a -> list.any { it.id == a } } ?: list.firstOrNull()?.id ?: GERMAN.id
+}
+
+/**
+ * The id whose per-profile settings are read for profile [id] in [p]: [id] when it is a stored profile, else the
+ * active one (null in legacy mode, where only the active profile's unprefixed keys exist).
+ */
+internal fun existingOrActiveId(p: Preferences, id: String?): String? {
+    val active = activeId(p) ?: return null
+    return id?.takeIf { i -> listIn(p).any { it.id == i } } ?: active
 }
 
 /** The stored profile list; "German" alone in legacy mode (or if the stored list were ever unreadable). */
@@ -87,12 +99,14 @@ class ProfileStore(private val dataStore: DataStore<Preferences>) {
     }
 
     /** Adds a profile with the new-profile defaults and returns it; the active profile stays as it is. */
-    suspend fun create(name: String, lang: String): Profile {
+    suspend fun create(name: String, lang: String, translateTo: String = "en"): Profile {
         lateinit var created: Profile
         dataStore.edit { p ->
             val list = migrateIn(p)
-            val id = ((list.mapNotNull { it.id.toIntOrNull() }.maxOrNull() ?: 0) + 1).toString()
-            created = Profile(id, name, lang)
+            val next = maxOf(p[nextIdKey] ?: 0, maxId(list) + 1)
+            val id = next.toString()
+            p[nextIdKey] = next + 1
+            created = Profile(id, name, lang, translateTo)
             writeNewProfileDefaults(p, id, lang)
             p[profilesKey] = encodeProfiles(list + created)
         }
@@ -147,14 +161,22 @@ class ProfileStore(private val dataStore: DataStore<Preferences>) {
      */
     private fun migrateIn(p: MutablePreferences): List<Profile> {
         // Only an absent list means "not migrated": re-copying the old keys later would overwrite p_1_ values.
-        if (p[profilesKey] != null) return listIn(p)
+        if (p[profilesKey] != null) {
+            val list = listIn(p)
+            // Lists stored before the counter existed: start it after the highest id, before anything can be deleted.
+            if (p[nextIdKey] == null) p[nextIdKey] = maxId(list) + 1
+            return list
+        }
         for ((key, value) in p.asMap().entries.toList()) { // a snapshot: the loop adds keys
             if (isPerProfileKey(key.name)) copyValue(p, profileKey(GERMAN.id, key.name), value)
         }
         p[profilesKey] = encodeProfiles(listOf(GERMAN))
         p[activeKey] = GERMAN.id
+        p[nextIdKey] = maxId(listOf(GERMAN)) + 1
         return listOf(GERMAN)
     }
+
+    private fun maxId(list: List<Profile>) = list.mapNotNull { it.id.toIntOrNull() }.maxOrNull() ?: 0
 
     private fun copyValue(p: MutablePreferences, name: String, value: Any) {
         when (value) {

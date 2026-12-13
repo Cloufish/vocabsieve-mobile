@@ -123,12 +123,19 @@ sealed interface MiningEvent {
 
 /** The anki side of the sheet, as the sheet needs it (the real one is [app.vsmobile.mining.Outbox]). */
 interface MiningOutbox {
-    suspend fun enqueue(draft: NoteDraft, anki: AnkiPrefs, deck: String, allowDuplicate: Boolean): Long
+    /** [profileId] is the session's profile; the outbox falls back to its deck when Anki lacks [deck]. */
+    suspend fun enqueue(draft: NoteDraft, anki: AnkiPrefs, deck: String, allowDuplicate: Boolean, profileId: String?): Long
     suspend fun checkDuplicate(note: app.vsmobile.anki.NewNote): Boolean?
 }
 
 /** The active profile's language setup, resolved once per sheet session so Group 1, Group 2 and the headword never mix profiles. */
-class MiningProfile(val language: LanguageInfo, val translateTo: String, val lemmatizer: Lemmatizer?)
+class MiningProfile(
+    val language: LanguageInfo,
+    val translateTo: String,
+    val lemmatizer: Lemmatizer?,
+    /** The profile's id; its notes carry it so the outbox can fall back to that profile's deck. */
+    val profileId: String? = null,
+)
 
 class MiningDeps(
     val profile: suspend () -> MiningProfile,
@@ -444,7 +451,7 @@ class MiningViewModel(
                 ).distinct(),
             unverified = request.unverified,
         )
-        // The note keeps the book deck; the outbox falls back to the global deck at send time if Anki lacks it.
+        // The note keeps the book deck; at send time the outbox falls back to this profile's deck if Anki lacks it.
         val deck = resolveDeck(s.globalDeck, s.deckOverride)
 
         val conn = deps.connection()
@@ -464,7 +471,7 @@ class MiningViewModel(
             }
             unreachable = dup == null
         }
-        deps.outbox.enqueue(draft, anki, deck, allowDuplicate = force)
+        deps.outbox.enqueue(draft, anki, deck, allowDuplicate = force, profileId = profile.await().profileId)
         val text = when {
             conn == Conn.DISABLED -> "Saved \"$word\" — Anki is turned off"
             unreachable -> "Queued \"$word\" — Anki unreachable"

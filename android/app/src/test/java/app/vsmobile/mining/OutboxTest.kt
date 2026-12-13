@@ -357,4 +357,45 @@ class OutboxTest {
         assertEquals(1, transport.deckNamesCalls.get())
         assertEquals(2, transport.addBodies.size)
     }
+
+    @Test fun enqueueStoresTheProfileId() = run {
+        transport.reachable = false
+        val ob = outbox()
+        val withProfile = ob.enqueue(draft("Eins."), AnkiPrefs(), "Deck", false, profileId = "2")
+        val without = ob.enqueue(draft("Zwei."), AnkiPrefs(), "Deck", false)
+        assertEquals("2", dao.get(withProfile)!!.profileId)
+        assertNull(dao.get(without)!!.profileId)
+    }
+
+    @Test fun aNoteQueuedInProfileAFallsBackToAsDeckAfterSwitchingToB() = run {
+        val file = File(dir, "settings.preferences_pb")
+        val ds = androidx.datastore.preferences.core.PreferenceDataStoreFactory.create(produceFile = { file })
+        val store = app.vsmobile.settings.ProfileStore(ds)
+        val anki = app.vsmobile.settings.AnkiSettings(ds)
+        store.migrateIfNeeded()
+        val a = store.create("A", "fr")
+        val b = store.create("B", "es")
+        store.switchTo(b.id); anki.setDeck("Deck B")
+        store.switchTo(a.id); anki.setDeck("Deck A")
+        transport.decks = listOf("Deck A", "Deck B")
+        transport.reachable = false
+        val ob = Outbox(dao, AnkiConnect(transport) { "http://x" }, File(dir, "outbox"), { ++now }, scope, { enabled }, anki::deckFor)
+        val id = ob.enqueue(draft(), AnkiPrefs(), "Gone::Book deck", false, profileId = a.id)
+        ob.retryNow()
+        store.switchTo(b.id)
+        transport.reachable = true
+        ob.retryNow()
+        assertEquals(NoteStatus.SENT, dao.get(id)!!.status)
+        assertTrue(transport.addBodies.single().contains("\"deckName\":\"Deck A\""))
+    }
+
+    @Test fun aNoteWithoutAProfileFallsBackToTheActiveDeck() = run {
+        transport.decks = listOf("Active")
+        val seen = mutableListOf<String?>()
+        val ob = Outbox(dao, AnkiConnect(transport) { "http://x" }, File(dir, "outbox"), { ++now }, scope, { enabled }, { pid -> seen += pid; "Active" })
+        ob.enqueue(draft(), AnkiPrefs(), "Gone::Book deck", false)
+        ob.retryNow()
+        assertEquals(listOf<String?>(null), seen)
+        assertTrue(transport.addBodies.single().contains("\"deckName\":\"Active\""))
+    }
 }

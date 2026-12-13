@@ -56,6 +56,12 @@ import app.vsmobile.ui.settings.LocalResourcesScreen
 import app.vsmobile.ui.settings.LocalResourcesViewModel
 import app.vsmobile.ui.settings.SourcesScreen
 import app.vsmobile.ui.settings.SettingsHome
+import app.vsmobile.ui.profiles.ProfileEditDialog
+import app.vsmobile.ui.profiles.ProfileSwitcher
+import app.vsmobile.ui.profiles.ProfilesScreen
+import app.vsmobile.settings.Profile
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -66,13 +72,24 @@ fun AppNav(container: AppContainer) {
     val nav = rememberNavController()
     val backStack by nav.currentBackStackEntryAsState()
     val route = backStack?.destination?.route
-    val libraryFactory = remember { LibraryViewModel.Factory(container.libraryRepository, container.playerSettings, container.bookStateRepository) }
+    val libraryFactory = remember {
+        LibraryViewModel.Factory(
+            container.libraryRepository, container.playerSettings, container.bookStateRepository,
+            container.profileStore.active.map { it.id },
+        )
+    }
     // The library screen's view model, shared with the app bar for its search and refresh actions.
     val libraryVm: LibraryViewModel? = backStack?.takeIf { route == "library" }?.let { viewModel(viewModelStoreOwner = it, factory = libraryFactory) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val ankiStatus by container.statusMonitor.status.collectAsStateWithLifecycle()
+    val profiles by container.profileStore.profiles.collectAsStateWithLifecycle(emptyList())
+    val activeProfile by container.profileStore.active.collectAsStateWithLifecycle(null)
+    val packStates by container.languagePacks.state.collectAsStateWithLifecycle()
+    // The new/edit profile dialog, open from the library's profile menu or the Profiles screen.
+    var profileDialog by remember { mutableStateOf<ProfileDialog?>(null) }
     val showMessage: (String) -> Unit = { msg -> scope.launch { snackbar.showSnackbar(msg) } }
+    val profileFailed: (Throwable) -> Unit = { e -> showMessage("Couldn't save the profile: ${e.message}") }
     // Imports finish in the app scope, on any screen: the outcome is shown here, whichever screen is up.
     val importMessage by container.importManager.message.collectAsStateWithLifecycle()
     LaunchedEffect(importMessage) {
@@ -98,6 +115,14 @@ fun AppNav(container: AppContainer) {
                             ),
                             modifier = Modifier.fillMaxWidth().focusRequester(focus),
                         )
+                    } else if (route == "library") {
+                        ProfileSwitcher(
+                            profiles = profiles,
+                            active = activeProfile,
+                            onSwitch = { id -> scope.launch { runCatching { container.profileStore.switchTo(id) }.onFailure { showMessage("Couldn't switch: ${it.message}") } } },
+                            onNew = { profileDialog = ProfileDialog(null, switchAfterCreate = true) },
+                            onManage = { nav.navigate("settings/profiles") },
+                        )
                     } else Text(
                         when (route) {
                             "settings" -> "Settings"
@@ -105,6 +130,7 @@ fun AppNav(container: AppContainer) {
                             "settings/anki" -> "Anki settings"
                             "settings/sources" -> "Sources"
                             "settings/local" -> "Local resources"
+                            "settings/profiles" -> "Profiles"
                             "status" -> "Anki status"
                             else -> "VocabSieve"
                         },
@@ -154,6 +180,8 @@ fun AppNav(container: AppContainer) {
             composable("settings/player") { PlayerSettingsScreen(container.playerSettings, container.miningSettings, onMessage = showMessage) }
             composable("settings") {
                 SettingsHome(
+                    onOpenProfiles = { nav.navigate("settings/profiles") },
+                    activeProfile = activeProfile?.name,
                     onOpenPlayer = { nav.navigate("settings/player") },
                     onOpenAnki = { nav.navigate("settings/anki") },
                     onOpenSources = { nav.navigate("settings/sources") },
@@ -162,7 +190,21 @@ fun AppNav(container: AppContainer) {
             }
             composable("settings/sources") {
                 val names = remember { container.dictionaryRegistry.installed.map { l -> l.map { it.name } } }
-                SourcesScreen(container.miningSettings, names, BUILT_IN_NAMES)
+                SourcesScreen(container.miningSettings, names, BUILT_IN_NAMES, profileName = activeProfile?.name)
+            }
+            composable("settings/profiles") {
+                ProfilesScreen(
+                    profiles = profiles,
+                    activeId = activeProfile?.id,
+                    onNew = { profileDialog = ProfileDialog(null, switchAfterCreate = false) },
+                    onEdit = { profileDialog = ProfileDialog(it, switchAfterCreate = false) },
+                    onDelete = { p ->
+                        scope.launch {
+                            runCatching { container.profileStore.delete(p.id) }
+                                .onFailure { showMessage("Couldn't delete the profile: ${it.message}") }
+                        }
+                    },
+                )
             }
             composable("settings/local") {
                 val vm: LocalResourcesViewModel = viewModel(
@@ -217,4 +259,31 @@ fun AppNav(container: AppContainer) {
             }
         }
     }
+    profileDialog?.let { d ->
+        ProfileEditDialog(
+            initial = d.editing,
+            existingNames = profiles.map { it.name },
+            packs = packStates,
+            // App scope: the download goes on when the dialog closes; its progress and outcome are in packStates.
+            onDownload = { code -> container.appScope.launch { container.languagePacks.download(code) {} } },
+            onSave = { name, lang, translateTo ->
+                profileDialog = null
+                scope.launch {
+                    runCatching {
+                        val store = container.profileStore
+                        if (d.editing == null) {
+                            val created = store.create(name, lang, translateTo)
+                            if (d.switchAfterCreate) store.switchTo(created.id)
+                        } else {
+                            store.update(d.editing.copy(name = name, lang = lang, translateTo = translateTo))
+                        }
+                    }.onFailure(profileFailed)
+                }
+            },
+            onDismiss = { profileDialog = null },
+        )
+    }
 }
+
+/** The open profile dialog: [editing] is null for a new profile, which [switchAfterCreate] makes active once saved. */
+private class ProfileDialog(val editing: Profile?, val switchAfterCreate: Boolean)

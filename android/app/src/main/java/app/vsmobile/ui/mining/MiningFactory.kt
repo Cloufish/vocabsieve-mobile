@@ -40,7 +40,7 @@ class MiningViewModelFactory(
             ankiPrefs = { container.ankiSettings.prefs.first() },
             profile = {
                 val p = container.profileStore.active.first()
-                MiningProfile(languageInfo(p.lang), p.translateTo, container.lemmatizers.forLanguage(p.lang))
+                MiningProfile(languageInfo(p.lang), p.translateTo, container.lemmatizers.forLanguage(p.lang), p.id)
             },
             plainLemma = { profile, word ->
                 val w = normalizeWord(word).ifEmpty { word }
@@ -60,8 +60,8 @@ class MiningViewModelFactory(
             },
             prepareCover = { uri, quality -> withContext(Dispatchers.IO) { writeCover(uri, quality, File(clips, "cover.jpg")) } },
             outbox = object : MiningOutbox {
-                override suspend fun enqueue(draft: app.vsmobile.mining.NoteDraft, anki: AnkiPrefs, deck: String, allowDuplicate: Boolean) =
-                    container.outbox.enqueue(draft, anki, deck, allowDuplicate)
+                override suspend fun enqueue(draft: app.vsmobile.mining.NoteDraft, anki: AnkiPrefs, deck: String, allowDuplicate: Boolean, profileId: String?) =
+                    container.outbox.enqueue(draft, anki, deck, allowDuplicate, profileId)
                 override suspend fun checkDuplicate(note: NewNote) = container.outbox.checkDuplicate(note)
             },
             bookPrefs = container.database.bookPrefsDao(),
