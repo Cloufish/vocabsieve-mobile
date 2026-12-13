@@ -4,6 +4,7 @@ import app.vsmobile.lang.LanguageInfo
 import app.vsmobile.lang.LemmaPolicy
 import app.vsmobile.lang.Lemmatizer
 import app.vsmobile.lang.SeparableVerbs
+import app.vsmobile.lang.elisionRest
 import app.vsmobile.lang.lookupForms
 import app.vsmobile.lang.normalizeWord
 import kotlinx.coroutines.CancellationException
@@ -33,7 +34,11 @@ class DictionaryLookup(
         val lang = LookupLang(language.code, translateTo)
         val lemmasOf: suspend (String) -> List<String> = { w -> lemmasOf(lemmatizer, w) }
         val normalized = normalizeWord(word)
-        val forms = if (normalized.isEmpty()) emptyList() else formTerms(normalized, policy, useLemma && lemmatizer != null, lemmasOf)
+        val useLemmas = useLemma && lemmatizer != null
+        val rest = elisionRest(normalized, language)?.let(::normalizeWord)?.takeIf { it.isNotEmpty() }
+        // An elided token ("l'homme") is rarely an entry itself: its remainder goes first, the whole token stays as fallback.
+        val forms = if (normalized.isEmpty()) emptyList()
+        else (rest?.let { formTerms(it, policy, useLemmas, lemmasOf) }.orEmpty() + formTerms(normalized, policy, useLemmas, lemmasOf)).distinct()
         val separable =
             if (normalized.isEmpty() || !useLemma || policy == LemmaPolicy.ORIGINAL_ONLY || !language.hasSeparableVerbs) emptyList()
             else SeparableVerbs.candidates(normalized, sentenceTokens, lemmasOf)

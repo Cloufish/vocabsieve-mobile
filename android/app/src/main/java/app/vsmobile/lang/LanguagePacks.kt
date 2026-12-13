@@ -61,10 +61,12 @@ sealed class PackState {
  *
  * Build strategy (memory): lines are read one at a time, normalised exactly like BuildLemmas (Java trim semantics:
  * chars <= ' '), and appended as records (two int lengths + form bytes + lemma bytes) to one byte buffer, with an
- * IntArray of record offsets. The buffer is pre-sized from Content-Length (x1.3) when known, else grown 1.5x, and
- * trimmed when much is unused. The offsets are sorted with a stable merge sort comparing form bytes unsigned, so
+ * IntArray of record offsets. The buffer is pre-sized from Content-Length (x1.3) when that is known and the result is at most 64 MB (and then not trimmed:
+ * no extra copy), else grown 1.5x and trimmed when much is unused. The offsets are sorted with a stable merge sort comparing
+ * form bytes unsigned, so
  * equal forms keep source order. Then each run of equal forms is written with its de-duplicated lemmas.
- * Estimated peak for a 30 MB list (~1.5M lines): records ~39 MB + offsets ~6-9 MB + sort scratch ~6 MB, about 55-60 MB.
+ * Peak for a 30 MB list (~1.5M lines): pre-sized records ~39 MB + offsets ~6-9 MB + sort scratch ~6-9 MB, about 55 MB.
+ * A grown buffer peaks higher while old and new coexist (up to 2.5x the records), plus a trim copy: ~75 MB at 30 MB.
  *
  * Operations on one code are serialised by a per-code mutex: a second download while one runs fails at once;
  * delete waits for a running download. Each attempt writes its own tmp file and installs it with an atomic move,
@@ -165,7 +167,9 @@ class LanguagePacks(
 
     /** Parses [input], writes the gz pack to [dest], returns the number of forms written. */
     private suspend fun build(input: InputStream, dest: File, contentLength: Long): Int {
-        val buf = Records(if (contentLength > 0) minOf(contentLength + contentLength / 3, 1_800_000_000L).toInt() else 1 shl 20)
+        val presize = if (contentLength > 0) contentLength + contentLength / 3 else 0L
+        val presized = presize in 1..PRESIZE_CAP
+        val buf = Records(if (presized) presize.toInt() else 1 shl 20, trim = !presized)
         input.bufferedReader(Charsets.UTF_8).let { r ->
             var first = true
             while (true) {
@@ -208,7 +212,7 @@ class LanguagePacks(
     }
 
     /** Records [formLen:int][lemmaLen:int][form][lemma] in one byte array; offsets index the records. */
-    private class Records(capacity: Int) {
+    private class Records(capacity: Int, private val trim: Boolean) {
         var data = ByteArray(capacity)
         private var size = 0
         private var offsets = IntArray(1 shl 14)
@@ -260,7 +264,7 @@ class LanguagePacks(
 
         /** Record offsets in unsigned-byte form order; stable, so equal forms stay in source order. */
         fun sortedOffsets(): IntArray {
-            if (data.size - size > size / 8) data = data.copyOf(size)
+            if (trim && data.size - size > size / 8) data = data.copyOf(size)
             var src = offsets.copyOf(count)
             offsets = IntArray(0)
             var dst = IntArray(count)
@@ -284,5 +288,7 @@ class LanguagePacks(
 
     private companion object {
         val PACK_CODES = listOf("fr", "es", "it", "ru")
+        /** Above this a Content-Length is not trusted for pre-sizing (64 MB); the buffer then grows normally. */
+        const val PRESIZE_CAP = 64L * 1024 * 1024
     }
 }

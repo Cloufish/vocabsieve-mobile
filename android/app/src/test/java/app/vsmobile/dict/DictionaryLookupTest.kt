@@ -161,4 +161,42 @@ class DictionaryLookupLanguageTest {
             .lookupGroup(listOf("S"), "Haus", emptyList(), LemmaPolicy.ORIGINAL_ONLY, languageInfo("de"), "pl", null)
         assertEquals(LookupLang("de", "pl"), s.calls.single().second)
     }
+
+
+    @Test fun frenchElisionLooksUpTheWordAfterTheApostrophe() = runBlocking {
+        val s = Finder("S", setOf("homme"))
+        val r = DictionaryLookup({ mapOf("S" to s) })
+            .lookupGroup(listOf("S"), "l'homme", emptyList(), LemmaPolicy.LEMMA_FIRST, languageInfo("fr"), "en", null).single()
+        assertTrue(r is LookupResult.Found)
+        assertEquals(listOf("homme"), s.terms)
+    }
+
+    @Test fun elisionRestGoesThroughTheLemmaPath() = runBlocking {
+        val s = Finder("S", setOf("avoir"))
+        DictionaryLookup({ mapOf("S" to s) })
+            .lookupGroup(listOf("S"), "j'ai", emptyList(), LemmaPolicy.LEMMA_FIRST, languageInfo("fr"), "en", lemmatizer("ai\tavoir"))
+        assertTrue("avoir" in s.terms)
+    }
+
+    @Test fun italianElision() = runBlocking {
+        val s = Finder("S", setOf("anno"))
+        val r = DictionaryLookup({ mapOf("S" to s) })
+            .lookupGroup(listOf("S"), "dell'anno", emptyList(), LemmaPolicy.ORIGINAL_FIRST, languageInfo("it"), "en", null).single()
+        assertTrue(r is LookupResult.Found)
+    }
+
+    @Test fun germanApostropheIsUntouched() = runBlocking {
+        val s = Finder("S", setOf("geht's"))
+        DictionaryLookup({ mapOf("S" to s) })
+            .lookupGroup(listOf("S"), "l'homme", emptyList(), LemmaPolicy.LEMMA_FIRST, DE, "en", null)
+        assertEquals(listOf("l'homme"), s.terms)
+    }
+
+    private class Finder(override val name: String, val finds: Set<String>) : DictionarySource {
+        val terms = mutableListOf<String>()
+        override suspend fun lookup(term: String, lang: LookupLang): LookupResult {
+            terms += term
+            return if (term in finds) LookupResult.Found(name, listOf(Definition(term, term))) else LookupResult.NotFound(name)
+        }
+    }
 }

@@ -24,3 +24,12 @@ fun lookupForms(word: String, lemmas: List<String>, policy: LemmaPolicy): List<S
     }
     return out.distinct()
 }
+
+/** The part of [token] after an elision apostrophe when the part before it is one of [language]'s prefixes, else null. */
+fun elisionRest(token: String, language: LanguageInfo): String? {
+    if (language.elisionPrefixes.isEmpty()) return null
+    val at = token.indexOfFirst { it == '\'' || it == '’' }
+    if (at <= 0 || at == token.length - 1) return null
+    if (token.substring(0, at).lowercase(Locale.ROOT) !in language.elisionPrefixes) return null
+    return token.substring(at + 1)
+}

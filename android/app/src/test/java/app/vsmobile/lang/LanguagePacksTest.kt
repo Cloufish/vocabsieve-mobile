@@ -205,4 +205,11 @@ class LanguagePacksTest {
             assertArrayEquals(reference(sample), p.file("it").readBytes())
         }
     }
+
+    @Test fun hugeContentLengthDoesNotPreSizeTheBuffer() = runBlocking {
+        val http = FakeHttp { ByteArrayInputStream(sample.toByteArray()) }.also { it.length = 3_000_000_000L }
+        val p = packs(http)
+        assertTrue(p.download("it") {}.isSuccess)
+        assertArrayEquals(reference(sample), p.file("it").readBytes())
+    }
 }

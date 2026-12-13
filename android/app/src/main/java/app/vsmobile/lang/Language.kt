@@ -18,17 +18,24 @@ data class LanguageInfo(
     val hasSeparableVerbs: Boolean,
     val tokenizer: TokenizerMode,
     val lemmaSource: LemmaSource,
+    /** Clitic prefixes before an apostrophe (fr "l'", it "dell'"); the part after is looked up on its own. */
+    val elisionPrefixes: Set<String> = emptySet(),
 )
 
 fun languageInfo(code: String): LanguageInfo {
     val name = Locale.forLanguageTag(code).getDisplayLanguage(Locale.ENGLISH).ifBlank { code }
     return when (code) {
         "de" -> LanguageInfo(code, name, true, TokenizerMode.SPACED, LemmaSource.Bundled("lemmas-de.bin"))
-        "fr", "es", "it", "ru" -> LanguageInfo(code, name, false, TokenizerMode.SPACED, LemmaSource.Downloadable(code))
+        "fr", "es", "it", "ru" -> LanguageInfo(code, name, false, TokenizerMode.SPACED, LemmaSource.Downloadable(code), ELISIONS[code].orEmpty())
         "ja", "zh" -> LanguageInfo(code, name, false, TokenizerMode.CJK, LemmaSource.None)
         else -> LanguageInfo(code, name, false, TokenizerMode.SPACED, LemmaSource.None)
     }
 }
+
+private val ELISIONS = mapOf(
+    "fr" to setOf("l", "d", "j", "qu", "n", "s", "c", "m", "t", "jusqu", "lorsqu", "puisqu"),
+    "it" to setOf("l", "d", "dell", "all", "dall", "nell", "sull", "un"),
+)
 
 /** ISO 639-1 codes for the language picker: the main learning languages first, then the rest Lingva (Google Translate) offers. */
 val SUPPORTED_LANGUAGES: List<String> = listOf(
