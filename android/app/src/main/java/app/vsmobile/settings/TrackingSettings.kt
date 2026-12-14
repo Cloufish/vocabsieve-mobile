@@ -39,11 +39,16 @@ data class TrackingPrefs(
     val colourBy: ColourBy = ColourBy.ANKI,
 )
 
+/** The active profile's id (null before the profile migration) and its settings, read from one DataStore snapshot. */
+data class ActiveTracking(val profileId: String?, val prefs: TrackingPrefs)
+
 class TrackingSettings(private val dataStore: DataStore<Preferences>) {
     private fun s(id: String?, n: String) = stringPreferencesKey(profileKey(id, n))
     private fun i(id: String?, n: String) = intPreferencesKey(profileKey(id, n))
 
-    val prefs: Flow<TrackingPrefs> = dataStore.data.map { p -> read(p, activeId(p)) }
+    val active: Flow<ActiveTracking> = dataStore.data.map { p -> activeId(p).let { id -> ActiveTracking(id, read(p, id)) } }
+
+    val prefs: Flow<TrackingPrefs> = active.map { it.prefs }
 
     /**
      * Applies [change] to the active profile's settings and stores the result clamped to the ranges, in one edit.

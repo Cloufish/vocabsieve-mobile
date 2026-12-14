@@ -7,15 +7,20 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -47,6 +52,7 @@ import app.vsmobile.settings.TrackingPrefs
 import app.vsmobile.settings.TrackingSettings
 import app.vsmobile.tracking.TrackerState
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
@@ -93,29 +99,33 @@ fun TrackingScreen(
     appScope: CoroutineScope,
     onMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
+    /** How long to wait before counting again after a count failed. */
+    retryFailedAfterMs: Long = 10_000,
 ) {
-    val loaded by settings.prefs.collectAsStateWithLifecycle(initialValue = null)
-    val prefs = loaded
-    if (prefs == null) {
+    val loaded by settings.active.collectAsStateWithLifecycle(initialValue = null)
+    val active = loaded
+    if (active == null) {
         Box(modifier.fillMaxSize().testTag("tracking-loading"), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         return
     }
-    key(profile?.id) { TrackingContent(settings, profile, prefs, tracker, anki, appScope, onMessage, modifier) }
+    // The id and the settings come from one snapshot, so the fields and every save belong to the same profile.
+    key(active.profileId) { TrackingContent(settings, active.profileId, profile, active.prefs, tracker, anki, appScope, onMessage, retryFailedAfterMs, modifier) }
 }
 
 @Composable
 private fun TrackingContent(
     settings: TrackingSettings,
+    profileId: String?,
     profile: Profile?,
     prefs: TrackingPrefs,
     tracker: StateFlow<TrackerState>,
     anki: TrackingAnki,
     appScope: CoroutineScope,
     onMessage: (String) -> Unit,
+    retryFailedAfterMs: Long,
     modifier: Modifier,
 ) {
     val scope = rememberCoroutineScope()
-    val profileId = profile?.id
     fun save(change: (TrackingPrefs) -> TrackingPrefs) {
         appScope.launch { settings.update(forProfile = profileId, change) }
     }
@@ -136,8 +146,13 @@ private fun TrackingContent(
         }
         mature = CountState.Loading
         young = CountState.Loading
-        mature = countState(anki.count(prefs.matureQuery, null))
-        young = countState(anki.count(prefs.youngQuery, prefs.matureQuery))
+        while (true) {
+            mature = countState(anki.count(prefs.matureQuery, null))
+            young = countState(anki.count(prefs.youngQuery, prefs.matureQuery))
+            // Anki not answering: try again later, so the counts come back when it does.
+            if (mature != CountState.NotConnected && young != CountState.NotConnected) break
+            delay(retryFailedAfterMs)
+        }
     }
     var matchOpen by remember { mutableStateOf(false) }
 
@@ -153,15 +168,27 @@ private fun TrackingContent(
             Text("Word tracking isn't available for ${languageInfo(lang).englishName}", color = MaterialTheme.colorScheme.error)
         }
 
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.fillMaxWidth().testTag("colours-switch").toggleable(
+                value = prefs.colours, role = Role.Switch, onValueChange = { on -> save { it.copy(colours = on) } },
+            ),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text("Colour words in the transcript", Modifier.weight(1f))
-            Switch(checked = prefs.colours, onCheckedChange = { on -> save { it.copy(colours = on) } }, modifier = Modifier.testTag("colours-switch"))
+            Switch(checked = prefs.colours, onCheckedChange = null)
         }
-        Column {
+        Column(Modifier.selectableGroup()) {
             Text("Colour words by", style = MaterialTheme.typography.titleMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(prefs.colourBy == ColourBy.ANKI, { save { it.copy(colourBy = ColourBy.ANKI) } }, { Text("Anki cards") }, Modifier.testTag("colour-by-ANKI"))
-                FilterChip(prefs.colourBy == ColourBy.SCORE, { save { it.copy(colourBy = ColourBy.SCORE) } }, { Text("Score") }, Modifier.testTag("colour-by-SCORE"))
+            for ((mode, label) in listOf(ColourBy.ANKI to "Anki cards", ColourBy.SCORE to "Score")) {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("colour-by-$mode").selectable(
+                        selected = prefs.colourBy == mode, role = Role.RadioButton, onClick = { save { it.copy(colourBy = mode) } },
+                    ),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(selected = prefs.colourBy == mode, onClick = null)
+                    Text(label, Modifier.padding(start = 8.dp))
+                }
             }
         }
         // The colours themselves are applied in the transcript; this names the three states.
@@ -196,22 +223,21 @@ private fun TrackingContent(
         }
         val knownLangsDefault = TrackingPrefs().knownLangs.joinToString(", ")
         CommitField(
-            "known-langs", "Known languages", prefs.knownLangs.joinToString(", "), keyboard = KeyboardType.Text,
+            "known-langs", "Known languages (use commas)", prefs.knownLangs.joinToString(", "), keyboard = KeyboardType.Text,
             normalise = { text -> langCodes(text).joinToString(", ").ifEmpty { knownLangsDefault } },
             error = { text -> langCodes(text).firstOrNull { it !in SUPPORTED_LANGUAGES }?.let { "Unknown language code: $it" } },
-            helper = "Language codes, separated by commas",
             onCommit = { v -> save { it.copy(knownLangs = langCodes(v)) } },
         )
         NumberField("lifetime", "Known data lifetime (seconds)", prefs.lifetimeSeconds, 0..1_000_000) { n -> save { it.copy(lifetimeSeconds = n) } }
-        NumberField("threshold", "Known threshold", prefs.threshold, 1..1000) { n -> save { it.copy(threshold = n) } }
-        NumberField("cognate-threshold", "Known threshold for cognates", prefs.cognateThreshold, 1..1000) { n -> save { it.copy(cognateThreshold = n) } }
+        NumberField("threshold", "Known threshold score", prefs.threshold, 1..1000) { n -> save { it.copy(threshold = n) } }
+        NumberField("cognate-threshold", "Known threshold score (cognate)", prefs.cognateThreshold, 1..1000) { n -> save { it.copy(cognateThreshold = n) } }
         val w = prefs.weights
         NumberField("w-seen", "Score: seen", w.seen, 0..1000) { n -> save { it.copy(weights = it.weights.copy(seen = n)) } }
         NumberField("w-lookup", "Score: lookup (max 1 per day)", w.lookup, 0..1000) { n -> save { it.copy(weights = it.weights.copy(lookup = n)) } }
-        NumberField("w-mature-tgt", "Score: mature target", w.matureTgt, 0..1000) { n -> save { it.copy(weights = it.weights.copy(matureTgt = n)) } }
-        NumberField("w-mature-ctx", "Score: mature context", w.matureCtx, 0..1000) { n -> save { it.copy(weights = it.weights.copy(matureCtx = n)) } }
-        NumberField("w-young-tgt", "Score: young target", w.youngTgt, 0..1000) { n -> save { it.copy(weights = it.weights.copy(youngTgt = n)) } }
-        NumberField("w-young-ctx", "Score: young context", w.youngCtx, 0..1000) { n -> save { it.copy(weights = it.weights.copy(youngCtx = n)) } }
+        NumberField("w-mature-tgt", "Score: mature Anki target word", w.matureTgt, 0..1000) { n -> save { it.copy(weights = it.weights.copy(matureTgt = n)) } }
+        NumberField("w-mature-ctx", "Score: mature Anki card context", w.matureCtx, 0..1000) { n -> save { it.copy(weights = it.weights.copy(matureCtx = n)) } }
+        NumberField("w-young-tgt", "Score: young Anki target word", w.youngTgt, 0..1000) { n -> save { it.copy(weights = it.weights.copy(youngTgt = n)) } }
+        NumberField("w-young-ctx", "Score: young Anki card context", w.youngCtx, 0..1000) { n -> save { it.copy(weights = it.weights.copy(youngCtx = n)) } }
     }
 
     if (matchOpen) {
@@ -269,7 +295,6 @@ private fun CommitField(
     normalise: (String) -> String = { it.trim() },
     error: (String) -> String? = { null },
     keyboard: KeyboardType = KeyboardType.Text,
-    helper: String? = null,
 ) {
     var text by remember { mutableStateOf(saved) }
     var committed by remember { mutableStateOf(saved) }
@@ -289,6 +314,13 @@ private fun CommitField(
         return v
     }
     DisposableEffect(Unit) { onDispose { flush() } }
+    // A value that changed elsewhere shows up, unless the field is being edited or holds an unsaved edit.
+    LaunchedEffect(saved) {
+        if (!focused && text == committed && saved != committed) {
+            text = saved
+            committed = saved
+        }
+    }
 
     val problem = error(text)
     OutlinedTextField(
@@ -296,7 +328,7 @@ private fun CommitField(
         onValueChange = { text = it },
         label = { Text(label) },
         isError = problem != null,
-        supportingText = (problem ?: helper)?.let { m -> { Text(m) } },
+        supportingText = problem?.let { m -> { Text(m) } },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = keyboard, imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { flush()?.let { text = it } }),

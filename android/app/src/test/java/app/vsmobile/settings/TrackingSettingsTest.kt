@@ -116,6 +116,15 @@ class TrackingSettingsTest {
         assertEquals(7, settings.prefs.first().threshold)
     }
 
+    @Test fun activeGivesTheProfileIdTogetherWithItsOwnPrefs() = runTest {
+        profiles.migrateIfNeeded()
+        settings.update { it.copy(threshold = 77) }
+        val fr = profiles.create("French", "fr")
+        assertEquals(ActiveTracking("1", TrackingPrefs(threshold = 77)), settings.active.first())
+        profiles.switchTo(fr.id)
+        assertEquals(ActiveTracking(fr.id, TrackingPrefs()), settings.active.first())
+    }
+
     @Test fun corruptStoredFieldsGiveAnEmptyMap() = runTest {
         ds.edit { it[stringPreferencesKey("mining_track_fields")] = "{not json" }
         assertEquals(emptyMap<String, FieldMatch>(), settings.prefs.first().fields)
