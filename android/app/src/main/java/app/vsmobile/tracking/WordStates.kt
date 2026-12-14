@@ -2,10 +2,10 @@ package app.vsmobile.tracking
 
 import android.util.Log
 import app.vsmobile.lang.TokenizerMode
+import app.vsmobile.settings.AnkiSettings
 import app.vsmobile.settings.ColourBy
 import app.vsmobile.settings.Profile
 import app.vsmobile.settings.ProfileStore
-import app.vsmobile.settings.AnkiSettings
 import app.vsmobile.settings.TrackingPrefs
 import app.vsmobile.settings.TrackingSettings
 import app.vsmobile.transcript.Cue
@@ -14,14 +14,15 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.withContext
 
@@ -34,6 +35,9 @@ fun ankiState(r: WordRecord?): WordState = when {
     r.youngCtx > 0 -> WordState.LEARNING
     else -> WordState.UNKNOWN
 }
+
+/** Word → state, with the mode the states were made in ([anki]: by Anki cards, else by score), so labels can't disagree. */
+data class WordColours(val states: Map<String, WordState>, val anki: Boolean)
 
 /** Everything one colouring needs, read from one moment of the settings: the profile, its language and its prefs belong together. */
 private data class Inputs(val profile: Profile, val prefs: TrackingPrefs, val ankiEnabled: Boolean)
@@ -48,6 +52,7 @@ class WordStates(
     private val cognates: Cognates,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val log: (String, Throwable) -> Unit = { m, e -> Log.e("WordStates", m, e) },
+    private val retryAfterMs: Long = 60_000,
 ) {
     /** Profile, language and prefs of one moment; a pair that disagrees (a profile switch half done) is skipped. */
     private fun inputs(): Flow<Inputs> = combine(
@@ -55,7 +60,7 @@ class WordStates(
         settings.active.distinctUntilChanged(),
         ankiSettings.prefs.map { it.enabled }.distinctUntilChanged(),
     ) { p, t, e -> if (t.profileId == null || t.profileId == p.id) Inputs(p, t.prefs, e) else null }
-        .filter { it != null }.map { it!! }
+        .filterNotNull()
 
     /** The words' lemmas for one language; filled as the words are asked, once per transcript. */
     private class KeyCache(val lang: String, val keys: WordKeys) {
@@ -64,11 +69,13 @@ class WordStates(
 
     /**
      * Word as it appears in the transcript (the token text) → state; words that have no key are absent. Null means
-     * don't colour: colours are off, the language is Japanese or Chinese, there is no Anki data yet, or computing failed.
-     * Emits again when the word data, the Tracking settings or the profile change, never because a sentence was heard.
+     * don't colour: colours are off, the language is Japanese or Chinese, there is no Anki data for the profile's
+     * language yet, or computing failed. Emits again when the word data, the Tracking settings or the profile
+     * change, never because a sentence was heard. After a failure of a settings or database flow it emits null and
+     * tries again after a delay.
      */
     @OptIn(ExperimentalCoroutinesApi::class)
-    fun forCues(cues: List<Cue>): Flow<Map<String, WordState>?> = flow {
+    fun forCues(cues: List<Cue>): Flow<WordColours?> = flow {
         val words = withContext(dispatcher) {
             cues.flatMapTo(LinkedHashSet()) { c -> tokenize(c.text, TokenizerMode.SPACED).filter { it.isWord }.map { it.text } }
         }
@@ -89,19 +96,27 @@ class WordStates(
                 emit(result)
             },
         )
-    }.catch { e ->
-        if (e is CancellationException) throw e
-        log("Word colours failed", e)
-        emit(null)
+    }.retryWhen { e, _ ->
+        if (e is CancellationException) {
+            false
+        } else {
+            log("Word colours failed", e)
+            emit(null)
+            delay(retryAfterMs)
+            true
+        }
     }
 
-    private suspend fun compute(i: Inputs, words: Set<String>, cache: KeyCache): Map<String, WordState>? {
+    private suspend fun compute(i: Inputs, words: Set<String>, cache: KeyCache): WordColours? {
         val lang = i.profile.lang
         if (!i.prefs.colours || lang == "ja" || lang == "zh") return null
         val anki = i.prefs.colourBy == ColourBy.ANKI
+        // Anki rows belong to a profile, and a profile's language can be edited: counts made for another language don't count.
+        val refresh = store.refresh(i.profile.id)
+        val ankiFresh = refresh != null && sourceLanguage(refresh.source) == lang
         // Before the first refresh every word would look unknown; with Anki off the score has local evidence only.
-        if ((anki || i.ankiEnabled) && store.refresh(i.profile.id) == null) return null
-        val records = store.records(lang, i.profile.id)
+        if ((anki || i.ankiEnabled) && !ankiFresh) return null
+        val records = store.records(lang, i.profile.id.takeIf { ankiFresh })
         val weights = i.prefs.weights
         val out = HashMap<String, WordState>(words.size * 2)
         for (word in words) {
@@ -117,6 +132,6 @@ class WordStates(
                 s
             }
         }
-        return out
+        return WordColours(out, anki)
     }
 }

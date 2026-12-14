@@ -1,7 +1,9 @@
 package app.vsmobile.tracking
 
 import android.content.Context
+import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import app.vsmobile.data.AnkiRefresh
@@ -9,6 +11,7 @@ import app.vsmobile.data.AppDatabase
 import app.vsmobile.lang.languageInfo
 import app.vsmobile.settings.AnkiSettings
 import app.vsmobile.settings.ColourBy
+import app.vsmobile.settings.Profile
 import app.vsmobile.settings.ProfileStore
 import app.vsmobile.settings.TrackingSettings
 import app.vsmobile.transcript.Cue
@@ -18,6 +21,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -67,30 +71,52 @@ class WordStatesTest {
         val file = File.createTempFile("wst", ".preferences_pb").also { it.delete(); files += it }
         val ds = PreferenceDataStoreFactory.create(scope = CoroutineScope(Dispatchers.IO + Job()).also { scopes += it }, produceFile = { file })
         val profiles = ProfileStore(ds)
-        val settings = TrackingSettings(ds)
+
+        /** Lets the profile flow trail behind the settings flow, as two DataStore reads can. */
+        @Volatile var profileLagMs = 0L
+        private val laggedProfiles = ProfileStore(object : DataStore<Preferences> {
+            override val data = ds.data.onEach { if (profileLagMs > 0) delay(profileLagMs) }
+            override suspend fun updateData(transform: suspend (Preferences) -> Preferences) = ds.updateData(transform)
+        })
+        /** The next read of the settings fails once, as a DataStore read can. */
+        @Volatile var failSettingsOnce = false
+        val settings = TrackingSettings(object : DataStore<Preferences> {
+            override val data = ds.data.onEach { if (failSettingsOnce) { failSettingsOnce = false; throw java.io.IOException("settings read") } }
+            override suspend fun updateData(transform: suspend (Preferences) -> Preferences) = ds.updateData(transform)
+        })
         val anki = AnkiSettings(ds)
         val keysCalls = mutableListOf<String>()
+        val keyLookups = java.util.concurrent.atomic.AtomicInteger()
         val logged = mutableListOf<Throwable>()
         var keysFailure: Throwable? = null
         val states = WordStates(
-            store, settings, anki, profiles,
-            keysFor = { l -> keysCalls += l; keysFailure?.let { throw it }; WordKeys(languageInfo(l), null) },
+            store, settings, anki, laggedProfiles,
+            keysFor = { l ->
+                keysCalls += l
+                keysFailure?.let { throw it }
+                object : WordKeys(languageInfo(l), null) {
+                    override suspend fun key(word: String): String? { keyLookups.incrementAndGet(); return super.key(word) }
+                }
+            },
             cognates = Cognates { ctx.assets.open(it) },
             dispatcher = Dispatchers.Default,
             log = { _, e -> logged += e },
+            retryAfterMs = 100,
         )
-        val out = Channel<Map<String, WordState>?>(Channel.UNLIMITED)
+        val out = Channel<WordColours?>(Channel.UNLIMITED)
         val scope = CoroutineScope(Dispatchers.Default + Job()).also { scopes += it }
 
         fun collect(c: List<Cue> = cues) { scope.launch { states.forCues(c).collect { out.send(it) } } }
-        suspend fun next(): Map<String, WordState>? = withTimeout(10_000) { out.receive() }
+        suspend fun next(): WordColours? = withTimeout(10_000) { out.receive() }
 
         /** The latest emission once nothing more arrives for a moment. */
-        suspend fun settle(): Map<String, WordState>? {
+        suspend fun settle(): WordColours? {
             var last = next()
             while (true) {
                 delay(400)
-                last = out.tryReceive().getOrNull()?.let { it } ?: return last
+                val r = out.tryReceive()
+                if (!r.isSuccess) return last
+                last = r.getOrNull() // a null that was emitted is a result too
             }
         }
 
@@ -99,7 +125,7 @@ class WordStatesTest {
             assertTrue("unexpected emission", out.tryReceive().isFailure)
         }
 
-        suspend fun refreshed(profileId: String = "1", source: String = "s", vararg w: Pair<String, WordRecord>) {
+        suspend fun refreshed(profileId: String = "1", source: String = "de\nq", vararg w: Pair<String, WordRecord>) {
             store.replaceAnki(AnkiRefresh(profileId, 0, 1, 1, source), w.toMap())
         }
     }
@@ -109,7 +135,7 @@ class WordStatesTest {
         r.collect()
         assertNull(r.next())
         r.refreshed(w = arrayOf("haus" to WordRecord(matureTgt = 1), "hund" to WordRecord(youngTgt = 1)))
-        val m = r.next()!!
+        val m = r.next()!!.states
         assertEquals(WordState.KNOWN, m["Haus"])
         assertEquals(WordState.LEARNING, m["Hund"])
         assertEquals(WordState.UNKNOWN, m["tragisch"])
@@ -121,11 +147,11 @@ class WordStatesTest {
         r.anki.setEnabled(false)
         r.refreshed(w = arrayOf("haus" to WordRecord(matureTgt = 1, seen = 500), "hund" to WordRecord(seen = 500, lookups = 3)))
         r.collect()
-        val m = r.settle()!!
+        val m = r.settle()!!.states
         assertEquals(WordState.KNOWN, m["Haus"])
         assertEquals(WordState.UNKNOWN, m["Hund"])
         r.settings.update { it.copy(threshold = 1, cognateThreshold = 1) }
-        assertEquals(m, r.settle())
+        assertEquals(m, r.settle()!!.states)
     }
 
     @Test fun switchingColourByEmitsAgain() = runBlocking {
@@ -133,9 +159,9 @@ class WordStatesTest {
         r.refreshed()
         r.store.recordLookup("de", "hund")
         r.collect()
-        assertEquals(WordState.UNKNOWN, r.settle()!!["Hund"])
+        assertEquals(WordState.UNKNOWN, r.settle()!!.states["Hund"])
         r.settings.update { it.copy(colourBy = ColourBy.SCORE) }
-        assertEquals(WordState.LEARNING, r.settle()!!["Hund"])
+        assertEquals(WordState.LEARNING, r.settle()!!.states["Hund"])
     }
 
     @Test fun nullWhenColoursAreOff() = runBlocking {
@@ -163,7 +189,7 @@ class WordStatesTest {
         r.anki.setEnabled(false)
         val m = r.settle()
         assertNotNull(m)
-        assertEquals(WordState.LEARNING, m!!["Hund"])
+        assertEquals(WordState.LEARNING, m!!.states["Hund"])
     }
 
     @Test fun reemitsAfterVersionOrThresholdChangeWithoutComputingKeysAgain() = runBlocking {
@@ -172,13 +198,16 @@ class WordStatesTest {
         r.anki.setEnabled(false)
         r.store.recordSeen("de", "b", "c", 0, listOf("hund"))
         r.collect()
-        assertEquals(WordState.UNKNOWN, r.settle()!!["Hund"])
+        assertEquals(WordState.UNKNOWN, r.settle()!!.states["Hund"])
         assertEquals(listOf("de"), r.keysCalls)
+        val lookups = r.keyLookups.get()
+        assertEquals(6, lookups) // the six distinct words of the two cues
         r.store.recordLookup("de", "hund")
-        assertEquals(WordState.LEARNING, r.settle()!!["Hund"])
+        assertEquals(WordState.LEARNING, r.settle()!!.states["Hund"])
         r.settings.update { it.copy(colourBy = ColourBy.SCORE, threshold = 20) }
-        assertEquals(WordState.KNOWN, r.settle()!!["Hund"]) // 8 seen + 15 lookup
+        assertEquals(WordState.KNOWN, r.settle()!!.states["Hund"]) // 8 seen + 15 lookup
         assertEquals(listOf("de"), r.keysCalls)
+        assertEquals("keys are not looked up again", lookups, r.keyLookups.get())
     }
 
     @Test fun doesNotEmitAfterRecordSeen() = runBlocking {
@@ -199,13 +228,13 @@ class WordStatesTest {
         r.settings.update { it.copy(weights = it.weights.copy(seen = 10, lookup = 20)) }
         r.store.recordSeen("de", "b", "c", 0, listOf("tragisch", "tragisch", "tragisch"))
         r.collect()
-        val known = r.settle()!!
+        val known = r.settle()!!.states
         assertEquals(WordState.KNOWN, known["tragisch"]) // score 30 >= cognate threshold 25
         r.settings.update { it.copy(knownLangs = listOf("ja")) }
-        assertEquals(WordState.UNKNOWN, r.settle()!!["tragisch"])
+        assertEquals(WordState.UNKNOWN, r.settle()!!.states["tragisch"])
         r.store.recordLookup("de", "tragisch")
         r.settings.update { it.copy(weights = it.weights.copy(seen = 8, lookup = 1)) }
-        assertEquals(WordState.LEARNING, r.settle()!!["tragisch"])
+        assertEquals(WordState.LEARNING, r.settle()!!.states["tragisch"])
     }
 
     @Test fun aFailureMeansNoColoursAndALogLine() = runBlocking {
@@ -214,6 +243,77 @@ class WordStatesTest {
         r.keysFailure = java.io.IOException("table")
         r.collect()
         assertNull(r.settle())
+        assertTrue(r.logged.any { it is java.io.IOException })
+    }
+
+    @Test fun editingTheProfileLanguageDropsAnkiColoursUntilANewRefreshInAnkiMode() = runBlocking {
+        val r = Rig()
+        r.refreshed(w = arrayOf("haus" to WordRecord(matureTgt = 1)))
+        r.collect()
+        assertEquals(WordState.KNOWN, r.settle()!!.states["Haus"])
+        r.profiles.update(Profile("1", "German", "fr"))
+        assertNull(r.settle()) // the German counts must not colour French text
+        r.refreshed(source = "fr\nq", w = arrayOf("haus" to WordRecord(youngTgt = 1)))
+        assertEquals(WordState.LEARNING, r.settle()!!.states["Haus"])
+    }
+
+    @Test fun editingTheProfileLanguageInScoreModeKeepsLocalEvidenceButIgnoresOldAnkiCounts() = runBlocking {
+        val r = Rig()
+        r.settings.update { it.copy(colourBy = ColourBy.SCORE) }
+        r.anki.setEnabled(false)
+        r.refreshed(w = arrayOf("haus" to WordRecord(matureTgt = 1)))
+        r.store.recordLookup("fr", "hund")
+        r.collect()
+        assertEquals(WordState.KNOWN, r.settle()!!.states["Haus"])
+        r.profiles.update(Profile("1", "German", "fr"))
+        val m = r.settle()!!.states
+        assertEquals(WordState.UNKNOWN, m["Haus"])
+        assertEquals(WordState.LEARNING, m["Hund"])
+        r.anki.setEnabled(true) // enabled and no French refresh: no colours at all
+        assertNull(r.settle())
+    }
+
+    @Test fun aProfileSwitchNeverColoursWithOneProfilesRecordsAndTheOthersSettings() = runBlocking {
+        val r = Rig()
+        r.settings.update { it.copy(colours = false) } // profile 1: colours off
+        val second = r.profiles.create("Second", "de")
+        r.refreshed("1", w = arrayOf("haus" to WordRecord(matureTgt = 1)))
+        r.refreshed(second.id, w = arrayOf("haus" to WordRecord(youngTgt = 1)))
+        r.collect()
+        assertNull(r.settle())
+        r.profileLagMs = 600 // the profile flow now notices a switch later than the settings flow
+        r.profiles.switchTo(second.id)
+        val seen = mutableListOf<WordColours?>()
+        withTimeout(10_000) { while (seen.lastOrNull()?.states?.get("Haus") != WordState.LEARNING) seen += r.next() }
+        // Profile 1's records with profile 2's settings would show Haus as known.
+        assertTrue("saw $seen", seen.none { it?.states?.get("Haus") == WordState.KNOWN })
+    }
+
+    @Test fun switchingColoursOffWhileAChapterIsOpenEmitsNull() = runBlocking {
+        val r = Rig()
+        r.refreshed(w = arrayOf("haus" to WordRecord(matureTgt = 1)))
+        r.collect()
+        assertNotNull(r.settle())
+        r.settings.update { it.copy(colours = false) }
+        assertNull(r.settle())
+    }
+
+    @Test fun theModeTravelsWithTheStatesSoLabelsCannotDisagree() = runBlocking {
+        val r = Rig()
+        r.refreshed()
+        r.collect()
+        assertTrue(r.settle()!!.anki)
+        r.settings.update { it.copy(colourBy = ColourBy.SCORE) }
+        assertEquals(false, r.settle()!!.anki)
+    }
+
+    @Test fun anUpstreamFailureEmitsNullAndTriesAgainAfterADelay() = runBlocking {
+        val r = Rig()
+        r.refreshed(w = arrayOf("haus" to WordRecord(matureTgt = 1)))
+        r.failSettingsOnce = true
+        r.collect()
+        assertNull(r.next())
+        assertEquals(WordState.KNOWN, r.next()!!.states["Haus"])
         assertTrue(r.logged.any { it is java.io.IOException })
     }
 }

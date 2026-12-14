@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,6 +33,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.vsmobile.lang.TokenizerMode
+import app.vsmobile.tracking.WordState
 import app.vsmobile.transcript.Cue
 import app.vsmobile.transcript.tokenize
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
@@ -47,14 +49,12 @@ import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.toSize
 import app.vsmobile.transcript.WordSpan
-import app.vsmobile.tracking.WordState
 import app.vsmobile.ui.theme.LocalDarkTheme
 import app.vsmobile.ui.theme.wordColor
 import app.vsmobile.ui.theme.wordStateLabel
-import androidx.compose.material3.LocalContentColor
-import androidx.compose.ui.semantics.stateDescription
 import kotlin.math.hypot
 
 internal fun formatTime(ms: Long): String {

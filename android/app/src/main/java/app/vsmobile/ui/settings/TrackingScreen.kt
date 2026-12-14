@@ -1,10 +1,5 @@
 package app.vsmobile.ui.settings
 
-import androidx.compose.material3.LocalContentColor
-import app.vsmobile.tracking.WordState
-import app.vsmobile.ui.theme.LocalDarkTheme
-import app.vsmobile.ui.theme.wordColor
-import app.vsmobile.ui.theme.wordStateLabel
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +18,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
@@ -56,6 +52,10 @@ import app.vsmobile.settings.Profile
 import app.vsmobile.settings.TrackingPrefs
 import app.vsmobile.settings.TrackingSettings
 import app.vsmobile.tracking.TrackerState
+import app.vsmobile.tracking.WordState
+import app.vsmobile.ui.theme.LocalDarkTheme
+import app.vsmobile.ui.theme.wordColor
+import app.vsmobile.ui.theme.wordStateLabel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow

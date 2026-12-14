@@ -1,5 +1,6 @@
 package app.vsmobile.dict
 
+import app.vsmobile.USER_AGENT
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -47,7 +48,7 @@ class HttpUrlGet : HttpGet {
             conn.requestMethod = "GET"
             conn.connectTimeout = timeoutMs
             conn.readTimeout = timeoutMs
-            conn.setRequestProperty("User-Agent", app.vsmobile.USER_AGENT)
+            conn.setRequestProperty("User-Agent", USER_AGENT)
             conn.setRequestProperty("Accept", "application/json")
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream

@@ -21,11 +21,9 @@ import app.vsmobile.library.TranscriptStatus
 import app.vsmobile.playback.PlayerConnection
 import app.vsmobile.playback.PlayerUiState
 import app.vsmobile.settings.PlayerSettings
-import app.vsmobile.transcript.Cue
-import app.vsmobile.tracking.WordState
+import app.vsmobile.tracking.WordColours
 import app.vsmobile.tracking.WordStates
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flowOf
+import app.vsmobile.transcript.Cue
 import app.vsmobile.transcript.Transcript
 import app.vsmobile.transcript.WordTap
 import app.vsmobile.transcript.readTranscript
@@ -40,6 +38,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
@@ -66,8 +66,8 @@ class PlayerViewModel(
     private val miningSettings: MiningSettings,
     /** The active profile's language and local dictionaries for CJK taps, resolved once per tap. */
     private val tapDictionary: suspend () -> TapDictionary,
-    /** Colours for the transcript words; null (no colours) in tests that do not need them. */
-    private val wordStatesSource: WordStates? = null,
+    /** Colours for the transcript words. */
+    private val wordStates: WordStates,
 ) : ViewModel() {
     val book: StateFlow<Book?> = library.books
         .map { books -> books.firstOrNull { it.id == bookId } }
@@ -101,14 +101,10 @@ class PlayerViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TranscriptUi.Loading)
 
     /**
-     * Word -> state for the open transcript, null while there is nothing to colour with; it follows the transcript
-     * and starts only for a collector. Only the cues matter, so a changed "older than audio" flag doesn't recompute.
+     * Colours for the open transcript, null while there is nothing to colour with; it follows the chapter and
+     * starts only for a collector.
      */
-    @OptIn(ExperimentalCoroutinesApi::class)
-    val wordStates: StateFlow<Map<String, WordState>?> = transcript
-        .map { (it as? TranscriptUi.Ready)?.cues }
-        .distinctUntilChanged()
-        .flatMapLatest { cues -> if (cues == null || wordStatesSource == null) flowOf(null) else wordStatesSource.forCues(cues) }
+    val wordColours: StateFlow<WordColours?> = wordColoursFor(transcript, wordStates::forCues)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** Cue under the playback position; -1 before the first cue or without a transcript. */
@@ -253,7 +249,7 @@ class PlayerViewModel(
         private val bookStates: BookStateRepository,
         private val miningSettings: MiningSettings,
         private val tapDictionary: suspend () -> TapDictionary,
-        private val wordStates: WordStates? = null,
+        private val wordStates: WordStates,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
@@ -354,3 +350,14 @@ suspend fun resolveTap(cueText: String, tokens: List<Token>, tokenIndex: Int, wo
     val m = matchAt(cueText, token.start, { dict.hasKey(it.trim().lowercase(Locale.ROOT)) }, deinflectorFor(dict.lang))
     return cueText.substring(token.start, m.end) to m.dictionaryForm
 }
+
+/**
+ * The colours for whichever transcript is ready: null without one, new ones for a new chapter. Only the cues
+ * matter, so a changed "older than audio" flag doesn't start [forCues] again.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+internal fun wordColoursFor(transcript: Flow<TranscriptUi>, forCues: (List<Cue>) -> Flow<WordColours?>): Flow<WordColours?> =
+    transcript
+        .map { (it as? TranscriptUi.Ready)?.cues }
+        .distinctUntilChanged()
+        .flatMapLatest { cues -> if (cues == null) flowOf(null) else forCues(cues) }

@@ -39,4 +39,12 @@ class WordColorsTest {
         assertEquals(listOf("not in Anki", "young", "mature"), listOf(WordState.UNKNOWN, WordState.LEARNING, WordState.KNOWN).map { wordStateLabel(it, true) })
         assertEquals(listOf("unknown", "learning", "known"), listOf(WordState.UNKNOWN, WordState.LEARNING, WordState.KNOWN).map { wordStateLabel(it, false) })
     }
+
+    @Test fun aSelectedWordIsReadableOnTheSelectionBackgroundForEveryAccent() {
+        for (dark in listOf(false, true)) for (a in Accent.entries) {
+            val s = accentColorScheme(a, dark)
+            val c = contrast(s.onPrimaryContainer, s.primaryContainer)
+            assertTrue("${a.name} dark=$dark onPrimaryContainer on primaryContainer $c", c >= 4.5f)
+        }
+    }
 }

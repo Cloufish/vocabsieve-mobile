@@ -1,5 +1,6 @@
 package app.vsmobile.library
 
+import app.vsmobile.USER_AGENT
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -32,7 +33,7 @@ class UrlCoverHttp : CoverHttp {
         try {
             conn.connectTimeout = 8_000
             conn.readTimeout = 10_000
-            conn.setRequestProperty("User-Agent", app.vsmobile.USER_AGENT)
+            conn.setRequestProperty("User-Agent", USER_AGENT)
             if (conn.responseCode !in 200..299) return@withContext null
             conn.inputStream.use { input ->
                 // Covers are small; refuse anything over 5 MB.

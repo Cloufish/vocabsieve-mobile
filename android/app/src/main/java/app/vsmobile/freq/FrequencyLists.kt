@@ -1,6 +1,7 @@
 package app.vsmobile.freq
 
 import androidx.room.withTransaction
+import app.vsmobile.USER_AGENT
 import app.vsmobile.data.AppDatabase
 import app.vsmobile.data.FreqList
 import app.vsmobile.data.FreqWord
@@ -63,7 +64,7 @@ class HttpUrlStream : HttpStream {
         try {
             conn.connectTimeout = timeoutMs
             conn.readTimeout = timeoutMs
-            conn.setRequestProperty("User-Agent", app.vsmobile.USER_AGENT)
+            conn.setRequestProperty("User-Agent", USER_AGENT)
             val code = conn.responseCode
             if (code in 200..299) StreamResponse(code, conn.inputStream) { conn.disconnect() }
             else { conn.disconnect(); StreamResponse(code, InputStream.nullInputStream()) }

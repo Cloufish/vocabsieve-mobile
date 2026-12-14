@@ -5,6 +5,16 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assert
 import app.vsmobile.tracking.WordState
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
+import app.vsmobile.settings.Accent
+import app.vsmobile.settings.InterfacePrefs
+import app.vsmobile.settings.ThemeMode
+import app.vsmobile.ui.theme.VsTheme
+import app.vsmobile.ui.theme.accentColorScheme
+import app.vsmobile.ui.theme.wordColor
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -133,5 +143,45 @@ class TranscriptViewTest {
         }
         rule.onNodeWithText("fängt").performClick()
         assertEquals(listOf("fängt"), taps)
+    }
+
+    /** The colour the word's text was really drawn with. */
+    private fun drawnColour(text: String): Color {
+        val out = mutableListOf<TextLayoutResult>()
+        rule.onNodeWithText(text).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(out)
+        return out.first().layoutInput.style.color
+    }
+
+    private fun themed(mode: ThemeMode, content: @Composable () -> Unit) =
+        rule.setContent { VsTheme(InterfacePrefs(theme = mode, dynamicColor = false), content) }
+
+    @Test fun wordsAreDrawnInTheLightThemeColours() {
+        themed(ThemeMode.LIGHT) { TranscriptView(cues, 0, FollowState(), {}, { _, _, _ -> }, wordStates = states) }
+        assertEquals(wordColor(WordState.UNKNOWN, false, Color.Unspecified), drawnColour("Ich"))
+        assertEquals(wordColor(WordState.LEARNING, false, Color.Unspecified), drawnColour("bin"))
+        assertEquals(Color(0xFF0B57D0), drawnColour("Ich"))
+    }
+
+    @Test fun wordsAreDrawnInTheDarkThemeColoursWhateverTheSystemSays() {
+        themed(ThemeMode.DARK) { TranscriptView(cues, 0, FollowState(), {}, { _, _, _ -> }, wordStates = states) }
+        assertEquals(Color(0xFFA8C7FA), drawnColour("Ich"))
+        assertEquals(Color(0xFFFFB870), drawnColour("bin"))
+    }
+
+    @Test fun aSelectedWordIsDrawnInOnPrimaryContainer() {
+        themed(ThemeMode.LIGHT) {
+            TranscriptView(cues, 0, FollowState(), {}, { _, _, _ -> }, wordStates = mapOf("Er" to WordState.UNKNOWN, "fängt" to WordState.LEARNING))
+        }
+        val tokens = tokenize("Er fängt an.")
+        val cue = rule.onNodeWithTag("cue-1").fetchSemanticsNode().boundsInRoot
+        val start = rule.onNodeWithTag("word-1-${tokens.indexOfFirst { it.text == "Er" }}").fetchSemanticsNode().boundsInRoot.center - cue.topLeft
+        val end = rule.onNodeWithTag("word-1-${tokens.indexOfFirst { it.text == "fängt" }}").fetchSemanticsNode().boundsInRoot.center - cue.topLeft
+        rule.onNodeWithTag("cue-1").performTouchInput { down(start) }
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.onNodeWithTag("cue-1").performTouchInput { moveTo(end) }
+        rule.waitForIdle()
+        val on = accentColorScheme(Accent.DEFAULT, false).onPrimaryContainer
+        assertEquals(on, drawnColour("Er"))
+        assertEquals(on, drawnColour("fängt"))
     }
 }

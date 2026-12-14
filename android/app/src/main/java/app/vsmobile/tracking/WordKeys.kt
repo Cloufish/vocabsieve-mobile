@@ -9,13 +9,13 @@ import app.vsmobile.transcript.tokenize
 import java.util.Locale
 
 /** The one place that turns a text word into the lemma it is counted under; every writer and the colouring use it. */
-class WordKeys(val language: LanguageInfo, private val lemmatizer: Lemmatizer?) {
+open class WordKeys(val language: LanguageInfo, private val lemmatizer: Lemmatizer?) {
     /**
      * The lowercased lemma [word] is counted under; null when it is not a countable word. The lemma is, in order:
      * the word itself when the table lists it as a lemma ("Haus"); its lowercase form when the word is capitalised and
      * that is a lemma; else the first lemma of the word's forms; else the word.
      */
-    suspend fun key(word: String): String? {
+    open suspend fun key(word: String): String? {
         var w = normalizeWord(word)
         elisionRest(w, language)?.let { w = normalizeWord(it) }
         if (w.isEmpty()) return null

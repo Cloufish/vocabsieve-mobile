@@ -34,12 +34,12 @@ class TrackingStore(private val db: AppDatabase, private val today: () -> Long) 
         if (dao.insertLookup(LookupRow(lang, key, today())) != -1L) _version.update { it + 1 }
     }
 
-    /** Local evidence of [lang] merged with [profileId]'s Anki counts. */
-    suspend fun records(lang: String, profileId: String): Map<String, WordRecord> {
+    /** Local evidence of [lang] merged with [profileId]'s Anki counts; with a null [profileId], the local evidence alone. */
+    suspend fun records(lang: String, profileId: String?): Map<String, WordRecord> {
         val out = HashMap<String, WordRecord>()
         for (s in dao.seen(lang)) out[s.lemma] = WordRecord(seen = s.n)
         for (l in dao.lookups(lang)) out[l.lemma] = (out[l.lemma] ?: WordRecord()).copy(lookups = l.n)
-        for (a in dao.ankiWords(profileId)) {
+        for (a in if (profileId == null) emptyList() else dao.ankiWords(profileId)) {
             out[a.lemma] = (out[a.lemma] ?: WordRecord()).copy(
                 matureTgt = a.matureTgt, matureCtx = a.matureCtx, youngTgt = a.youngTgt, youngCtx = a.youngCtx,
             )

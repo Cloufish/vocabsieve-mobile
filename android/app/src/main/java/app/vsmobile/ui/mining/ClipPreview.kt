@@ -12,6 +12,7 @@ import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import app.vsmobile.USER_AGENT
 import java.io.File
 
 /** Previews take audio focus, so the audiobook pauses or ducks instead of playing underneath. */
@@ -62,7 +63,7 @@ fun UrlPreview(url: String?, request: Int, onError: (String) -> Unit = {}) {
         if (url != null && request > started.intValue) {
             started.intValue = request
             // The data source carries the app's User-Agent (ExoPlayer's default would announce itself instead).
-            val sources = DefaultMediaSourceFactory(DefaultHttpDataSource.Factory().setUserAgent(app.vsmobile.USER_AGENT))
+            val sources = DefaultMediaSourceFactory(DefaultHttpDataSource.Factory().setUserAgent(USER_AGENT))
             player = ExoPlayer.Builder(context).setMediaSourceFactory(sources).build().also { p ->
                 p.setAudioAttributes(PREVIEW_AUDIO, true)
                 p.addListener(object : Player.Listener {

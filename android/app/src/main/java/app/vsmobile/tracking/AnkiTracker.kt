@@ -52,6 +52,9 @@ private data class Snapshot(val profile: Profile, val prefs: TrackingPrefs, val 
     }
 }
 
+/** The language a refresh [AnkiRefresh.source] was made for: its first line (see [Snapshot.source]). */
+internal fun sourceLanguage(source: String): String = source.substringBefore('\n')
+
 /**
  * Counts the words of the user's mature and young Anki notes into [TrackingStore]. Reads Anki only. A refresh keeps
  * the counts in memory and stores them at the end in one go, so a refresh that fails leaves the old data whole.
