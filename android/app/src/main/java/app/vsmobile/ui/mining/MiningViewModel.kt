@@ -54,8 +54,6 @@ const val GROUP1_FALLBACK_NOTICE =
 const val CLIP_FAILED_MESSAGE = "Couldn't cut audio clip"
 const val NUDGE_MS = 500L
 
-enum class ImageChoice { Cover, None }
-
 /** The Pronunciation row: [selected] indexes [items] (null is "None"); the sheet plays [playUrl] whenever [playRequest] rises. */
 data class PronState(
     val enabled: Boolean = false,
@@ -122,8 +120,6 @@ data class MiningUiState(
     val fieldUnmapped: Boolean = false,
     /** Incremented by every cut, so a preview of the previous cut is released. */
     val clipVersion: Int = 0,
-    val image: ImageChoice = ImageChoice.Cover,
-    val hasCover: Boolean = false,
     val tags: String = "",
     val globalDeck: String = "",
     val deckOverride: String? = null,
@@ -191,7 +187,6 @@ class MiningDeps(
     val lookup: suspend (profile: MiningProfile, names: List<String>, word: String, tokens: List<String>, policy: LemmaPolicy, useLemma: Boolean, policyFor: (String) -> LemmaPolicy) -> List<LookupResult>,
     val cut: (startMs: Long, endMs: Long, out: OutputStream) -> ClipResult,
     /** Decodes the cover and writes it in [format] (jpg, png or webp) at the given quality; null when that is not possible. */
-    val prepareCover: suspend (coverUri: String, format: String, quality: Int) -> File?,
     val outbox: MiningOutbox,
     val bookPrefs: BookPrefsDao,
     val deckNames: suspend () -> List<String>?,
@@ -219,8 +214,6 @@ class MiningViewModel(
             sentence = request.sentence,
             // A selection of two or more words has no lemma.
             useLemma = !request.isMultiWord,
-            hasCover = request.book.coverUri != null,
-            image = if (request.book.coverUri != null) ImageChoice.Cover else ImageChoice.None,
         ),
     )
     val state: StateFlow<MiningUiState> = _state
@@ -314,7 +307,6 @@ class MiningViewModel(
 
     fun setSentence(s: String) = _state.update { it.copy(sentence = s, duplicateWarning = false) }
     fun setTags(s: String) = _state.update { it.copy(tags = s) }
-    fun setImage(c: ImageChoice) = _state.update { it.copy(image = c) }
     fun setDef1(text: String) = _state.update { it.copy(def1Edit = text) }
     fun setDef2(text: String) = _state.update { it.copy(def2Edit = text) }
 
@@ -577,16 +569,6 @@ class MiningViewModel(
         val s = _state.value
         val anki = deps.ankiPrefs()
         val word = s.word.trim().ifEmpty { normalizedSelection }
-        val coverUri = request.book.coverUri
-        val image = if (s.image == ImageChoice.Cover && coverUri != null && anki.fields.image.isNotEmpty()) {
-            try {
-                deps.prepareCover(coverUri, s.prefs.imageFormat, s.prefs.imageQuality.let { q -> if (q < 0) 90 else q })
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                null
-            }
-        } else null
         // A recording that can't be fetched never blocks the note: it is added without it and the reason is told.
         var pronNote: String? = null
         val pron = s.pron.selected?.let { s.pron.items.getOrNull(it) }
@@ -607,7 +589,7 @@ class MiningViewModel(
             definition1 = definitionOf(s.group1.getOrNull(s.group1Index), s.def1Edit).second,
             definition2 = if (s.prefs.group2Enabled) definitionOf(s.group2.getOrNull(s.group2Index), s.def2Edit).second else "",
             clipFile = s.file,
-            imageFile = image,
+            imageFile = null,
             tags = (
                 s.tags.split(Regex("\\s+")).filter { it.isNotEmpty() } + NoteBuilder.bookTag(request.book.title) +
                     if (request.unverified) listOf(UNVERIFIED_TAG) else emptyList()

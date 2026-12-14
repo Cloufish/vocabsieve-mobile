@@ -115,7 +115,6 @@ class MiningViewModelTest {
                 if (cutBytes > 0) out.write(ByteArray(cutBytes.toInt()))
                 ClipResult(s, e, cutBytes)
             },
-            prepareCover = { _, _, _ -> null },
             outbox = object : MiningOutbox {
                 override suspend fun enqueue(draft: NoteDraft, anki: AnkiPrefs, deck: String, allowDuplicate: Boolean, profileId: String?): Long {
                     enqueueFailure?.let { throw it }
@@ -753,7 +752,6 @@ class MiningViewModelFixesTest {
                 }
             },
             cut = { s: Long, e: Long, out: OutputStream -> cutGate?.await(); cuts += s to e; out.write(ByteArray(10)); ClipResult(s, e, 10) },
-            prepareCover = { _, _, _ -> null },
             outbox = object : MiningOutbox {
                 override suspend fun enqueue(draft: NoteDraft, anki: AnkiPrefs, deck: String, allowDuplicate: Boolean, profileId: String?): Long {
                     enqueueGate?.await()

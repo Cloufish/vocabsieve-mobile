@@ -40,7 +40,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
@@ -249,7 +248,6 @@ fun AnkiSettingsScreen(
         MappingDropdown("Definition", f.definition, options) { saveFields(f.copy(definition = it)) }
         MappingDropdown("Definition#2", f.definition2, options) { saveFields(f.copy(definition2 = it)) }
         MappingDropdown("Pronunciation", f.pronunciation, options) { saveFields(f.copy(pronunciation = it)) }
-        MappingDropdown("Image", f.image, options) { saveFields(f.copy(image = it)) }
         MappingDropdown("Sentence audio", f.sentenceAudio, options) { saveFields(f.copy(sentenceAudio = it)) }
 
         Button(onClick = {

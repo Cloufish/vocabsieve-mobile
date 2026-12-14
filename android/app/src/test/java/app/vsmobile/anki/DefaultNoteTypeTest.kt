@@ -105,6 +105,6 @@ class DefaultNoteTypeTest {
         assertEquals("Sentence audio", m.sentenceAudio)
         assertEquals("Image", m.image)
         assertEquals("Pronunciation", m.pronunciation)
-        assertEquals(DefaultNoteType.FIELDS, m.mapped().map { it.second })
+        assertEquals(DefaultNoteType.FIELDS - "Image", m.mapped().map { it.second })
     }
 }

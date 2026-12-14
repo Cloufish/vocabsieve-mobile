@@ -31,7 +31,6 @@ class MiningSettingsTest {
         assertEquals(listOf("Google Translate"), p.group2)
         assertEquals(LemmaPolicy.LEMMA_FIRST, p.lemmaPolicy)
         assertEquals(250, p.clipPaddingMs)
-        assertEquals(-1, p.imageQuality)
     }
 
     @Test fun frequencySettingsDefaultAndRoundTripPerProfile() = runTest {

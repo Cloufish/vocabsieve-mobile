@@ -14,10 +14,8 @@ import app.vsmobile.mining.cutClip
 import app.vsmobile.settings.AnkiPrefs
 import android.util.Log
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
 
@@ -82,7 +80,6 @@ class MiningViewModelFactory(
                     start, end, out,
                 )
             },
-            prepareCover = { uri, format, quality -> withContext(Dispatchers.IO) { writeCover(appContext.contentResolver, uri, format, quality, clips) } },
             outbox = object : MiningOutbox {
                 override suspend fun enqueue(draft: app.vsmobile.mining.NoteDraft, anki: AnkiPrefs, deck: String, allowDuplicate: Boolean, profileId: String?) =
                     container.outbox.enqueue(draft, anki, deck, allowDuplicate, profileId)

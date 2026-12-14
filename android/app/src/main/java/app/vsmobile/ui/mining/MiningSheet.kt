@@ -65,7 +65,6 @@ class MiningActions(
     val onNudgeStart: (Int) -> Unit = {},
     val onNudgeEnd: (Int) -> Unit = {},
     val onPlay: () -> Unit = {},
-    val onImage: (ImageChoice) -> Unit = {},
     val onTags: (String) -> Unit = {},
     val onDeck: () -> Unit = {},
     val onAdd: (force: Boolean) -> Unit = {},
@@ -79,7 +78,7 @@ private fun MiningViewModel.actions(openWeb: () -> Unit, openDeck: () -> Unit) =
     onSentence = ::setSentence, onWord = ::setWord, onUseLemma = ::setUseLemma, onWebLookup = openWeb,
     onPage1 = ::pageGroup1, onPage2 = ::pageGroup2, onDef1 = ::setDef1, onDef2 = ::setDef2,
     onNudgeStart = ::nudgeStart, onNudgeEnd = ::nudgeEnd, onPlay = ::playClip,
-    onImage = ::setImage, onTags = ::setTags, onDeck = openDeck,
+    onTags = ::setTags, onDeck = openDeck,
     onAdd = ::addNote, onViewLast = ::viewLastNote, onClear = ::clear,
     onPlayPron = ::playPronunciation, onNoPron = ::selectNoPronunciation,
 )
@@ -197,18 +196,6 @@ fun MiningSheetContent(
 
         AudioSection(state, actions)
         if (state.pron.enabled) PronunciationRow(state.pron, actions)
-
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Image", style = MaterialTheme.typography.titleSmall)
-            FilterChip(
-                selected = state.image == ImageChoice.Cover, enabled = state.hasCover,
-                onClick = { actions.onImage(ImageChoice.Cover) }, label = { Text("Cover") },
-            )
-            FilterChip(
-                selected = state.image == ImageChoice.None, onClick = { actions.onImage(ImageChoice.None) },
-                label = { Text("None") },
-            )
-        }
 
         OutlinedTextField(
             value = state.tags, onValueChange = actions.onTags, label = { Text("Tags") },
