@@ -186,6 +186,8 @@ class MiningDeps(
     val pronounce: suspend (profile: MiningProfile, enabled: List<String>, word: String, policy: LemmaPolicy) -> PronOutcome = { _, _, _, _ -> PronOutcome(emptyList(), emptyList()) },
     /** Downloads a recording into the cache; throws IOException with a short reason. */
     val downloadPron: suspend (Pronunciation) -> File = { throw java.io.IOException("Not available") },
+    /** Counts [word] as looked up under the profile's language. Must not block: the caller does not wait for the write. */
+    val recordLookup: suspend (profile: MiningProfile, word: String) -> Unit = { _, _ -> },
     val lookup: suspend (profile: MiningProfile, names: List<String>, word: String, tokens: List<String>, policy: LemmaPolicy, useLemma: Boolean, policyFor: (String) -> LemmaPolicy) -> List<LookupResult>,
     val cut: (startMs: Long, endMs: Long, out: OutputStream) -> ClipResult,
     /** Decodes the cover and writes it in [format] (jpg, png or webp) at the given quality; null when that is not possible. */
@@ -202,6 +204,8 @@ class MiningDeps(
     /** Where word preprocessing rules run (a runaway regex must not block the main thread). */
     val cpu: CoroutineDispatcher = Dispatchers.Default,
     val wordDebounceMs: Long = 500,
+    /** Where swallowed failures are logged. */
+    val warn: (message: String, e: Throwable) -> Unit = { m, e -> android.util.Log.w("MiningViewModel", m, e) },
 )
 
 class MiningViewModel(
@@ -235,6 +239,8 @@ class MiningViewModel(
     /** Completed in init together with the prefs; every lookup of the session uses this one profile. */
     private val profile = kotlinx.coroutines.CompletableDeferred<MiningProfile>()
     private var processing = MiningProcessing()
+    /** Words already counted this session, so opening on a word and adding it unchanged counts it once. */
+    private val recorded = HashSet<String>()
 
     init {
         viewModelScope.launch {
@@ -244,6 +250,7 @@ class MiningViewModel(
             profile.complete(deps.profile())
             // CJK words come from the tap's dictionary match (or deinflection), never from a lemma table.
             if (profile.await().language.tokenizer == TokenizerMode.CJK) _state.update { it.copy(useLemma = false) }
+            recordLookup(normalizedSelection)
             val anki = deps.ankiPrefs()
             val override = runCatching { deps.bookPrefs.get(request.book.id)?.deckOverride }.getOrNull()
             val firstWord = if (_state.value.useLemma && basis.isNotBlank()) firstCandidate() else basis
@@ -269,6 +276,21 @@ class MiningViewModel(
             }
             recut()
             startLookup(delayMs = 0)
+        }
+    }
+
+
+    /** Counts a single [word] as looked up; phrases, empty words and CJK profiles are skipped. Never throws. */
+    private suspend fun recordLookup(word: String) {
+        val w = word.trim()
+        if (app.vsmobile.transcript.tokenize(w).count { it.isWord } != 1 || !recorded.add(w)) return
+        try {
+            val p = profile.await()
+            if (p.language.tokenizer != TokenizerMode.CJK) deps.recordLookup(p, w)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            deps.warn("Could not record the lookup of \"$w\"", e)
         }
     }
 
@@ -598,6 +620,7 @@ class MiningViewModel(
             unreachable = dup == null
         }
         deps.outbox.enqueue(draft, anki, deck, allowDuplicate = force, profileId = profile.await().profileId)
+        recordLookup(word)
         val text = when {
             conn == Conn.DISABLED -> "Saved \"$word\" — Anki is turned off"
             unreachable -> "Queued \"$word\" — Anki unreachable"

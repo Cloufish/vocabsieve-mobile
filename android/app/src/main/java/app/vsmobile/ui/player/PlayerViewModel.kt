@@ -1,7 +1,6 @@
 package app.vsmobile.ui.player
 
 import android.content.ContentResolver
-import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -23,14 +22,12 @@ import app.vsmobile.playback.PlayerConnection
 import app.vsmobile.playback.PlayerUiState
 import app.vsmobile.settings.PlayerSettings
 import app.vsmobile.transcript.Cue
-import app.vsmobile.transcript.SrtResult
 import app.vsmobile.transcript.Transcript
 import app.vsmobile.transcript.WordTap
-import app.vsmobile.transcript.parseSrt
+import app.vsmobile.transcript.readTranscript
 import app.vsmobile.transcript.tokenize
 import app.vsmobile.ui.mining.MiningRequest
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -43,7 +40,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.util.Locale
 
 sealed interface TranscriptUi {
@@ -92,7 +88,7 @@ class PlayerViewModel(
                 chapter.srtUri == null -> emit(TranscriptUi.Missing("${chapter.name}.srt"))
                 else -> {
                     emit(TranscriptUi.Loading)
-                    emit(readTranscript(chapter.srtUri, stale = chapter.status == TranscriptStatus.STALE))
+                    emit(loadTranscript(chapter.srtUri, stale = chapter.status == TranscriptStatus.STALE))
                 }
             }
         }
@@ -118,18 +114,8 @@ class PlayerViewModel(
         viewModelScope.launch { book.collect { b -> if (b != null) connection.openBook(b) } }
     }
 
-    private suspend fun readTranscript(uri: String, stale: Boolean): TranscriptUi = withContext(Dispatchers.IO) {
-        try {
-            val bytes = contentResolver.openInputStream(Uri.parse(uri))?.use { it.readBytes() }
-            when (val r = bytes?.let(::parseSrt)) {
-                is SrtResult.Parsed -> TranscriptUi.Ready(r.cues, stale)
-                else -> TranscriptUi.Unreadable
-            }
-        } catch (e: Exception) {
-            Log.w("PlayerViewModel", "Could not read transcript $uri", e)
-            TranscriptUi.Unreadable
-        }
-    }
+    private suspend fun loadTranscript(uri: String, stale: Boolean): TranscriptUi =
+        readTranscript(contentResolver, uri)?.let { TranscriptUi.Ready(it, stale) } ?: TranscriptUi.Unreadable
 
     fun playPause() = connection.playPause()
     fun seekTo(ms: Long) = connection.seekTo(ms)
@@ -229,7 +215,7 @@ class PlayerViewModel(
         viewModelScope.launch {
             if (settings.prefs.first().autoPauseOnTap) connection.pause()
             val chapter = b.chapters.firstOrNull { it.name == bookmark.chapterName } ?: b.chapters.getOrNull(bookmark.chapterIndex)
-            val cues = chapter?.srtUri?.let { (readTranscript(it, stale = false) as? TranscriptUi.Ready)?.cues }
+            val cues = chapter?.srtUri?.let { (loadTranscript(it, stale = false) as? TranscriptUi.Ready)?.cues }
             val seconds = miningSettings.prefs.first().lastNSeconds
             openMining(bookmarkRequest(library.withEmbeddedCover(b), bookmark, cues, seconds, mode))
         }

@@ -1,0 +1,129 @@
+package app.vsmobile.tracking
+
+import android.util.Log
+import app.vsmobile.lang.TokenizerMode
+import app.vsmobile.lang.languageInfo
+import app.vsmobile.transcript.Cue
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+
+/** A chapter as the player names it: the book's id and the chapter's base name (the media item title). */
+data class ChapterKey(val bookId: String, val chapterName: String)
+
+/**
+ * Feeds heard sentences to the evidence store. Called from the playback service's main thread with player state;
+ * everything slow (loading the transcript, computing keys, writing) runs in [scope], so a call never waits. A chapter
+ * is counted under the language the profile had when it was loaded. Failures are logged and never reach the caller.
+ */
+class SeenRecorder(
+    private val scope: CoroutineScope,
+    private val language: suspend () -> String,
+    private val keysFor: suspend (lang: String) -> WordKeys,
+    /** The chapter's cues, or null when it has no readable transcript. */
+    private val cuesFor: suspend (bookId: String, chapterName: String) -> List<Cue>?,
+    private val record: suspend (lang: String, bookId: String, chapter: String, startMs: Long, keys: List<String>) -> Boolean,
+    private val clock: () -> Long,
+    private val log: (message: String, e: Throwable) -> Unit = { m, e -> Log.w("SeenRecorder", m, e) },
+) {
+    private class Chapter(val key: ChapterKey) {
+        val heard = HeardCues()
+        var lang: String? = null
+        var keys: WordKeys? = null
+        /** False for CJK, a missing transcript and failures: nothing is counted and nothing is retried. */
+        var counting = true
+    }
+
+    private var current: Chapter? = null
+    private var lastCallAt = 0L
+
+    /** Once a second: [chapter] is what the player has loaded (null for nothing), at [positionMs] and [speed]. */
+    @Synchronized fun tick(chapter: ChapterKey?, isPlaying: Boolean, positionMs: Long, speed: Float) {
+        val ch = enter(chapter) ?: return
+        val now = clock()
+        if (isPlaying && ch.counting) write(ch, ch.heard.onPlaying(positionMs, speed, now - lastCallAt))
+        lastCallAt = now
+    }
+
+    @Synchronized fun onPaused(chapter: ChapterKey?, positionMs: Long) {
+        val ch = enter(chapter) ?: return
+        if (ch.counting) write(ch, ch.heard.onStopped(positionMs))
+    }
+
+    /** A seek discontinuity; it may land in another chapter, whose run then starts at [toMs]. */
+    @Synchronized fun onSeek(chapter: ChapterKey?, toMs: Long) {
+        val ch = enter(chapter) ?: return
+        ch.heard.onSeek(toMs)
+        lastCallAt = clock()
+    }
+
+    /** The chapter [previous] played to its end ([oldPositionMs] is where) and [next] started at [newPositionMs]. */
+    @Synchronized fun onAutoTransition(previous: ChapterKey?, next: ChapterKey?, newPositionMs: Long, oldPositionMs: Long) {
+        current?.takeIf { it.key == previous && it.counting }?.let {
+            write(it, it.heard.onStopped(oldPositionMs) + it.heard.onChapterEnd())
+        }
+        current = null
+        onSeek(next, newPositionMs)
+    }
+
+    /** Playback ended after the last chapter, at [positionMs]. */
+    @Synchronized fun onEnded(positionMs: Long) {
+        val ch = current ?: return
+        if (ch.counting) write(ch, ch.heard.onStopped(positionMs) + ch.heard.onChapterEnd())
+    }
+
+    /** The current chapter for [key]; a different one (another book included) starts fresh and is loaded. */
+    private fun enter(key: ChapterKey?): Chapter? {
+        if (key == null) { current = null; return null }
+        current?.takeIf { it.key == key }?.let { return it }
+        val ch = Chapter(key)
+        current = ch
+        lastCallAt = clock()
+        load(ch)
+        return ch
+    }
+
+    private fun load(ch: Chapter) {
+        scope.launch {
+            try {
+                val lang = language()
+                if (languageInfo(lang).tokenizer == TokenizerMode.CJK) return@launch stop(ch)
+                val cues = cuesFor(ch.key.bookId, ch.key.chapterName) ?: return@launch stop(ch)
+                val keys = keysFor(lang)
+                val credited = synchronized(this@SeenRecorder) {
+                    ch.lang = lang
+                    ch.keys = keys
+                    ch.heard.setCues(cues)
+                }
+                write(ch, credited)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log("Could not load ${ch.key} for tracking", e)
+                stop(ch)
+            }
+        }
+    }
+
+    private fun stop(ch: Chapter) = synchronized(this) { ch.counting = false }
+
+    private fun write(ch: Chapter, cues: List<Cue>) {
+        if (cues.isEmpty()) return
+        val lang = ch.lang
+        val keys = ch.keys
+        if (lang == null || keys == null) return
+        scope.launch {
+            try {
+                for (cue in cues) {
+                    val k = keys.keys(cue.text)
+                    if (k.isNotEmpty()) record(lang, ch.key.bookId, ch.key.chapterName, cue.startMs, k)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log("Could not record heard sentences of ${ch.key}", e)
+            }
+        }
+    }
+
+}

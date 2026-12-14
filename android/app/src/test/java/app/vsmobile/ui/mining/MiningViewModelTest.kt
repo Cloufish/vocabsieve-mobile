@@ -67,6 +67,8 @@ class MiningViewModelTest {
     private var processingCfg = MiningProcessing()
     private var headword: String? = "laufen"
     private val overrides = HashMap<String, String?>()
+    private val recordedLookups = mutableListOf<String>()
+    private var recordLookupFailure: Throwable? = null
 
     private val bookPrefs = object : BookPrefsDao {
         override suspend fun get(bookId: String) = if (bookId in overrides) BookPrefs(bookId, overrides[bookId]) else null
@@ -93,6 +95,7 @@ class MiningViewModelTest {
             plainLemma = { _, w -> if (w == "läuft") "laufen" else null },
             pronounce = { _, enabled, word, policy -> pronCalls += Triple(enabled, word, policy); pronResult() },
             downloadPron = { pronDownload(it) },
+            recordLookup = { _, w -> recordLookupFailure?.let { throw it }; recordedLookups += w },
             freqRank = { _, list, word, lemmatize -> freqCalls += Triple(list, word, lemmatize); if (word == "boom") throw java.io.IOException("db"); freqRanks[word] },
             lookup = { p, names, word, _, _: LemmaPolicy, useLemma, pf ->
                 policiesSeen += pf
@@ -126,6 +129,7 @@ class MiningViewModelTest {
             openNote = { Result.success(Unit) },
             clipFile = File(tmp.root, "clips/current.mp3"),
             io = io,
+            warn = { _, _ -> },
             cpu = Dispatchers.Unconfined,
         ),
     )
@@ -629,6 +633,74 @@ class MiningViewModelTest {
         assertNull(enqueued.single().draft.pronunciationFile)
         val close = events.filterIsInstance<MiningEvent.Close>().single()
         assertTrue(close.text, close.text!!.contains("Pronunciation not attached: HTTP 403"))
+    }
+
+    // ---- lookups recorded for word tracking ----
+
+    private fun requestFor(selection: String) = request.copy(selection = selection)
+
+    @Test fun openingOnASingleWordRecordsItOnce() = runTest {
+        vm(req = requestFor("Häuser"))
+        advanceUntilIdle()
+        assertEquals(listOf("Häuser"), recordedLookups)
+    }
+
+    @Test fun aMultiWordOrEmptySelectionRecordsNothing() = runTest {
+        vm(req = requestFor("Er läuft"))
+        vm(req = requestFor(""))
+        advanceUntilIdle()
+        assertTrue(recordedLookups.isEmpty())
+    }
+
+    @Test fun aCjkProfileRecordsNoLookups() = runTest {
+        profileSource = { MiningProfile(app.vsmobile.lang.languageInfo("ja"), "en", null) }
+        val vm = vm(req = requestFor("食べる"))
+        advanceUntilIdle()
+        vm.addNote()
+        advanceUntilIdle()
+        assertTrue(recordedLookups.isEmpty())
+    }
+
+    @Test fun addingAfterChangingTheWordRecordsTheFinalWordToo() = runTest {
+        val vm = vm(req = requestFor("Häuser"))
+        advanceUntilIdle()
+        vm.setWord("Haus")
+        advanceUntilIdle()
+        vm.addNote()
+        advanceUntilIdle()
+        assertEquals(listOf("Häuser", "Haus"), recordedLookups)
+    }
+
+    @Test fun addingWithTheSameWordDoesNotRecordItAgain() = runTest {
+        val vm = vm(req = requestFor("Häuser"))
+        advanceUntilIdle()
+        vm.setWord("Häuser")
+        vm.addNote()
+        advanceUntilIdle()
+        assertEquals(listOf("Häuser"), recordedLookups)
+    }
+
+    @Test fun aMultiWordFinalWordIsNotRecorded() = runTest {
+        val vm = vm(req = requestFor("Häuser"))
+        advanceUntilIdle()
+        vm.setWord("das Haus")
+        vm.addNote()
+        advanceUntilIdle()
+        assertEquals(listOf("Häuser"), recordedLookups)
+    }
+
+    @Test fun aFailingRecordLookupChangesNothingInTheSheet() = runTest {
+        val control = vm(req = requestFor("Häuser"))
+        advanceUntilIdle()
+        recordLookupFailure = IllegalStateException("word table")
+        val vm = vm(req = requestFor("Häuser"))
+        advanceUntilIdle()
+        assertEquals(control.state.value.word, vm.state.value.word)
+        assertTrue(vm.state.value.group1.isNotEmpty())
+        vm.addNote()
+        advanceUntilIdle()
+        assertEquals(1, enqueued.size)
+        assertFalse(vm.state.value.adding)
     }
 }
 

@@ -11,8 +11,11 @@ import app.vsmobile.lang.languageInfo
 import app.vsmobile.lang.normalizeWord
 import app.vsmobile.mining.cutClip
 import app.vsmobile.settings.AnkiPrefs
+import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
@@ -53,6 +56,19 @@ class MiningViewModelFactory(
                 container.pronunciationLookup.lookup(enabled, w, profile.lemmatizer?.lemmas(w).orEmpty(), policy, profile.language.code)
             },
             downloadPron = { container.fetchPronunciation(it) },
+            // In appScope so closing the sheet at once still records the lookup; the sheet never waits for it.
+            recordLookup = { profile, word ->
+                container.appScope.launch {
+                    try {
+                        val lang = profile.language.code
+                        container.wordKeysFor(lang).key(word)?.let { container.trackingStore.recordLookup(lang, it) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w("MiningViewModelFactory", "Could not record the lookup of \"$word\"", e)
+                    }
+                }
+            },
             lookup = { profile, names, word, tokens, policy, useLemma, policyFor ->
                 container.dictionaryLookup.lookupGroup(
                     names, word, tokens, policy, profile.language, profile.translateTo, profile.lemmatizer, useLemma, policyFor,

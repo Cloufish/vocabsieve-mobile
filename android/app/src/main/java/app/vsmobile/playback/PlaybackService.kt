@@ -21,6 +21,11 @@ import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
 import app.vsmobile.VsApp
+import app.vsmobile.tracking.ChapterKey
+import app.vsmobile.tracking.SeenRecorder
+import app.vsmobile.transcript.Cue
+import app.vsmobile.transcript.readTranscript
+import kotlinx.coroutines.flow.first
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -61,6 +66,32 @@ class PlaybackService : MediaSessionService() {
     @Volatile private var headsetNextMines = false
 
     private val container get() = (application as VsApp).container
+
+    /** Counts heard sentences. Its work runs in the app scope, so it needs no UI and its pending writes outlive the service. */
+    private val seen by lazy {
+        SeenRecorder(
+            scope = container.appScope,
+            language = { container.profileStore.active.first().lang },
+            keysFor = container::wordKeysFor,
+            cuesFor = ::transcriptCues,
+            record = container.trackingStore::recordSeen,
+            clock = SystemClock::elapsedRealtime,
+        )
+    }
+
+    private suspend fun transcriptCues(bookId: String, chapterName: String): List<Cue>? {
+        container.libraryRepository.ensureLoaded()
+        val chapter = container.libraryRepository.books.value.firstOrNull { it.id == bookId }
+            ?.chapters?.firstOrNull { it.name == chapterName }
+        return chapter?.srtUri?.let { readTranscript(contentResolver, it) }
+    }
+
+    private fun keyOf(item: MediaItem?): ChapterKey? {
+        val bookId = item?.mediaId?.let(::bookIdFromMediaId) ?: return null
+        return ChapterKey(bookId, item.mediaMetadata.title?.toString().orEmpty())
+    }
+
+    private fun currentKey() = keyOf(player.currentMediaItem)
 
     private val saver = PositionSaver(clock = SystemClock::elapsedRealtime) { chapter, position ->
         val bookId = currentBookId() ?: return@PositionSaver
@@ -121,7 +152,21 @@ class PlaybackService : MediaSessionService() {
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            if (!isPlaying) scope.launch { saver.onPauseOrStop(player.currentMediaItemIndex, player.currentPosition) }
+            if (!isPlaying) {
+                seen.onPaused(currentKey(), player.currentPosition)
+                scope.launch { saver.onPauseOrStop(player.currentMediaItemIndex, player.currentPosition) }
+            }
+        }
+
+        override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+            when (reason) {
+                Player.DISCONTINUITY_REASON_SEEK, Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT ->
+                    seen.onSeek(keyOf(newPosition.mediaItem), newPosition.positionMs)
+                // positionMs of newPosition already belongs to the new chapter.
+                Player.DISCONTINUITY_REASON_AUTO_TRANSITION ->
+                    seen.onAutoTransition(keyOf(oldPosition.mediaItem), keyOf(newPosition.mediaItem), newPosition.positionMs, oldPosition.positionMs)
+                // Anything else (a replaced playlist included) is neither: the next tick starts fresh.
+            }
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -135,6 +180,7 @@ class PlaybackService : MediaSessionService() {
 
         override fun onPlaybackStateChanged(state: Int) {
             if (state != Player.STATE_ENDED) return
+            seen.onEnded(player.currentPosition)
             // Last chapter finished (a following chapter would have caused a transition instead).
             clearEndOfChapterSleep()
             val bookId = currentBookId() ?: return
@@ -152,6 +198,7 @@ class PlaybackService : MediaSessionService() {
 
     private suspend fun tick() {
         saver.onTick(player.isPlaying, player.currentMediaItemIndex, player.currentPosition)
+        seen.tick(currentKey(), player.isPlaying, player.currentPosition, player.playbackParameters.speed)
         if (sleep.timer.isExpired()) {
             sleep.timer.cancel()
             player.pause()
@@ -230,6 +277,7 @@ class PlaybackService : MediaSessionService() {
     override fun onDestroy() {
         if (player.mediaItemCount > 0) {
             runBlocking { saver.onPauseOrStop(player.currentMediaItemIndex, player.currentPosition) }
+            seen.onPaused(currentKey(), player.currentPosition)
         }
         scope.cancel()
         session?.release()
