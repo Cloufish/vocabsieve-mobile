@@ -1,5 +1,6 @@
 package app.vsmobile.tracking
 
+import app.vsmobile.lang.GERMAN_DIRECT
 import app.vsmobile.lang.GERMAN_OWN_PARTICIPLES
 
 /**
@@ -25,6 +26,7 @@ internal val PARTICIPLE_SHAPE = Regex(
  * when it is not a participle. [lemmas] returns the table's lemmas of a form.
  */
 internal suspend fun germanParticipleKey(c: String, lemmas: suspend (String) -> List<String>): String {
+    GERMAN_DIRECT[c]?.let { return it }
     if (c in GERMAN_OWN_PARTICIPLES) return c
     if (!PARTICIPLE_SHAPE.matches(c)) return c
     if (c.endsWith("en")) {

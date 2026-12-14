@@ -82,6 +82,8 @@ class WordKeysTest {
         "Wände" to "wand", "Waren" to "sein", "Würden" to "werden", "verrückte" to "verrückt", "bestimmten" to "bestimmt",
         "einige" to "einige", "anderen" to "ander", "kleinen" to "klein", "Kleinen" to "klein", "Wunder" to "wunder",
         "Maß" to "maß", "Liebe" to "liebe",
+        "reiche" to "reich", "runde" to "rund", "einigen" to "einige", "aller" to "alle", "sähen" to "sehen",
+        "Abgeordneten" to "abgeordnet", "Gefangenen" to "gefangen",
     )
 
     @Test fun germanWordsThatAreNotParticiplesStay() = check(

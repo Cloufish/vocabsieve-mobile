@@ -26,7 +26,13 @@ open class WordKeys(val language: LanguageInfo, private val lemmatizer: Lemmatiz
             lemmatizer == null -> w
             lemmatizer.isLemma(w) -> if (lower == w) participle(w, lemmatizer) else w
             lower != w && lemmatizer.isLemma(lower) -> participle(lower, lemmatizer)
-            else -> lemmatizer.lemmas(w).firstOrNull()?.let { participle(it, lemmatizer) } ?: w
+            else -> {
+                val all = lemmatizer.lemmas(w)
+                val first = all.firstOrNull() ?: w
+                // "Abgeordneten" is the noun "Abgeordnete", not a form of "abordnen".
+                val noun = lower != w && all.any { it.first().isUpperCase() }
+                if (noun) first else participle(first, lemmatizer)
+            }
         }
         val key = lemma.lowercase(Locale.ROOT)
         return key.takeIf { k -> k.any { it.isLetter() } && k.none { it.isWhitespace() } }

@@ -6,7 +6,7 @@ import java.util.Locale
  * Forms where the alphabetical order of the table puts a rare or unrelated verb first ("gefällt" -> "fällen"), or where
  * the right lemma is missing. Keys are lowercase.
  */
-private val GERMAN_DIRECT: Map<String, String> = buildMap {
+internal val GERMAN_DIRECT: Map<String, String> = buildMap {
     fun forms(lemma: String, vararg forms: String) = forms.forEach { put(it, lemma) }
     forms("denken", "gedacht", "dachte", "dachtest", "dachten", "dachtet")
     forms("gelangen", "gelangt", "gelangen")
@@ -31,8 +31,10 @@ private val GERMAN_DIRECT: Map<String, String> = buildMap {
     forms("heißen", "heiße")
     forms("lieben", "liebe")
     forms("schicken", "schicke")
-    forms("einige", "einige", "einiger", "einiges", "einigem")
-    forms("alle", "allen")
+    forms("einige", "einige", "einiger", "einiges", "einigem", "einigen")
+    forms("alle", "allen", "aller")
+    forms("reich", "reiche") // the table knows only "Reich" and "reichen" for it
+    forms("rund", "runde")
 }
 
 /** Participles that are words of their own ("bekannt"), not counted under their verb ("bekennen"). Lowercase. */

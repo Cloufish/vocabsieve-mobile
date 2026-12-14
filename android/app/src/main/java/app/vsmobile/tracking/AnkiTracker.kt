@@ -46,7 +46,7 @@ import kotlinx.coroutines.flow.drop
 data class TrackerState(val refreshing: Boolean = false, val error: String? = null, val unavailable: String? = null)
 
 /** Bump when [WordKeys.key] changes what it counts a word under, so that stored Anki word rows are rebuilt. */
-internal const val KEY_RULE_VERSION = 2
+internal const val KEY_RULE_VERSION = 3
 
 /** Everything a refresh needs, read once so that it never mixes two profiles or two sets of queries. */
 private data class Snapshot(val profile: Profile, val prefs: TrackingPrefs, val ankiEnabled: Boolean) {
