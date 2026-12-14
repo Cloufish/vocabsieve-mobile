@@ -152,6 +152,7 @@ class PlaybackService : MediaSessionService() {
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (isPlaying) seen.onPlayStart(currentKey(), player.currentPosition)
             if (!isPlaying) {
                 seen.onPaused(currentKey(), player.currentPosition)
                 scope.launch { saver.onPauseOrStop(player.currentMediaItemIndex, player.currentPosition) }
@@ -161,7 +162,7 @@ class PlaybackService : MediaSessionService() {
         override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
             when (reason) {
                 Player.DISCONTINUITY_REASON_SEEK, Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT ->
-                    seen.onSeek(keyOf(newPosition.mediaItem), newPosition.positionMs)
+                    seen.onSeek(keyOf(oldPosition.mediaItem), oldPosition.positionMs, keyOf(newPosition.mediaItem), newPosition.positionMs)
                 // positionMs of newPosition already belongs to the new chapter.
                 Player.DISCONTINUITY_REASON_AUTO_TRANSITION ->
                     seen.onAutoTransition(keyOf(oldPosition.mediaItem), keyOf(newPosition.mediaItem), newPosition.positionMs, oldPosition.positionMs)
@@ -175,7 +176,11 @@ class PlaybackService : MediaSessionService() {
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-            if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) clearEndOfChapterSleep()
+            if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) {
+                // "Sleep at end of chapter": a natural end. Resuming auto-transitions; nothing is counted twice.
+                seen.onEnded(player.currentPosition)
+                clearEndOfChapterSleep()
+            }
         }
 
         override fun onPlaybackStateChanged(state: Int) {

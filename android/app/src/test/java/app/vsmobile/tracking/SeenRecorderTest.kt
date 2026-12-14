@@ -2,7 +2,6 @@ package app.vsmobile.tracking
 
 import app.vsmobile.lang.languageInfo
 import app.vsmobile.transcript.Cue
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,6 +19,8 @@ class SeenRecorderTest {
     private var cueLoads = 0
     private var gate: CompletableDeferred<Unit>? = null
     private var recordFailure: Throwable? = null
+    private var failStartMs: Long? = null
+    private var brokenLemmatizer = false
     private var keysFailure: Throwable? = null
     private var now = 0L
     private val ch = ChapterKey("b1", "c1")
@@ -28,9 +29,12 @@ class SeenRecorderTest {
     private fun recorder() = SeenRecorder(
         scope = CoroutineScope(Dispatchers.Unconfined),
         language = { lang },
-        keysFor = { l -> keysFailure?.let { throw it }; WordKeys(languageInfo(l), null) },
+        keysFor = { l ->
+            keysFailure?.let { throw it }
+            WordKeys(languageInfo(l), if (brokenLemmatizer) app.vsmobile.lang.Lemmatizer { throw java.io.IOException("table") } else null)
+        },
         cuesFor = { b, c -> cueLoads++; gate?.await(); cueSource(b, c) },
-        record = { l, b, c, s, k -> recordFailure?.let { throw it }; recs += Rec(l, b, c, s, k); true },
+        record = { l, b, c, s, k -> recordFailure?.let { throw it }; if (s == failStartMs) throw java.io.IOException("row"); recs += Rec(l, b, c, s, k); true },
         clock = { now },
         log = { _, _ -> },
     )
@@ -103,7 +107,7 @@ class SeenRecorderTest {
     @Test fun seekingIntoAnotherChapterDoesNotCreditTheOldOnesRemainder() {
         val r = recorder()
         r.playSeconds(0, 1000)
-        r.onSeek(c2, 5000)
+        r.onSeek(ch, 1000, c2, 5000)
         r.tick(c2, true, 5000, 1f)
         r.onEnded(5000)
         assertTrue(recs.isEmpty())
@@ -134,5 +138,71 @@ class SeenRecorderTest {
         r.playSeconds(0, 1000)
         r.onEnded(3000)
         assertEquals(listOf(0L, 2000L), recs.map { it.startMs })
+    }
+
+    @Test fun aFailingSentenceDoesNotLoseTheRestOfItsBatch() {
+        failStartMs = 0
+        val r = recorder()
+        r.tick(ch, true, 0, 1f)
+        r.onPaused(ch, 3000) // both cues finish in one batch
+        assertEquals(listOf(2000L), recs.map { it.startMs })
+    }
+
+    @Test fun aThrowFromTheKeyComputationItselfDoesNotEscape() {
+        brokenLemmatizer = true
+        val r = recorder()
+        r.playSeconds(0, 3000)
+        r.onEnded(3000)
+        assertTrue(recs.isEmpty())
+    }
+
+    @Test fun aSeekWhilePlayingKeepsWhatWasPlayedSinceTheLastTick() {
+        val r = recorder()
+        r.tick(ch, true, 0, 1f)
+        now += 1000
+        r.tick(ch, true, 1000, 1f)
+        r.onSeek(ch, 2100, ch, 9000) // A (ends 2000) played through, then the user jumped
+        r.onPaused(ch, 9000)
+        r.onPlayStart(ch, 9000)
+        r.tick(ch, true, 9000, 1f)
+        assertEquals(listOf(0L), recs.map { it.startMs })
+    }
+
+    @Test fun aSeekAtThreeTimesSpeedCreditsThePlayedPartInTheSameAndInAnotherChapter() {
+        for (target in listOf(ch to 9900L, c2 to 0L)) {
+            recs.clear()
+            now = 0
+            val r = recorder()
+            r.tick(ch, true, 0, 3f)
+            now += 1000
+            r.tick(ch, true, 1000, 3f)
+            r.onSeek(ch, 5400, target.first, target.second)
+            assertEquals(listOf(0L, 2000L), recs.map { it.startMs })
+            r.onEnded(target.second) // the rest of the old chapter is not credited
+            assertEquals(2, recs.count { it.chapter == "c1" })
+        }
+    }
+
+    @Test fun aPlayStartCountsTheFirstCueEvenWhileTheTranscriptIsStillLoading() {
+        gate = CompletableDeferred()
+        cueSource = { _, _ -> listOf(Cue(0, 1500, "Das Haus", false)) }
+        val r = recorder()
+        r.onPlayStart(ch, 0)
+        now += 900
+        r.tick(ch, true, 900, 1f)
+        now += 1000
+        r.tick(ch, true, 1900, 1f)
+        gate!!.complete(Unit)
+        assertEquals(listOf(0L), recs.map { it.startMs })
+    }
+
+    @Test fun sleepAtTheEndOfAChapterThenResumingCountsEachSentenceOnce() {
+        val r = recorder()
+        r.playSeconds(0, 1000)
+        r.onEnded(3000) // paused at the end of the media item
+        r.onPaused(ch, 3000)
+        r.onPlayStart(ch, 3000)
+        r.onAutoTransition(ch, c2, 0, oldPositionMs = 3000)
+        assertEquals(listOf(0L, 2000L), recs.filter { it.chapter == "c1" }.map { it.startMs })
     }
 }

@@ -204,6 +204,8 @@ class MiningDeps(
     /** Where word preprocessing rules run (a runaway regex must not block the main thread). */
     val cpu: CoroutineDispatcher = Dispatchers.Default,
     val wordDebounceMs: Long = 500,
+    /** Outlives the sheet: the opening lookup is resolved and recorded here. */
+    val appScope: kotlinx.coroutines.CoroutineScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Default),
     /** Where swallowed failures are logged. */
     val warn: (message: String, e: Throwable) -> Unit = { m, e -> android.util.Log.w("MiningViewModel", m, e) },
 )
@@ -243,14 +245,28 @@ class MiningViewModel(
     private val recorded = HashSet<String>()
 
     init {
+        // Resolved and recorded in the app scope: closing the sheet at once must not lose the opening lookup.
+        deps.appScope.launch {
+            try {
+                profile.complete(deps.profile())
+            } catch (e: CancellationException) {
+                profile.cancel(e)
+                throw e
+            } catch (e: Exception) {
+                profile.completeExceptionally(e)
+                return@launch
+            }
+            recordLookup(normalizedSelection)
+        }
+    }
+
+    init {
         viewModelScope.launch {
             val prefs = deps.miningPrefs()
             processing = try { deps.processing() } catch (e: CancellationException) { throw e } catch (e: Exception) { MiningProcessing() }
             if (processing.rules.isNotEmpty()) basis = withContext(deps.cpu) { applyPreprocessing(basis, processing.rules) }
-            profile.complete(deps.profile())
             // CJK words come from the tap's dictionary match (or deinflection), never from a lemma table.
             if (profile.await().language.tokenizer == TokenizerMode.CJK) _state.update { it.copy(useLemma = false) }
-            recordLookup(normalizedSelection)
             val anki = deps.ankiPrefs()
             val override = runCatching { deps.bookPrefs.get(request.book.id)?.deckOverride }.getOrNull()
             val firstWord = if (_state.value.useLemma && basis.isNotBlank()) firstCandidate() else basis
@@ -278,7 +294,6 @@ class MiningViewModel(
             startLookup(delayMs = 0)
         }
     }
-
 
     /** Counts a single [word] as looked up; phrases, empty words and CJK profiles are skipped. Never throws. */
     private suspend fun recordLookup(word: String) {

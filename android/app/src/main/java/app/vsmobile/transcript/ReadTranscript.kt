@@ -11,7 +11,17 @@ import kotlinx.coroutines.withContext
 suspend fun readTranscript(resolver: ContentResolver, uri: String): List<Cue>? = withContext(Dispatchers.IO) {
     try {
         val bytes = resolver.openInputStream(Uri.parse(uri))?.use { it.readBytes() }
-        (bytes?.let(::parseSrt) as? SrtResult.Parsed)?.cues
+        if (bytes == null) {
+            Log.w("ReadTranscript", "Could not open transcript $uri")
+            return@withContext null
+        }
+        when (val r = parseSrt(bytes)) {
+            is SrtResult.Parsed -> r.cues
+            SrtResult.Unreadable -> {
+                Log.w("ReadTranscript", "Transcript $uri has no readable cues")
+                null
+            }
+        }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {

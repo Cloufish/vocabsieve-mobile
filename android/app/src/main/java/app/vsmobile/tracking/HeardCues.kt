@@ -9,10 +9,10 @@ import app.vsmobile.transcript.Cue
 class HeardCues {
     private var cues: List<Cue> = emptyList()
     private val reported = HashSet<Long>()
-    /** Where the current uninterrupted run started; null before the first position. */
+    /** Where the current uninterrupted run started; null before playback and after the chapter end. */
     private var runStart: Long? = null
     private var lastPos = 0L
-    private var stopped = false
+    private var lastSpeed = 1f
 
     /** Cues may arrive after playback started; positions before that are still credited. */
     fun setCues(cues: List<Cue>): List<Cue> {
@@ -21,35 +21,34 @@ class HeardCues {
         return if (runStart == null) emptyList() else finishedUpTo(lastPos, fromExclusive = Long.MIN_VALUE)
     }
 
+    /** Playback starts or resumes at [positionMs]: the run continues if that is about where it stopped, else a new one begins. */
+    fun onPlayStart(positionMs: Long) {
+        if (runStart == null || kotlin.math.abs(positionMs - lastPos) > RESUME_SLACK_MS) startRun(positionMs)
+        else lastPos = minOf(lastPos, positionMs)
+    }
+
     /** A new position while playing at [speed]; returns the cues finished since the last call. */
     fun onPlaying(positionMs: Long, speed: Float, elapsedMs: Long): List<Cue> {
         if (runStart == null) return startRun(positionMs)
-        if (stopped) {
-            stopped = false
-            if (kotlin.math.abs(positionMs - lastPos) > RESUME_SLACK_MS) return startRun(positionMs)
-            // Resuming a little behind where it stopped is the same run; cues already credited stay credited.
-            lastPos = minOf(lastPos, positionMs)
-        }
-        val allowed = (speed * elapsedMs).toLong() + JUMP_SLACK_MS
+        // A speed change within the interval must not look like a jump: allow the faster of the two.
+        val allowed = (maxOf(speed, lastSpeed) * elapsedMs).toLong() + JUMP_SLACK_MS
+        lastSpeed = speed
         if (positionMs < lastPos || positionMs - lastPos > allowed) return startRun(positionMs)
         return advanceTo(positionMs)
     }
 
-    /** Pause: the run continues if playback resumes at about the same position. */
-    fun onStopped(positionMs: Long): List<Cue> {
-        if (runStart == null) return emptyList()
-        stopped = true
-        return if (positionMs > lastPos) advanceTo(positionMs) else emptyList()
-    }
+    /** Pause (or the position just before a seek): credits what was played up to [positionMs]. */
+    fun onStopped(positionMs: Long): List<Cue> =
+        if (runStart != null && positionMs > lastPos) advanceTo(positionMs) else emptyList()
 
     fun onSeek(toMs: Long) {
         startRun(toMs)
     }
 
-    /** The chapter played to its natural end. */
+    /** The chapter played to its natural end; cues starting beyond the last known position (a stale .srt) don't count. */
     fun onChapterEnd(): List<Cue> {
         if (runStart == null) return emptyList()
-        val out = finishedUpTo(Long.MAX_VALUE, fromExclusive = lastPos)
+        val out = finishedUpTo(Long.MAX_VALUE, fromExclusive = lastPos, startBefore = lastPos)
         runStart = null
         return out
     }
@@ -57,7 +56,6 @@ class HeardCues {
     private fun startRun(positionMs: Long): List<Cue> {
         runStart = positionMs
         lastPos = positionMs
-        stopped = false
         return emptyList()
     }
 
@@ -68,11 +66,11 @@ class HeardCues {
     }
 
     /** Unreported cues ending in (fromExclusive, toInclusive] whose midpoint is not before the run start. */
-    private fun finishedUpTo(toInclusive: Long, fromExclusive: Long): List<Cue> {
+    private fun finishedUpTo(toInclusive: Long, fromExclusive: Long, startBefore: Long = Long.MAX_VALUE): List<Cue> {
         val start = runStart ?: return emptyList()
         val out = ArrayList<Cue>()
         for (c in cues) {
-            if (c.endMs <= fromExclusive || c.endMs > toInclusive) continue
+            if (c.endMs <= fromExclusive || c.endMs > toInclusive || c.startMs >= startBefore) continue
             if ((c.startMs + c.endMs) / 2 < start) continue
             if (reported.add(c.startMs)) out += c
         }

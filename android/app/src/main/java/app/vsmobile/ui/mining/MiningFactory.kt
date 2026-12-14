@@ -95,6 +95,7 @@ class MiningViewModelFactory(
             },
             openNote = { id -> container.ankiConnect.guiBrowse("nid:$id") },
             clipFile = File(clips, "current.mp3"),
+            appScope = container.appScope,
         )
     }
 }

@@ -87,6 +87,7 @@ class HeardCuesTest {
         val h = heard()
         h.play(0); h.play(1000)
         assertTrue(h.onStopped(1000).isEmpty())
+        h.onPlayStart(1000)
         assertTrue(h.play(1000, elapsed = 60_000).isEmpty())
         assertEquals(listOf(a), h.play(2000))
     }
@@ -95,6 +96,7 @@ class HeardCuesTest {
         val h = heard()
         h.play(0); h.play(1000)
         h.onStopped(1000)
+        h.onPlayStart(9000)
         h.play(9000, elapsed = 60_000)
         val got = h.play(10000) + h.play(11000) + h.play(12000)
         assertEquals(listOf(d), got) // the rest of the first run is gone
@@ -118,5 +120,44 @@ class HeardCuesTest {
 
     @Test fun endingWithoutAnyPlaybackReportsNothing() {
         assertTrue(heard().onChapterEnd().isEmpty())
+    }
+
+    @Test fun resumingAtThreeTimesSpeedKeepsTheRun() {
+        val h = heard()
+        h.play(0, 3f); h.play(1000, 3f)
+        h.onStopped(1000)
+        h.onPlayStart(1000)
+        // the first tick after resuming can be 3 s of audio later
+        assertEquals(listOf(a, b, c), h.onPlaying(3900, 3f, 1000))
+    }
+
+    @Test fun aPlayStartCountsTheFirstCueEvenIfTheFirstTickIsLate() {
+        val first = Cue(0, 1500, "X", false)
+        val h = HeardCues().also { it.setCues(listOf(first)) }
+        h.onPlayStart(0)
+        assertTrue(h.play(900).isEmpty())
+        assertEquals(listOf(first), h.play(1900))
+    }
+
+    @Test fun aPlayStartBeforeTheCuesArrivedStillStartsTheRun() {
+        val first = Cue(0, 1500, "X", false)
+        val h = HeardCues()
+        h.onPlayStart(0)
+        h.play(900); h.play(1900)
+        assertEquals(listOf(first), h.setCues(listOf(first)))
+    }
+
+    @Test fun cuesBeyondTheAudioAreNotCreditedAtTheNaturalEnd() {
+        val stale = Cue(20000, 21000, "stale", false)
+        val h = HeardCues().also { it.setCues(all + stale) }
+        h.play(9000); h.play(10000); h.play(11000); h.play(11500)
+        assertEquals(listOf(d), h.onChapterEnd())
+    }
+
+    @Test fun loweringTheSpeedWithinATickIsNotASeek() {
+        val h = heard()
+        h.play(0, 3f)
+        assertEquals(listOf(a, b), h.play(3000, 3f))
+        assertEquals(listOf(c), h.onPlaying(6000, 1f, 1000)) // 3000 ms in 1 s: it was 3x until just now
     }
 }

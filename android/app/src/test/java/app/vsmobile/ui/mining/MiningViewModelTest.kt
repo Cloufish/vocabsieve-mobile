@@ -14,6 +14,8 @@ import app.vsmobile.mining.NoteDraft
 import app.vsmobile.settings.AnkiPrefs
 import app.vsmobile.settings.MiningPrefs
 import app.vsmobile.status.Conn
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -130,6 +132,7 @@ class MiningViewModelTest {
             clipFile = File(tmp.root, "clips/current.mp3"),
             io = io,
             warn = { _, _ -> },
+            appScope = kotlinx.coroutines.CoroutineScope(Dispatchers.Unconfined),
             cpu = Dispatchers.Unconfined,
         ),
     )
@@ -689,6 +692,16 @@ class MiningViewModelTest {
         assertEquals(listOf("Häuser"), recordedLookups)
     }
 
+    @Test fun closingTheSheetAtOnceStillRecordsTheOpeningLookup() = runTest {
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        profileSource = { gate.await(); testProfile() }
+        val vm = vm(req = requestFor("Häuser"))
+        vm.viewModelScope.cancel() // the sheet is gone before the profile is even read
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf("Häuser"), recordedLookups)
+    }
+
     @Test fun aFailingRecordLookupChangesNothingInTheSheet() = runTest {
         val control = vm(req = requestFor("Häuser"))
         advanceUntilIdle()
@@ -760,6 +773,7 @@ class MiningViewModelFixesTest {
             openNote = { Result.success(Unit) },
             clipFile = File(tmp.root, "clips/current.mp3"),
             io = Dispatchers.Unconfined,
+            appScope = kotlinx.coroutines.CoroutineScope(Dispatchers.Unconfined),
         ),
     )
 

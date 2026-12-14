@@ -45,14 +45,25 @@ class SeenRecorder(
         lastCallAt = now
     }
 
+    /** Playback started or resumed (buffering, focus and seeks included) at [positionMs]. */
+    @Synchronized fun onPlayStart(chapter: ChapterKey?, positionMs: Long) {
+        val ch = enter(chapter) ?: return
+        ch.heard.onPlayStart(positionMs)
+        lastCallAt = clock()
+    }
+
     @Synchronized fun onPaused(chapter: ChapterKey?, positionMs: Long) {
         val ch = enter(chapter) ?: return
         if (ch.counting) write(ch, ch.heard.onStopped(positionMs))
     }
 
-    /** A seek discontinuity; it may land in another chapter, whose run then starts at [toMs]. */
-    @Synchronized fun onSeek(chapter: ChapterKey?, toMs: Long) {
-        val ch = enter(chapter) ?: return
+    /**
+     * A seek discontinuity from [previous] at [oldPositionMs] to [next] at [toMs]. What played up to the seek counts,
+     * also when it leaves the chapter; the rest of the old chapter does not.
+     */
+    @Synchronized fun onSeek(previous: ChapterKey?, oldPositionMs: Long, next: ChapterKey?, toMs: Long) {
+        current?.takeIf { it.key == previous && it.counting }?.let { write(it, it.heard.onStopped(oldPositionMs)) }
+        val ch = enter(next) ?: return
         ch.heard.onSeek(toMs)
         lastCallAt = clock()
     }
@@ -63,7 +74,9 @@ class SeenRecorder(
             write(it, it.heard.onStopped(oldPositionMs) + it.heard.onChapterEnd())
         }
         current = null
-        onSeek(next, newPositionMs)
+        val ch = enter(next) ?: return
+        ch.heard.onSeek(newPositionMs)
+        lastCallAt = clock()
     }
 
     /** Playback ended after the last chapter, at [positionMs]. */
@@ -113,17 +126,17 @@ class SeenRecorder(
         val keys = ch.keys
         if (lang == null || keys == null) return
         scope.launch {
-            try {
-                for (cue in cues) {
+            // One failing sentence must not lose the rest of the batch.
+            for (cue in cues) {
+                try {
                     val k = keys.keys(cue.text)
                     if (k.isNotEmpty()) record(lang, ch.key.bookId, ch.key.chapterName, cue.startMs, k)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    log("Could not record the sentence at ${cue.startMs} of ${ch.key}", e)
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                log("Could not record heard sentences of ${ch.key}", e)
             }
         }
     }
-
 }
