@@ -15,7 +15,9 @@ private const val MAX_COVER_EDGE = 1600
  */
 fun writeCover(resolver: ContentResolver, uri: String, format: String, quality: Int, dir: File): File? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    resolver.openInputStream(Uri.parse(uri))?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return null
+    // Decoding only the bounds always returns null: the answer is in [bounds].
+    (resolver.openInputStream(Uri.parse(uri)) ?: return null).use { BitmapFactory.decodeStream(it, null, bounds) }
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
     var sample = 1
     while (bounds.outWidth / sample > MAX_COVER_EDGE || bounds.outHeight / sample > MAX_COVER_EDGE) sample *= 2
     val bitmap = resolver.openInputStream(Uri.parse(uri))?.use {
