@@ -25,3 +25,9 @@ The nine planning rulings are in `2026-12-14-plan-a7b-collections.md`. These cam
 
 ## Result
 All 963 unit tests pass. The release APK is 12,611,318 bytes. The last one-line fix (Back in the collection's header clears the selection first) came from the final check and has its own test.
+
+## 0.8.1: own signing key (2026-12-14)
+- Releases are signed with a dedicated key. It is kept outside the repository, in `vocabsieve-mobile-key` next to it, and is never committed. Without that folder, builds use the local debug key.
+- `android/tools/sign-release.sh OUTPUT.apk` builds the file to install. It adds the proof that the new key replaces the debug key, so an installed app is updated and keeps its data. Plain `assembleRelease` output lacks that proof.
+- Checked on the emulator: 0.8.1 installed over 0.8.0 with favourites and positions kept.
+- Debug builds keep the debug key, so they can't be installed over a release any more.

@@ -1,8 +1,15 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
 }
+
+// The signing key lives outside the repository. Without it (another PC, CI) builds fall back to the local debug key.
+val signingDir = rootDir.resolve(providers.gradleProperty("vsmobile.signingDir").getOrElse("../../vocabsieve-mobile-key"))
+val signingProps = signingDir.resolve("signing.properties").takeIf { it.isFile }
+    ?.let { file -> Properties().apply { file.inputStream().use(::load) } }
 
 android {
     namespace = "app.vsmobile"
@@ -12,18 +19,28 @@ android {
         applicationId = "app.vsmobile"
         minSdk = 29
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.8.0"
+        versionCode = 4
+        versionName = "0.8.1"
+    }
+
+    signingConfigs {
+        signingProps?.let { props ->
+            create("release") {
+                storeFile = signingDir.resolve(props.getProperty("storeFile"))
+                storePassword = props.getProperty("password")
+                keyAlias = props.getProperty("keyAlias")
+                keyPassword = props.getProperty("password")
+            }
+        }
     }
 
     buildTypes {
         release {
-            // Personal sideloaded build: R8-shrunk, signed with the local debug key
-            // so no separate keystore is needed.
+            // Personal sideloaded build. tools/sign-release.sh makes the file to install.
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
 

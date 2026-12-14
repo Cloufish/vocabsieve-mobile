@@ -10,3 +10,7 @@ android/**/build/
 android/local.properties
 android/.idea/
 android/.kotlin/
+*.jks
+*.p12
+*.keystore
+signing.properties
