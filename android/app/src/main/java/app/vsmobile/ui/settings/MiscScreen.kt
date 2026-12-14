@@ -94,7 +94,7 @@ fun MiscScreen(
         AlertDialog(
             onDismissRequest = { confirmReset = false },
             title = { Text("Reset settings?") },
-            text = { Text("All settings go back to their defaults. Profiles and library folders are kept, and so are your notes, dictionaries and positions.") },
+            text = { Text("All settings go back to their defaults. Profiles and library folders are kept, and so are your notes, dictionaries, positions and the history of heard words and lookups.") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmReset = false
@@ -112,7 +112,7 @@ fun MiscScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "This removes your notes, imported dictionaries, settings and playback positions, and the app restarts empty. " +
+                        "This removes your notes, imported dictionaries, settings, playback positions and the history of heard words and lookups, and the app restarts empty. " +
                             "Your audiobook files and your Anki collection are not touched.",
                     )
                     Text("Type DELETE to confirm.")

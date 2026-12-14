@@ -108,6 +108,7 @@ class AnkiTrackerTest {
         trackerScope: CoroutineScope = scope.backgroundScope,
         settingsStore: (DataStore<Preferences>) -> DataStore<Preferences> = { it },
         awaitReady: suspend () -> Unit = {},
+        statusWaitMs: Long = 0,
     ) {
         var skew = 0L
         val fake = AnkiFake()
@@ -133,6 +134,7 @@ class AnkiTrackerTest {
             clock = { scope.currentTime + skew },
             dispatcher = StandardTestDispatcher(scope.testScheduler),
             awaitReady = awaitReady,
+            statusWaitMs = statusWaitMs,
             log = { _, e -> logged += e },
         )
 
@@ -155,6 +157,28 @@ class AnkiTrackerTest {
         advanceTimeBy(70_000)
         assertTrue(r.fake.count("findNotes") > before)
         assertEquals(now.source, r.store.refresh("1")!!.source)
+    }
+
+    @Test fun afterTheBackgroundTheFirstCheckWaitsForAFreshStatus() = runTest {
+        val r = Rig(this, statusWaitMs = 5_000)
+        r.notes(mature, 1); r.word(1, "a")
+        r.tracker.start()
+        advanceTimeBy(3_000)
+        assertEquals(0, r.fake.count("findNotes")) // the status is still the one from before the pause
+        r.status.value = r.status.value.copy(lastSeenMs = 1L)
+        advanceTimeBy(1_000)
+        assertTrue(r.fake.count("findNotes") > 0)
+        assertNull(r.tracker.state.value.error)
+    }
+
+    @Test fun withoutAFreshStatusTheCheckStartsAfterTheWait() = runTest {
+        val r = Rig(this, statusWaitMs = 5_000)
+        r.notes(mature, 1); r.word(1, "a")
+        r.tracker.start()
+        advanceTimeBy(4_000)
+        assertEquals(0, r.fake.count("findNotes"))
+        advanceTimeBy(3_000)
+        assertTrue(r.fake.count("findNotes") > 0)
     }
 
     @Test fun youngExcludesMature() = runTest {

@@ -30,8 +30,9 @@ class SeenRecorder(
         val heard = HeardCues()
         var lang: String? = null
         var keys: WordKeys? = null
-        /** False for CJK, a missing transcript and failures: nothing is counted and nothing is retried. */
+        /** False for CJK, a missing transcript and failures: nothing is counted; the next play start tries to load again. */
         var counting = true
+        var loading = false
     }
 
     private var current: Chapter? = null
@@ -47,8 +48,11 @@ class SeenRecorder(
 
     /** Playback started or resumed (buffering, focus and seeks included) at [positionMs]. */
     @Synchronized fun onPlayStart(chapter: ChapterKey?, positionMs: Long) {
+        val known = chapter != null && current?.key == chapter
         val ch = enter(chapter) ?: return
         ch.heard.onPlayStart(positionMs)
+        // Nothing loaded (a profile switch, a transcript added later): try again, once per play start.
+        if (known && ch.keys == null && !ch.loading) { ch.counting = true; load(ch) }
         lastCallAt = clock()
     }
 
@@ -97,6 +101,7 @@ class SeenRecorder(
     }
 
     private fun load(ch: Chapter) {
+        ch.loading = true
         scope.launch {
             try {
                 val lang = language()
@@ -106,6 +111,7 @@ class SeenRecorder(
                 val credited = synchronized(this@SeenRecorder) {
                     ch.lang = lang
                     ch.keys = keys
+                    ch.loading = false
                     ch.heard.setCues(cues)
                 }
                 write(ch, credited)
@@ -118,7 +124,7 @@ class SeenRecorder(
         }
     }
 
-    private fun stop(ch: Chapter) = synchronized(this) { ch.counting = false }
+    private fun stop(ch: Chapter) = synchronized(this) { ch.counting = false; ch.loading = false }
 
     private fun write(ch: Chapter, cues: List<Cue>) {
         if (cues.isEmpty()) return

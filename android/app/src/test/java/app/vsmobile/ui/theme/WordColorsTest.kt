@@ -36,7 +36,7 @@ class WordColorsTest {
     }
 
     @Test fun labelsFollowTheMode() {
-        assertEquals(listOf("not in Anki", "young", "mature"), listOf(WordState.UNKNOWN, WordState.LEARNING, WordState.KNOWN).map { wordStateLabel(it, true) })
+        assertEquals(listOf("new or not in Anki", "young", "mature"), listOf(WordState.UNKNOWN, WordState.LEARNING, WordState.KNOWN).map { wordStateLabel(it, true) })
         assertEquals(listOf("unknown", "learning", "known"), listOf(WordState.UNKNOWN, WordState.LEARNING, WordState.KNOWN).map { wordStateLabel(it, false) })
     }
 

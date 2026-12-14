@@ -129,7 +129,7 @@ class TrackingScreenTest {
         show()
         rule.onNodeWithText("Mature").performScrollTo().assertExists()
         rule.onNodeWithText("Young").assertExists()
-        rule.onNodeWithText("Not in Anki").assertExists()
+        rule.onNodeWithText("New or not in Anki").assertExists()
         rule.onNodeWithText("Known").assertDoesNotExist()
         rule.onNodeWithText("Only \"Known data lifetime\" affects the colours in this mode.").assertExists()
         rule.onNodeWithTag("colour-by-SCORE").performScrollTo().performClick()

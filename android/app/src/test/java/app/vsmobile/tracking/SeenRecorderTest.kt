@@ -82,6 +82,37 @@ class SeenRecorderTest {
         assertEquals(1, cueLoads)
     }
 
+    @Test fun aChapterWithNothingLoadedIsLoadedAgainAtTheNextPlayStart() {
+        cueSource = { _, _ -> null } // no transcript yet, or the profile was CJK
+        val r = recorder()
+        r.onPlayStart(ch, 0)
+        r.playSeconds(0, 1000)
+        assertEquals(1, cueLoads)
+        cueSource = { _, _ -> cues } // the transcript was added
+        r.onPaused(ch, 1000)
+        r.onPlayStart(ch, 1000)
+        assertEquals(2, cueLoads)
+        r.playSeconds(1000, 3000)
+        r.onPlayStart(ch, 3000) // loaded now: no third load
+        assertEquals(2, cueLoads)
+        assertEquals(listOf(0L, 2000L), recs.map { it.startMs }.sorted().distinct())
+        assertEquals(recs.map { it.startMs }.distinct().size, recs.size) // nothing counted twice
+    }
+
+    @Test fun aProfileSwitchFromCjkToGermanCountsAfterThePlayStart() {
+        lang = "ja"
+        val r = recorder()
+        r.onPlayStart(ch, 0)
+        r.playSeconds(0, 1000)
+        assertTrue(recs.isEmpty())
+        lang = "de"
+        r.onPaused(ch, 1000)
+        r.onPlayStart(ch, 1000)
+        r.playSeconds(1000, 3000)
+        assertTrue(recs.isNotEmpty())
+        assertEquals("de", recs.first().lang)
+    }
+
     @Test fun aStoreFailureDoesNotEscape() {
         recordFailure = java.io.IOException("disk")
         val r = recorder()

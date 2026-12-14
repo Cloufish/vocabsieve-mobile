@@ -36,6 +36,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.drop
 
 /**
  * [error] is the last refresh that failed; [unavailable] is why tracking can't run right now (Anki off, not
@@ -80,6 +82,8 @@ class AnkiTracker(
     private val checkEveryMs: Long = 60_000,
     private val retryAfterFailureMs: Long = 60_000,
     private val debounceMs: Long = 2_000,
+    /** After [start], how long to wait for the status monitor's first check before trusting [status]. */
+    private val statusWaitMs: Long = 5_000,
 ) {
     private val _state = MutableStateFlow(TrackerState())
     val state: StateFlow<TrackerState> = _state
@@ -91,12 +95,14 @@ class AnkiTracker(
     @Volatile private var lastProfileId: String? = null
     private var manual: Deferred<Result<AnkiRefresh>>? = null
 
-    /** Runs while started: checks on connect, on a profile or Tracking settings change, and every [checkEveryMs]. */
+    /** Runs while started (the first check waits for one status check, at most [statusWaitMs]): checks on connect, on a profile or Tracking settings change, and every [checkEveryMs]. */
     @OptIn(FlowPreview::class)
     fun start() {
         if (job?.isActive == true) return
         job = scope.launch {
             awaitStartup()
+            // Back from the background, the status still says what it said hours ago: let the monitor check once first.
+            if (statusWaitMs > 0) withTimeoutOrNull(statusWaitMs) { status.drop(1).first() }
             while (true) {
                 try {
                     val connected: Flow<Unit> = status.map { it.conn }.distinctUntilChanged().map { }
