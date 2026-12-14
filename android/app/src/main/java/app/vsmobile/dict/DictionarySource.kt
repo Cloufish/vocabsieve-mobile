@@ -47,7 +47,7 @@ class HttpUrlGet : HttpGet {
             conn.requestMethod = "GET"
             conn.connectTimeout = timeoutMs
             conn.readTimeout = timeoutMs
-            conn.setRequestProperty("User-Agent", USER_AGENT)
+            conn.setRequestProperty("User-Agent", app.vsmobile.USER_AGENT)
             conn.setRequestProperty("Accept", "application/json")
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
@@ -59,10 +59,6 @@ class HttpUrlGet : HttpGet {
             // On cancellation this also unblocks the IO thread stuck in connect/read.
             conn.disconnect()
         }
-    }
-
-    private companion object {
-        const val USER_AGENT = "VocabSieveMobile/0.6"
     }
 }
 

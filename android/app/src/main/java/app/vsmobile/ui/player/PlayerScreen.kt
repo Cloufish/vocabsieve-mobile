@@ -1,5 +1,6 @@
 package app.vsmobile.ui.player
 
+import app.vsmobile.settings.ColourBy
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -61,7 +62,7 @@ fun PlayerScreen(bookId: String, container: AppContainer, onMessage: (String) ->
         key = "player:$bookId",
         factory = PlayerViewModel.Factory(
             bookId, container.playerConnection, container.libraryRepository, container.playerSettings, context.applicationContext.contentResolver,
-            container.bookStateRepository, container.miningSettings, tapDictionary = { tapDictionaryOf(container) },
+            container.bookStateRepository, container.miningSettings, tapDictionary = { tapDictionaryOf(container) }, wordStates = container.wordStates,
         ),
     )
     val requestNotifications = rememberNotificationPermissionRequester()
@@ -74,6 +75,8 @@ fun PlayerScreen(bookId: String, container: AppContainer, onMessage: (String) ->
     val state by vm.player.collectAsStateWithLifecycle()
     val transcript by vm.transcript.collectAsStateWithLifecycle()
     val currentIndex by vm.currentIndex.collectAsStateWithLifecycle()
+    val wordStates by vm.wordStates.collectAsStateWithLifecycle()
+    val ankiLabels by remember(container) { container.trackingSettings.prefs.map { it.colourBy == ColourBy.ANKI } }.collectAsStateWithLifecycle(true)
     val mining by vm.mining.collectAsStateWithLifecycle()
     val interfacePrefs by remember(container) { container.interfaceSettings.prefs }.collectAsStateWithLifecycle(InterfacePrefs())
     var deckDialog by remember { mutableStateOf(false) }
@@ -126,6 +129,8 @@ fun PlayerScreen(bookId: String, container: AppContainer, onMessage: (String) ->
                             onWordTap = { c, t, w -> vm.onWordTap(c, t, w, tokenizerMode) },
                             onSelection = { vm.onSelection(it, tokenizerMode) },
                             tokenizerMode = tokenizerMode,
+                            wordStates = wordStates,
+                            ankiLabels = ankiLabels,
                             modifier = Modifier.weight(1f),
                         )
                     }

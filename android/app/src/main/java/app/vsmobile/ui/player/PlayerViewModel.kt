@@ -22,6 +22,10 @@ import app.vsmobile.playback.PlayerConnection
 import app.vsmobile.playback.PlayerUiState
 import app.vsmobile.settings.PlayerSettings
 import app.vsmobile.transcript.Cue
+import app.vsmobile.tracking.WordState
+import app.vsmobile.tracking.WordStates
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import app.vsmobile.transcript.Transcript
 import app.vsmobile.transcript.WordTap
 import app.vsmobile.transcript.readTranscript
@@ -62,6 +66,8 @@ class PlayerViewModel(
     private val miningSettings: MiningSettings,
     /** The active profile's language and local dictionaries for CJK taps, resolved once per tap. */
     private val tapDictionary: suspend () -> TapDictionary,
+    /** Colours for the transcript words; null (no colours) in tests that do not need them. */
+    private val wordStatesSource: WordStates? = null,
 ) : ViewModel() {
     val book: StateFlow<Book?> = library.books
         .map { books -> books.firstOrNull { it.id == bookId } }
@@ -93,6 +99,17 @@ class PlayerViewModel(
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TranscriptUi.Loading)
+
+    /**
+     * Word -> state for the open transcript, null while there is nothing to colour with; it follows the transcript
+     * and starts only for a collector. Only the cues matter, so a changed "older than audio" flag doesn't recompute.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val wordStates: StateFlow<Map<String, WordState>?> = transcript
+        .map { (it as? TranscriptUi.Ready)?.cues }
+        .distinctUntilChanged()
+        .flatMapLatest { cues -> if (cues == null || wordStatesSource == null) flowOf(null) else wordStatesSource.forCues(cues) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** Cue under the playback position; -1 before the first cue or without a transcript. */
     val currentIndex: StateFlow<Int> = combine(transcript, connection.state.map { it.positionMs }.distinctUntilChanged()) { t, pos ->
@@ -236,10 +253,11 @@ class PlayerViewModel(
         private val bookStates: BookStateRepository,
         private val miningSettings: MiningSettings,
         private val tapDictionary: suspend () -> TapDictionary,
+        private val wordStates: WordStates? = null,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            PlayerViewModel(bookId, connection, library, settings, contentResolver, bookStates, miningSettings, tapDictionary) as T
+            PlayerViewModel(bookId, connection, library, settings, contentResolver, bookStates, miningSettings, tapDictionary, wordStates) as T
     }
 }
 

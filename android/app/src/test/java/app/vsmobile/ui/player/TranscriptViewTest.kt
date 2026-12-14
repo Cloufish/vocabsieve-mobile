@@ -1,6 +1,10 @@
 package app.vsmobile.ui.player
 
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assert
+import app.vsmobile.tracking.WordState
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -96,5 +100,38 @@ class TranscriptViewTest {
         rule.waitForIdle()
         assertEquals(listOf(WordSpan(1, 0, 2)), spans)
         assertEquals(emptyList<String>(), taps)
+    }
+
+    private fun described(text: String) = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, text)
+    private val noDescription = SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription)
+    private val states = mapOf("Ich" to WordState.UNKNOWN, "bin" to WordState.LEARNING, "Er" to WordState.KNOWN)
+
+    @Test fun wordsCarryAStateDescriptionOnlyWhenStatesAreGiven() {
+        rule.setContent { TranscriptView(cues, 0, FollowState(), {}, { _, _, _ -> }, wordStates = states) }
+        rule.onNodeWithText("Ich").assert(described("unknown"))
+        rule.onNodeWithText("bin").assert(described("learning"))
+        rule.onNodeWithText("Er").assert(described("known"))
+        rule.onNodeWithText("an").assert(noDescription) // no state for this word
+    }
+
+    @Test fun ankiModeUsesTheLegendWords() {
+        rule.setContent { TranscriptView(cues, 0, FollowState(), {}, { _, _, _ -> }, wordStates = states, ankiLabels = true) }
+        rule.onNodeWithText("Ich").assert(described("not in Anki"))
+        rule.onNodeWithText("bin").assert(described("young"))
+        rule.onNodeWithText("Er").assert(described("mature"))
+    }
+
+    @Test fun withoutStatesNoWordHasADescription() {
+        show()
+        rule.onNodeWithText("Ich").assert(noDescription)
+    }
+
+    @Test fun tappingAColouredWordStillReportsIt() {
+        val taps = mutableListOf<String>()
+        rule.setContent {
+            TranscriptView(cues, 0, FollowState(), {}, { _, _, w -> taps += w }, wordStates = mapOf("fängt" to WordState.LEARNING))
+        }
+        rule.onNodeWithText("fängt").performClick()
+        assertEquals(listOf("fängt"), taps)
     }
 }

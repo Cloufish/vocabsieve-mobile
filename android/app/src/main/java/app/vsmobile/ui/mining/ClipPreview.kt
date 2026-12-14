@@ -62,7 +62,7 @@ fun UrlPreview(url: String?, request: Int, onError: (String) -> Unit = {}) {
         if (url != null && request > started.intValue) {
             started.intValue = request
             // The data source carries the app's User-Agent (ExoPlayer's default would announce itself instead).
-            val sources = DefaultMediaSourceFactory(DefaultHttpDataSource.Factory().setUserAgent("VocabSieveMobile/0.6"))
+            val sources = DefaultMediaSourceFactory(DefaultHttpDataSource.Factory().setUserAgent(app.vsmobile.USER_AGENT))
             player = ExoPlayer.Builder(context).setMediaSourceFactory(sources).build().also { p ->
                 p.setAudioAttributes(PREVIEW_AUDIO, true)
                 p.addListener(object : Player.Listener {

@@ -63,7 +63,7 @@ class HttpUrlStream : HttpStream {
         try {
             conn.connectTimeout = timeoutMs
             conn.readTimeout = timeoutMs
-            conn.setRequestProperty("User-Agent", "VocabSieveMobile/0.6")
+            conn.setRequestProperty("User-Agent", app.vsmobile.USER_AGENT)
             val code = conn.responseCode
             if (code in 200..299) StreamResponse(code, conn.inputStream) { conn.disconnect() }
             else { conn.disconnect(); StreamResponse(code, InputStream.nullInputStream()) }

@@ -40,6 +40,7 @@ import app.vsmobile.tracking.AnkiTracker
 import app.vsmobile.tracking.Cognates
 import app.vsmobile.tracking.TrackingStore
 import app.vsmobile.tracking.WordKeys
+import app.vsmobile.tracking.WordStates
 import app.vsmobile.lang.languageInfo
 import java.time.LocalDate
 import app.vsmobile.settings.AnkiSettings
@@ -126,6 +127,7 @@ class AppContainer(context: Context) {
     val cognates = Cognates { appContext.assets.open(it) }
 
     suspend fun wordKeysFor(lang: String): WordKeys = WordKeys(languageInfo(lang), lemmatizers.forLanguage(lang))
+    val wordStates = WordStates(trackingStore, trackingSettings, ankiSettings, profileStore, ::wordKeysFor, cognates)
     val ankiTracker = AnkiTracker(
         ankiConnect, trackingStore, trackingSettings, ankiSettings, profileStore, statusMonitor.status,
         keysFor = ::wordKeysFor, scope = appScope, awaitReady = ready::await,

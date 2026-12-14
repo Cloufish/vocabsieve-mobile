@@ -10,6 +10,7 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
@@ -32,7 +33,7 @@ fun VsTheme(
             if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         else -> accentColorScheme(prefs.accent, darkTheme)
     }
-    MaterialTheme(colorScheme = colorScheme, content = content)
+    CompositionLocalProvider(LocalDarkTheme provides darkTheme) { MaterialTheme(colorScheme = colorScheme, content = content) }
 }
 
 /** Resolves the theme mode against the system setting. */
@@ -92,3 +93,6 @@ fun ScaledText(scale: Float, content: @Composable () -> Unit) {
     val scaled = Density(density.density, density.fontScale * scale)
     CompositionLocalProvider(LocalDensity provides scaled, content = content)
 }
+
+/** Whether the app's theme (its own setting, then the system's) is dark; word colours follow it. */
+val LocalDarkTheme = staticCompositionLocalOf { false }

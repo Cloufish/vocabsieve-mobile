@@ -1,5 +1,10 @@
 package app.vsmobile.ui.settings
 
+import androidx.compose.material3.LocalContentColor
+import app.vsmobile.tracking.WordState
+import app.vsmobile.ui.theme.LocalDarkTheme
+import app.vsmobile.ui.theme.wordColor
+import app.vsmobile.ui.theme.wordStateLabel
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -191,10 +196,18 @@ private fun TrackingContent(
                 }
             }
         }
-        // The colours themselves are applied in the transcript; this names the three states.
+        // The legend: the three states in the colours the transcript uses.
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            val states = if (prefs.colourBy == ColourBy.ANKI) listOf("Mature", "Young", "Not in Anki") else listOf("Known", "Learning", "Unknown")
-            states.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            val anki = prefs.colourBy == ColourBy.ANKI
+            val dark = LocalDarkTheme.current
+            val normal = LocalContentColor.current
+            listOf(WordState.KNOWN, WordState.LEARNING, WordState.UNKNOWN).forEach { s ->
+                Text(
+                    wordStateLabel(s, anki).replaceFirstChar { it.uppercase() },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = wordColor(s, dark, normal),
+                )
+            }
         }
         HorizontalDivider()
 

@@ -49,6 +49,12 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.toSize
 import app.vsmobile.transcript.WordSpan
+import app.vsmobile.tracking.WordState
+import app.vsmobile.ui.theme.LocalDarkTheme
+import app.vsmobile.ui.theme.wordColor
+import app.vsmobile.ui.theme.wordStateLabel
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.ui.semantics.stateDescription
 import kotlin.math.hypot
 
 internal fun formatTime(ms: Long): String {
@@ -71,6 +77,10 @@ fun TranscriptView(
     modifier: Modifier = Modifier,
     /** How cues split into words; CJK makes every Han, Kana or Hangul character its own word. */
     tokenizerMode: TokenizerMode = TokenizerMode.SPACED,
+    /** Word as the view tokenizes it -> state; null (or a word missing) means the normal colour and no description. */
+    wordStates: Map<String, WordState>? = null,
+    /** Describes states by Anki cards ("mature") instead of by score ("known"). */
+    ankiLabels: Boolean = false,
 ) {
     val listState = rememberLazyListState()
     var selected by remember { mutableStateOf<WordSpan?>(null) }
@@ -112,7 +122,7 @@ fun TranscriptView(
                         selected = selected?.takeIf { it.cueIndex == index },
                         onSelected = { selected = it },
                         onWordTap = onWordTap, onSelection = onSelection,
-                        tokenizerMode = tokenizerMode,
+                        tokenizerMode = tokenizerMode, wordStates = wordStates, ankiLabels = ankiLabels,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -155,6 +165,8 @@ private fun CueWords(
     onWordTap: (cueIndex: Int, tokenIndex: Int, word: String) -> Unit,
     onSelection: (WordSpan) -> Unit,
     tokenizerMode: TokenizerMode,
+    wordStates: Map<String, WordState>?,
+    ankiLabels: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val tokens = remember(cue.text, tokenizerMode) { tokenize(cue.text, tokenizerMode) }
@@ -163,6 +175,9 @@ private fun CueWords(
     val rects = remember(cue.text, tokenizerMode) { HashMap<Int, Rect>() }
     val slop = with(LocalDensity.current) { TAP_SLOP.toPx() }
     val highlight = MaterialTheme.colorScheme.primaryContainer
+    val onHighlight = MaterialTheme.colorScheme.onPrimaryContainer
+    val normal = LocalContentColor.current
+    val dark = LocalDarkTheme.current
     val style = MaterialTheme.typography.bodyLarge
     val weight = if (current) FontWeight.Bold else FontWeight.Normal
 
@@ -203,15 +218,21 @@ private fun CueWords(
             if (token.isWord) {
                 val w = word++
                 val inSelection = selected != null && w in minOf(selected.fromToken, selected.toToken)..maxOf(selected.fromToken, selected.toToken)
+                val state = wordStates?.get(token.text)
                 Text(
                     token.text,
                     style = style,
                     fontWeight = weight,
+                    // On the selection's background the word colours could miss 4.5:1, so a selected word is plain.
+                    color = if (inSelection) onHighlight else wordColor(state, dark, normal),
                     modifier = Modifier
                         .testTag("word-$cueIndex-$tokenIndex")
                         .onGloballyPositioned { rects[w] = Rect(it.positionInParent(), it.size.toSize()) }
                         .background(if (inSelection) highlight else Color.Transparent)
-                        .semantics { onClick(label = "Look up") { onWordTap(cueIndex, tokenIndex, token.text); true } },
+                        .semantics {
+                            if (state != null) stateDescription = wordStateLabel(state, ankiLabels)
+                            onClick(label = "Look up") { onWordTap(cueIndex, tokenIndex, token.text); true }
+                        },
                 )
             } else {
                 Text(token.text, style = style, fontWeight = weight)
