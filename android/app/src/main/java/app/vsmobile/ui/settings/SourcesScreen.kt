@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -161,13 +163,15 @@ private fun PronunciationSection(prefs: MiningPrefs, settings: MiningSettings, s
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("Pronunciation", style = MaterialTheme.typography.titleMedium)
         PRON_SOURCE_NAMES.forEach { name ->
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(
-                    checked = name in prefs.pronSources,
-                    onCheckedChange = { on -> scope.launch { settings.setPronSources(if (on) prefs.pronSources + name else prefs.pronSources - name) } },
-                    modifier = Modifier.testTag("pron-source-$name"),
-                )
-                Text(name)
+            Row(
+                Modifier.fillMaxWidth().testTag("pron-source-$name").toggleable(
+                    value = name in prefs.pronSources, role = Role.Checkbox,
+                    onValueChange = { on -> scope.launch { settings.setPronSources(if (on) prefs.pronSources + name else prefs.pronSources - name) } },
+                ),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(checked = name in prefs.pronSources, onCheckedChange = null)
+                Text(name, Modifier.padding(start = 8.dp))
             }
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

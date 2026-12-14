@@ -61,6 +61,8 @@ import app.vsmobile.ui.settings.LocalResourcesViewModel
 import app.vsmobile.lang.languageInfo
 import app.vsmobile.ui.settings.ProcessingScreen
 import app.vsmobile.ui.settings.SourcesScreen
+import app.vsmobile.ui.settings.TrackingAnki
+import app.vsmobile.ui.settings.TrackingScreen
 import app.vsmobile.ui.settings.SettingsHome
 import app.vsmobile.ui.profiles.ProfileEditDialog
 import app.vsmobile.ui.profiles.ProfileSwitcher
@@ -138,6 +140,7 @@ fun AppNav(container: AppContainer) {
                             "settings/interface" -> "Interface"
                             "settings/general" -> "General"
                             "settings/network" -> "Network"
+                            "settings/tracking" -> "Tracking"
                             "settings/misc" -> "Misc"
                             "settings/sources" -> "Sources"
                             "settings/processing" -> "Processing"
@@ -199,6 +202,7 @@ fun AppNav(container: AppContainer) {
                     onOpenInterface = { nav.navigate("settings/interface") },
                     onOpenGeneral = { nav.navigate("settings/general") },
                     onOpenNetwork = { nav.navigate("settings/network") },
+                    onOpenTracking = { nav.navigate("settings/tracking") },
                     onOpenMisc = { nav.navigate("settings/misc") },
                     onOpenSources = { nav.navigate("settings/sources") },
                     onOpenProcessing = { nav.navigate("settings/processing") },
@@ -214,6 +218,17 @@ fun AppNav(container: AppContainer) {
                     container.miningSettings, activeProfile,
                     testLingva = { url, lang -> LingvaSource(container.httpGet) { url }.lookup("Haus", lang) },
                 )
+            }
+            composable("settings/tracking") {
+                val anki = remember {
+                    TrackingAnki(
+                        count = container.ankiTracker::count,
+                        modelNames = container.ankiConnect::modelNames,
+                        modelFieldNames = container.ankiConnect::modelFieldNames,
+                        guiBrowse = container.ankiConnect::guiBrowse,
+                    )
+                }
+                TrackingScreen(container.trackingSettings, activeProfile, container.ankiTracker.state, anki, container.appScope, onMessage = showMessage)
             }
             composable("settings/misc") {
                 MiscScreen(container.miningSettings, onReset = container::resetSettings, onMessage = showMessage)

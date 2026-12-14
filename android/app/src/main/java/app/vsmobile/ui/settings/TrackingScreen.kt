@@ -1,0 +1,308 @@
+package app.vsmobile.ui.settings
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.vsmobile.anki.AnkiError
+import app.vsmobile.lang.SUPPORTED_LANGUAGES
+import app.vsmobile.lang.languageInfo
+import app.vsmobile.settings.ColourBy
+import app.vsmobile.settings.FieldMatch
+import app.vsmobile.settings.Profile
+import app.vsmobile.settings.TrackingPrefs
+import app.vsmobile.settings.TrackingSettings
+import app.vsmobile.tracking.TrackerState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+
+/** What the Tracking tab asks of Anki; every call can fail, so each returns a [Result]. */
+class TrackingAnki(
+    /** Notes matching the query that don't match the second one (when given). */
+    val count: suspend (query: String, excluding: String?) -> Result<Int>,
+    val modelNames: suspend () -> Result<List<String>>,
+    val modelFieldNames: suspend (model: String) -> Result<List<String>>,
+    val guiBrowse: suspend (query: String) -> Result<Unit>,
+)
+
+private sealed interface CountState {
+    data object Loading : CountState
+    data class Matched(val notes: Int) : CountState
+    data object NotConnected : CountState
+    data class Failed(val message: String) : CountState
+}
+
+private fun countState(r: Result<Int>): CountState = r.fold(
+    { CountState.Matched(it) },
+    { if (it is AnkiError.Unreachable) CountState.NotConnected else CountState.Failed(it.message ?: "unknown error") },
+)
+
+private fun countText(c: CountState): String = when (c) {
+    CountState.Loading -> "Counting…"
+    is CountState.Matched -> "Matched ${c.notes} ${if (c.notes == 1) "note" else "notes"}"
+    CountState.NotConnected -> "Anki is not connected"
+    is CountState.Failed -> "Couldn't count notes: ${c.message}"
+}
+
+/**
+ * Tracking settings of the active [profile]. Edits are saved when a field loses focus, and once more when the
+ * screen is left, which is why saving runs in [appScope] (the screen's own scope is cancelled by then). The fields
+ * are keyed by profile and a save only applies if that profile is still active, so a profile switch can't carry one
+ * profile's text into another's settings.
+ */
+@Composable
+fun TrackingScreen(
+    settings: TrackingSettings,
+    profile: Profile?,
+    tracker: StateFlow<TrackerState>,
+    anki: TrackingAnki,
+    appScope: CoroutineScope,
+    onMessage: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val loaded by settings.prefs.collectAsStateWithLifecycle(initialValue = null)
+    val prefs = loaded
+    if (prefs == null) {
+        Box(modifier.fillMaxSize().testTag("tracking-loading"), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        return
+    }
+    key(profile?.id) { TrackingContent(settings, profile, prefs, tracker, anki, appScope, onMessage, modifier) }
+}
+
+@Composable
+private fun TrackingContent(
+    settings: TrackingSettings,
+    profile: Profile?,
+    prefs: TrackingPrefs,
+    tracker: StateFlow<TrackerState>,
+    anki: TrackingAnki,
+    appScope: CoroutineScope,
+    onMessage: (String) -> Unit,
+    modifier: Modifier,
+) {
+    val scope = rememberCoroutineScope()
+    val profileId = profile?.id
+    fun save(change: (TrackingPrefs) -> TrackingPrefs) {
+        appScope.launch { settings.update(forProfile = profileId, change) }
+    }
+    val lang = profile?.lang ?: "de"
+    val cjk = lang == "ja" || lang == "zh"
+    val trackerState by tracker.collectAsStateWithLifecycle()
+    val notConnected = trackerState.unavailable != null
+
+    var mature by remember { mutableStateOf<CountState>(CountState.Loading) }
+    var young by remember { mutableStateOf<CountState>(CountState.Loading) }
+    // Runs when the tab opens, after a saved query changes and when Anki comes or goes; a newer run cancels an older one.
+    LaunchedEffect(cjk, notConnected, prefs.matureQuery, prefs.youngQuery) {
+        if (cjk) return@LaunchedEffect
+        if (notConnected) {
+            mature = CountState.NotConnected
+            young = CountState.NotConnected
+            return@LaunchedEffect
+        }
+        mature = CountState.Loading
+        young = CountState.Loading
+        mature = countState(anki.count(prefs.matureQuery, null))
+        young = countState(anki.count(prefs.youngQuery, prefs.matureQuery))
+    }
+    var matchOpen by remember { mutableStateOf(false) }
+
+    fun preview(query: String) {
+        scope.launch { anki.guiBrowse(query).onFailure { onMessage("Couldn't open AnkiDroid: ${it.message}") } }
+    }
+
+    Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (profile != null) {
+            Text("Profile: ${profile.name}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (cjk) {
+            Text("Word tracking isn't available for ${languageInfo(lang).englishName}", color = MaterialTheme.colorScheme.error)
+        }
+
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Colour words in the transcript", Modifier.weight(1f))
+            Switch(checked = prefs.colours, onCheckedChange = { on -> save { it.copy(colours = on) } }, modifier = Modifier.testTag("colours-switch"))
+        }
+        Column {
+            Text("Colour words by", style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(prefs.colourBy == ColourBy.ANKI, { save { it.copy(colourBy = ColourBy.ANKI) } }, { Text("Anki cards") }, Modifier.testTag("colour-by-ANKI"))
+                FilterChip(prefs.colourBy == ColourBy.SCORE, { save { it.copy(colourBy = ColourBy.SCORE) } }, { Text("Score") }, Modifier.testTag("colour-by-SCORE"))
+            }
+        }
+        // The colours themselves are applied in the transcript; this names the three states.
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            val states = if (prefs.colourBy == ColourBy.ANKI) listOf("Mature", "Young", "Not in Anki") else listOf("Known", "Learning", "Unknown")
+            states.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        }
+        HorizontalDivider()
+
+        Text("Anki tracking", style = MaterialTheme.typography.titleMedium)
+        QueryBlock("mature", "Mature notes", TrackingPrefs().matureQuery, prefs.matureQuery, mature.takeUnless { cjk },
+            onSave = { v -> save { it.copy(matureQuery = v) } }, onPreview = { preview(prefs.matureQuery) })
+        QueryBlock("young", "Young notes", TrackingPrefs().youngQuery, prefs.youngQuery, young.takeUnless { cjk },
+            onSave = { v -> save { it.copy(youngQuery = v) } }, onPreview = { preview("(${prefs.youngQuery}) -(${prefs.matureQuery})") })
+        Text(
+            "Mature notes are left out of the young count. Add deck:… to a query to limit it to one language's deck.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        HorizontalDivider()
+
+        Text("Match fields", style = MaterialTheme.typography.titleMedium)
+        Text("Which field of each note type holds the word, and which its sentence.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        OutlinedButton(onClick = { matchOpen = true }, Modifier.testTag("match-fields")) { Text("Match fields") }
+        HorizontalDivider()
+
+        Text("Word scoring", style = MaterialTheme.typography.titleMedium)
+        if (prefs.colourBy == ColourBy.ANKI) {
+            Text(
+                "Only \"Known data lifetime\" affects the colours in this mode.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        val knownLangsDefault = TrackingPrefs().knownLangs.joinToString(", ")
+        CommitField(
+            "known-langs", "Known languages", prefs.knownLangs.joinToString(", "), keyboard = KeyboardType.Text,
+            normalise = { text -> langCodes(text).joinToString(", ").ifEmpty { knownLangsDefault } },
+            error = { text -> langCodes(text).firstOrNull { it !in SUPPORTED_LANGUAGES }?.let { "Unknown language code: $it" } },
+            helper = "Language codes, separated by commas",
+            onCommit = { v -> save { it.copy(knownLangs = langCodes(v)) } },
+        )
+        NumberField("lifetime", "Known data lifetime (seconds)", prefs.lifetimeSeconds, 0..1_000_000) { n -> save { it.copy(lifetimeSeconds = n) } }
+        NumberField("threshold", "Known threshold", prefs.threshold, 1..1000) { n -> save { it.copy(threshold = n) } }
+        NumberField("cognate-threshold", "Known threshold for cognates", prefs.cognateThreshold, 1..1000) { n -> save { it.copy(cognateThreshold = n) } }
+        val w = prefs.weights
+        NumberField("w-seen", "Score: seen", w.seen, 0..1000) { n -> save { it.copy(weights = it.weights.copy(seen = n)) } }
+        NumberField("w-lookup", "Score: lookup (max 1 per day)", w.lookup, 0..1000) { n -> save { it.copy(weights = it.weights.copy(lookup = n)) } }
+        NumberField("w-mature-tgt", "Score: mature target", w.matureTgt, 0..1000) { n -> save { it.copy(weights = it.weights.copy(matureTgt = n)) } }
+        NumberField("w-mature-ctx", "Score: mature context", w.matureCtx, 0..1000) { n -> save { it.copy(weights = it.weights.copy(matureCtx = n)) } }
+        NumberField("w-young-tgt", "Score: young target", w.youngTgt, 0..1000) { n -> save { it.copy(weights = it.weights.copy(youngTgt = n)) } }
+        NumberField("w-young-ctx", "Score: young context", w.youngCtx, 0..1000) { n -> save { it.copy(weights = it.weights.copy(youngCtx = n)) } }
+    }
+
+    if (matchOpen) {
+        MatchFieldsDialog(
+            chosen = prefs.fields, anki = anki, onDismiss = { matchOpen = false },
+            onChoose = { model, change -> save { it.copy(fields = it.fields + (model to change(it.fields[model] ?: FieldMatch()))) } },
+        )
+    }
+}
+
+private fun langCodes(text: String): List<String> = text.split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }.distinct()
+
+@Composable
+private fun QueryBlock(
+    id: String,
+    label: String,
+    default: String,
+    saved: String,
+    /** Null when there is nothing to count (Japanese, Chinese). */
+    count: CountState?,
+    onSave: (String) -> Unit,
+    onPreview: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        // A blank query is stored as the default, so the field shows the default again.
+        CommitField("$id-query", label, saved, normalise = { it.trim().ifBlank { default } }, onCommit = onSave)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(count?.let(::countText).orEmpty(), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            OutlinedButton(onClick = onPreview, enabled = count != null && count != CountState.NotConnected, modifier = Modifier.testTag("preview-$id")) { Text("Preview in Anki Browser") }
+        }
+    }
+}
+
+@Composable
+private fun NumberField(tag: String, label: String, saved: Int, range: IntRange, onSave: (Int) -> Unit) {
+    val message = "${range.first}–${range.last}"
+    CommitField(
+        tag, label, saved.toString(), keyboard = KeyboardType.Number,
+        error = { text -> if (text.trim().toIntOrNull()?.let { it in range } == true) null else message },
+        onCommit = { v -> onSave(v.trim().toInt()) },
+    )
+}
+
+/**
+ * A text field that commits on focus loss, on Done and when it leaves the composition (a pending edit is not lost
+ * by leaving the screen), never per keystroke. A value with an [error] is shown with it and not committed.
+ * [normalise] runs on what is committed and the field then shows the result.
+ */
+@Composable
+private fun CommitField(
+    tag: String,
+    label: String,
+    saved: String,
+    onCommit: (String) -> Unit,
+    normalise: (String) -> String = { it.trim() },
+    error: (String) -> String? = { null },
+    keyboard: KeyboardType = KeyboardType.Text,
+    helper: String? = null,
+) {
+    var text by remember { mutableStateOf(saved) }
+    var committed by remember { mutableStateOf(saved) }
+    var focused by remember { mutableStateOf(false) }
+    val currentCommit by rememberUpdatedState(onCommit)
+    val currentError by rememberUpdatedState(error)
+    val currentNormalise by rememberUpdatedState(normalise)
+
+    /** Stores the text if it is valid and new; returns the normalised text, or null when it is invalid. */
+    fun flush(): String? {
+        if (currentError(text) != null) return null
+        val v = currentNormalise(text)
+        if (v != committed) {
+            committed = v
+            currentCommit(v)
+        }
+        return v
+    }
+    DisposableEffect(Unit) { onDispose { flush() } }
+
+    val problem = error(text)
+    OutlinedTextField(
+        value = text,
+        onValueChange = { text = it },
+        label = { Text(label) },
+        isError = problem != null,
+        supportingText = (problem ?: helper)?.let { m -> { Text(m) } },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = keyboard, imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { flush()?.let { text = it } }),
+        modifier = Modifier.fillMaxWidth().testTag(tag).onFocusChanged {
+            if (focused && !it.isFocused) flush()?.let { v -> text = v }
+            focused = it.isFocused
+        },
+    )
+}

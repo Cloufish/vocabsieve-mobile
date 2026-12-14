@@ -88,6 +88,34 @@ class TrackingSettingsTest {
         assertEquals(mapOf("Basic" to FieldMatch("Front", null)), p.fields)
     }
 
+    @Test fun colourByDefaultsToAnkiAndIsSavedPerProfile() = runTest {
+        profiles.migrateIfNeeded()
+        assertEquals(ColourBy.ANKI, settings.prefs.first().colourBy)
+        settings.update { it.copy(colourBy = ColourBy.SCORE) }
+        assertEquals(ColourBy.SCORE, settings.prefs.first().colourBy)
+        val fr = profiles.create("French", "fr")
+        profiles.switchTo(fr.id)
+        assertEquals(ColourBy.ANKI, settings.prefs.first().colourBy)
+    }
+
+    @Test fun anUnknownStoredColourByReadsAsAnki() = runTest {
+        profiles.migrateIfNeeded()
+        ds.edit { it[stringPreferencesKey("p_1_mining_track_colour_by")] = "WEIRD" }
+        assertEquals(ColourBy.ANKI, settings.prefs.first().colourBy)
+    }
+
+    @Test fun updateForAnotherProfileWritesNothing() = runTest {
+        profiles.migrateIfNeeded()
+        val fr = profiles.create("French", "fr")
+        profiles.switchTo(fr.id)
+        settings.update(forProfile = "1") { it.copy(threshold = 7) }
+        assertEquals(100, settings.prefs.first().threshold)
+        profiles.switchTo("1")
+        assertEquals(100, settings.prefs.first().threshold)
+        settings.update(forProfile = "1") { it.copy(threshold = 7) }
+        assertEquals(7, settings.prefs.first().threshold)
+    }
+
     @Test fun corruptStoredFieldsGiveAnEmptyMap() = runTest {
         ds.edit { it[stringPreferencesKey("mining_track_fields")] = "{not json" }
         assertEquals(emptyMap<String, FieldMatch>(), settings.prefs.first().fields)

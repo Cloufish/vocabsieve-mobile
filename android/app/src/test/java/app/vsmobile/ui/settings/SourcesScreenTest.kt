@@ -1,6 +1,12 @@
 package app.vsmobile.ui.settings
 
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -81,6 +87,16 @@ class SourcesScreenTest {
         assertEquals(listOf("Forvo", "Wiktionary audio"), prefs().pronSources) // always in the fixed order
         rule.onNodeWithTag("pron-source-Forvo").performClick()
         rule.waitUntil(5_000) { prefs().pronSources == listOf("Wiktionary audio") }
+    }
+
+    @Test fun tappingAPronunciationLabelTogglesAndTheRowIsOneCheckbox() {
+        show()
+        val row = rule.onNodeWithTag("pron-source-Wiktionary audio").performScrollTo()
+        row.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox))
+        row.assertIsOff()
+        rule.onNodeWithText("Wiktionary audio").performClick()
+        rule.waitUntil(5_000) { prefs().pronSources == listOf("Wiktionary audio") }
+        rule.onNodeWithTag("pron-source-Wiktionary audio").assertIsOn()
     }
 
     @Test fun forvoKeyFieldSavesAndHasAHelper() {

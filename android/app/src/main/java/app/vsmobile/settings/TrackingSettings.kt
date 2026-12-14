@@ -21,6 +21,9 @@ import kotlinx.serialization.json.jsonPrimitive
 /** null = not chosen (use the default for the note type's fields); "" = ignore. */
 data class FieldMatch(val word: String? = null, val context: String? = null)
 
+/** What the transcript colours are based on. */
+enum class ColourBy { ANKI, SCORE }
+
 /** Word tracking and transcript colouring, per profile; defaults and ranges are the desktop's. */
 data class TrackingPrefs(
     val colours: Boolean = true,
@@ -33,6 +36,7 @@ data class TrackingPrefs(
     val weights: ScoreWeights = ScoreWeights(),
     /** Anki note type name -> which of its fields hold the word and the context. */
     val fields: Map<String, FieldMatch> = emptyMap(),
+    val colourBy: ColourBy = ColourBy.ANKI,
 )
 
 class TrackingSettings(private val dataStore: DataStore<Preferences>) {
@@ -41,10 +45,14 @@ class TrackingSettings(private val dataStore: DataStore<Preferences>) {
 
     val prefs: Flow<TrackingPrefs> = dataStore.data.map { p -> read(p, activeId(p)) }
 
-    /** Applies [change] to the active profile's settings and stores the result clamped to the ranges, in one edit. */
-    suspend fun update(change: (TrackingPrefs) -> TrackingPrefs) {
+    /**
+     * Applies [change] to the active profile's settings and stores the result clamped to the ranges, in one edit.
+     * With [forProfile], does nothing unless that profile is still the active one.
+     */
+    suspend fun update(forProfile: String? = null, change: (TrackingPrefs) -> TrackingPrefs) {
         dataStore.edit { p ->
             val id = activeId(p)
+            if (forProfile != null && (id ?: GERMAN.id) != forProfile) return@edit
             write(p, id, clamp(change(read(p, id))))
         }
     }
@@ -69,6 +77,7 @@ class TrackingSettings(private val dataStore: DataStore<Preferences>) {
                 youngCtx = p[i(id, "mining_track_w_young_ctx")] ?: w.youngCtx,
             ),
             fields = decodeFields(p[s(id, "mining_track_fields")]),
+            colourBy = p[s(id, "mining_track_colour_by")]?.let { n -> ColourBy.entries.firstOrNull { it.name == n } } ?: d.colourBy,
         ).let(::clamp)
     }
 
@@ -87,6 +96,7 @@ class TrackingSettings(private val dataStore: DataStore<Preferences>) {
         p[i(id, "mining_track_w_young_tgt")] = v.weights.youngTgt
         p[i(id, "mining_track_w_young_ctx")] = v.weights.youngCtx
         p[s(id, "mining_track_fields")] = encodeFields(v.fields)
+        p[s(id, "mining_track_colour_by")] = v.colourBy.name
     }
 
     private fun clamp(v: TrackingPrefs): TrackingPrefs {
