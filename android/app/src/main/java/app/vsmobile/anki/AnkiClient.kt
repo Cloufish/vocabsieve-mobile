@@ -22,6 +22,9 @@ interface AnkiClient {
 
     /** Opens Anki's card browser with [query]. */
     suspend fun guiBrowse(query: String): Result<Unit>
+
+    /** The client to use for work of several calls that must all reach the same Anki, also when the user switches meanwhile. */
+    suspend fun pinned(): AnkiClient = this
 }
 
 /** Sends every call to the client that [current] picks at that moment, so a settings change takes effect at once. */
@@ -35,4 +38,5 @@ class SwitchingAnkiClient(private val current: suspend () -> AnkiClient) : AnkiC
     override suspend fun canAddNotes(notes: List<NewNote>) = current().canAddNotes(notes)
     override suspend fun addNote(note: NewNote) = current().addNote(note)
     override suspend fun guiBrowse(query: String) = current().guiBrowse(query)
+    override suspend fun pinned() = current()
 }

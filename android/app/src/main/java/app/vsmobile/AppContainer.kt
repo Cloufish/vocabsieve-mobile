@@ -98,13 +98,14 @@ class AppContainer(context: Context) {
     }
     val ankiSettings = AnkiSettings(dataStore).also { it.track(appScope) }
     private val ankiDroid = AnkiDroidClient(appContext)
-    private val ankiConnect = AnkiConnect(HttpTransport(), ankiSettings::apiUrlNow)
+    private val httpTransport = HttpTransport()
 
     /** Anki, through the connection chosen in the settings. */
     val anki: AnkiClient = SwitchingAnkiClient {
-        when (ankiSettings.awaitTarget().connection) {
+        val target = ankiSettings.awaitTarget()
+        when (target.connection) {
             AnkiConnection.ANKIDROID -> ankiDroid
-            AnkiConnection.ANKICONNECT -> ankiConnect
+            AnkiConnection.ANKICONNECT -> AnkiConnect(httpTransport) { target.apiUrl }
         }
     }
     val statusMonitor = StatusMonitor(anki, ankiSettings, appScope, awaitReady = ready::await)

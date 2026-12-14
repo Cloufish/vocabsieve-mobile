@@ -3,7 +3,10 @@ package app.vsmobile.mining
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import app.vsmobile.anki.AnkiClient
 import app.vsmobile.anki.AnkiConnect
+import app.vsmobile.anki.AnkiError
+import app.vsmobile.anki.NewNote
 import app.vsmobile.anki.Transport
 import app.vsmobile.data.AppDatabase
 import app.vsmobile.data.NoteDao
@@ -156,7 +159,7 @@ class OutboxTest {
         dao.insert(row("A."))
         dao.insert(row("B."))
         ob.retryNow()
-        assertEquals(1, transport.requests.get()) // the first unreachable answer ends the drain
+        assertEquals(2, transport.requests.get()) // the first unreachable answer ends the drain, after asking whether Anki is back
         assertEquals(listOf(NoteStatus.PENDING, NoteStatus.PENDING), dao.pendingIds().map { dao.get(it)!!.status })
     }
 
@@ -284,6 +287,29 @@ class OutboxTest {
         val ob = outbox()
         ob.retryNow()
         assertEquals(NoteStatus.FAILED, dao.get(id)!!.status)
+    }
+
+    /** Anki answers, but stops over one note each time. */
+    @Test fun aNoteThatStopsAnkiDoesNotBlockTheOthers() = run {
+        val added = Collections.synchronizedList(mutableListOf<String>())
+        val base = AnkiConnect(transport) { "http://x" }
+        val anki = object : AnkiClient by base {
+            override suspend fun version() = Result.success(2)
+            override suspend fun pinned() = this
+            override suspend fun addNote(note: NewNote): Result<Long> {
+                if ("bad" in note.fields.getValue("Sentence")) return Result.failure(AnkiError.Unreachable(java.io.IOException("stopped")))
+                added += note.fields.getValue("Sentence")
+                return Result.success(1)
+            }
+        }
+        val ob = Outbox(dao, anki, File(dir, "outbox"), { ++now }, scope, { enabled })
+        val bad = ob.enqueue(draft("bad"), AnkiPrefs(), "Deck", false)
+        val good = ob.enqueue(draft("good"), AnkiPrefs(), "Deck", false)
+        repeat(6) { ob.retryNow() }
+        assertEquals(NoteStatus.FAILED, dao.get(bad)!!.status)
+        assertEquals("stopped", dao.get(bad)!!.lastError)
+        assertEquals(NoteStatus.SENT, dao.get(good)!!.status)
+        assertEquals(1, added.size)
     }
 
     @Test fun deliberateDuplicateIsStillSentAfterAnOfflineAttempt() = run {

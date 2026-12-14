@@ -106,7 +106,7 @@ This is the phone version of the desktop main window:
 - **Word** field (the lemma, editable) and a **Word frequency** display (stars or a number, per the Interface setting).
 - **Definition 1** and **Definition 2** panels. Each shows its dictionary group's results with `<` / `>` to page between sources (`n/N`). They're editable if "Allow directly editing definition fields" is on. Display mode and postprocessing come from the per-dictionary Processing settings.
 - **Audio:** a sentence clip preview with play and ±0.5 s trim handles. There's also a pronunciation row from the enabled pronunciation sources (Forvo).
-- **Image:** the book cover by default. A gallery pick or "none" is also possible. The image is encoded in the configured format and quality.
+- **Image:** none. Notes carry no pictures; the user dropped this in 0.9. The `Image` field of the default note type stays empty.
 - **Tags** field, pre-filled with the default tags. The book title is appended as a tag *(builder's call)*.
 - Buttons: **Add note**, **View last note** (opens it in AnkiDroid via `guiBrowse`), and a clear (🗑) button.
 
@@ -147,12 +147,15 @@ AnkiConnect Android can't `createModel`. So this button creates `vocabsieve-note
 
 ### 6.7 Connection to Anki (0.9)
 
-Settings → Anki → Connection: **AnkiDroid** (default) or **AnkiConnect** (with its URL). Both sit behind `AnkiClient`; `SwitchingAnkiClient` picks one per call. An install that never chose keeps AnkiConnect only if its URL is another computer.
+Settings → Anki → Connection: **AnkiDroid** (default) or **AnkiConnect** (with its URL). Both sit behind `AnkiClient`; `SwitchingAnkiClient` picks one per call, and work of several steps (an outbox drain, a word-colour refresh) keeps one client with `pinned()`. An install that never chose keeps AnkiConnect only if its URL is another computer.
 
 `AnkiDroidClient` uses AnkiDroid's content provider (permission `com.ichi2.anki.permission.READ_WRITE_DATABASE`), checked against AnkiDroid 2.25.3:
 - No service and no battery setting: Android starts AnkiDroid when it is asked, also after a force-stop.
 - **A null cursor means "no match" or "AnkiDroid failed"** (errors that can't be parcelled are swallowed). `findNotes` therefore probes the collection before it reports "nothing found"; an empty answer would erase the word colours.
-- New cards land in the note type's default deck and are then moved. A failed move is an error but never a resend, because the note exists.
+- New cards land in the note type's default deck and are then moved. Once the note is inserted it counts as added: a failed move is tried again and then only logged, because an error would make the outbox add the note a second time. Filtered decks are refused before anything is added.
+- Reads give up after 30 s (`version` after 10 s), and while AnkiDroid is still busy with such a call, new ones fail at once. Adding a note has no limit, since it could still succeed after we gave up.
+- A note that stops AnkiDroid each time is marked failed after 5 tries, so it doesn't block the queue.
+- A note whose first field starts with the same text and goes on with audio or a picture counts as a duplicate, although Anki's checksum differs.
 - Media goes through a FileProvider with a one-file grant. AnkiDroid adds a random suffix to the name and derives the extension from the type (`.ogg` becomes `.oga`), so the returned name goes into the field.
 - The card browser opens through `anki://x-callback-url/browser?search=`; it keeps the deck last used in the browser, which the link can't change.
 - Missing app, missing access and an unopened collection are told apart (`AnkiProblem`), each with its own button on the Status page. Notes wait in the outbox meanwhile.
@@ -181,7 +184,7 @@ Defaults are the user's current desktop values.
 | | AnkiConnect API (`http://127.0.0.1:8765`) | As desktop |
 | | Deck name, Default tags, Note type | Dropdowns filled from AnkiConnect |
 | | Use default note type button | Via the AnkiDroid API (§6.6) |
-| | Field mapping: Sentence, Word, Definition, Definition#2, Pronunciation, Image | As desktop, from `modelFieldNames` |
+| | Field mapping: Sentence, Word, Definition, Definition#2, Pronunciation | As desktop, from `modelFieldNames` |
 | | **New:** Field name for Sentence audio | Needed for clips |
 | Network | Check for updates | Checks GitHub releases *(builder's call on the source)* |
 | | Web reader enable, host, port | **Dropped.** There's no web reader on the phone |
@@ -196,7 +199,7 @@ Defaults are the user's current desktop values.
 | | Frequency display mode (Stars) | As desktop |
 | | Text scale | As desktop, applies to the transcript and the mining sheet |
 | Misc | Capitalize first letter of sentence | As desktop |
-| | Image format, Image quality | As desktop |
+| | Image format, Image quality | **Dropped** in 0.9: no pictures on notes |
 | | Reset settings / Delete all user data | As desktop, with confirmation |
 | **New: Player** | Library folders, skip interval, auto-pause on mining, clip padding, default speed | Mobile-only |
 
@@ -217,7 +220,7 @@ Defaults are the user's current desktop values.
 - **Anki:**
   - Enabled ✔, API `http://127.0.0.1:8765`.
   - Deck `Language Learning::German::GERMAN Sentence Mining::Books::Der Marsianer`, default tags `vocabsieve`, note type `vocabsieve-notes`.
-  - Fields: Sentence→`Sentence`, Word→`Word`, Definition→`Definition`, Definition#2→`Definition#2`, Pronunciation→disabled, Image→disabled.
+  - Fields: Sentence→`Sentence`, Word→`Word`, Definition→`Definition`, Definition#2→`Definition#2`, Pronunciation→disabled.
 - **Network:**
   - Check for updates ✔.
   - The web reader was enabled on desktop at 127.0.0.1:39285; it's dropped on mobile.
@@ -228,7 +231,7 @@ Defaults are the user's current desktop values.
   - Known languages `en`, known data lifetime 1800 s, known threshold 100, cognate threshold 25.
   - Scores: seen 8, lookup 15 (max 1/day), mature target 70, mature context 30, young target 40, young context 20.
 - **Interface:** theme auto, accent default, allow editing definitions ✔, frequency display Stars, text scale at the default midpoint.
-- **Misc:** capitalize first letter off, image format jpg, image quality −1 (platform default).
+- **Misc:** capitalize first letter off.
 
 **Lemmatization** is done on the phone *(builder's call on the method)*. A lemma lookup table per language, such as the simplemma or Wiktionary-derived data, is the expected approach.
 

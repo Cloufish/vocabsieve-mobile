@@ -1,6 +1,10 @@
 package app.vsmobile.settings
 
+import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -15,11 +19,13 @@ import java.io.File
 class AnkiSettingsTest {
     private lateinit var file: File
     private lateinit var settings: AnkiSettings
+    private lateinit var store: DataStore<Preferences>
     private lateinit var profiles: ProfileStore
 
     @Before fun setUp() {
         file = File.createTempFile("anki", ".preferences_pb").also { it.delete() }
         val ds = PreferenceDataStoreFactory.create(produceFile = { file })
+        store = ds
         settings = AnkiSettings(ds)
         profiles = ProfileStore(ds)
     }
@@ -48,7 +54,9 @@ class AnkiSettingsTest {
         assertEquals(AnkiConnection.ANKIDROID, settings.prefs.first().connection)
         settings.setApiUrl("http://localhost:8765")
         assertEquals(AnkiConnection.ANKIDROID, settings.prefs.first().connection)
-        settings.setApiUrl("192.168.1.5:8765")
+        store.edit { it.clear(); it[stringPreferencesKey("anki_api_url")] = "http://192.168.1.5:8765" } // an install from before 0.9
+        assertEquals(AnkiConnection.ANKICONNECT, settings.prefs.first().connection)
+        settings.setApiUrl("") // cleared to type a new address
         assertEquals(AnkiConnection.ANKICONNECT, settings.prefs.first().connection)
         settings.setConnection(AnkiConnection.ANKIDROID)
         assertEquals(AnkiConnection.ANKIDROID, settings.prefs.first().connection)

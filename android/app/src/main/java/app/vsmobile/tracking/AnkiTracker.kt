@@ -3,7 +3,9 @@ package app.vsmobile.tracking
 import android.util.Log
 import app.vsmobile.anki.AnkiClient
 import app.vsmobile.data.AnkiRefresh
+import app.vsmobile.settings.AnkiConnection
 import app.vsmobile.settings.AnkiSettings
+import app.vsmobile.settings.AnkiTarget
 import app.vsmobile.settings.FieldMatch
 import app.vsmobile.settings.Profile
 import app.vsmobile.settings.ProfileStore
@@ -49,11 +51,12 @@ data class TrackerState(val refreshing: Boolean = false, val error: String? = nu
 internal const val KEY_RULE_VERSION = 3
 
 /** Everything a refresh needs, read once so that it never mixes two profiles or two sets of queries. */
-private data class Snapshot(val profile: Profile, val prefs: TrackingPrefs, val ankiEnabled: Boolean) {
+private data class Snapshot(val profile: Profile, val prefs: TrackingPrefs, val ankiEnabled: Boolean, val target: AnkiTarget) {
     /** Which Anki data these settings ask for; scores and thresholds don't change it. */
     val source: String = buildString {
         append(profile.lang).append('\n').append(prefs.matureQuery).append('\n').append(prefs.youngQuery)
         for ((model, f) in prefs.fields.toSortedMap()) append('\n').append(model).append('\t').append(f.word).append('\t').append(f.context)
+        append("\nanki:").append(if (target.connection == AnkiConnection.ANKIDROID) "ankidroid" else target.apiUrl)
         append("\nkeys:").append(KEY_RULE_VERSION)
     }
 }
@@ -106,7 +109,7 @@ class AnkiTracker(
             while (true) {
                 try {
                     val connected: Flow<Unit> = status.map { it.conn }.distinctUntilChanged().map { }
-                    val changed: Flow<Unit> = combine(profiles.active, settings.prefs, ankiSettings.prefs.map { it.enabled }) { a, p, e -> Triple(a, p, e) }
+                    val changed: Flow<Unit> = combine(profiles.active, settings.prefs, ankiSettings.prefs.map { it.enabled to it.target }) { a, p, e -> Triple(a, p, e) }
                         .distinctUntilChanged().debounce(debounceMs).map { }
                     val ticks: Flow<Unit> = flow { while (true) { emit(Unit); delay(checkEveryMs) } }
                     // Not collectLatest: a trigger must not cancel a refresh that is half done. Triggers during one are merged.
@@ -182,8 +185,9 @@ class AnkiTracker(
         if (query.isBlank()) {
             Result.success(0)
         } else {
-            val ids = client.findNotes(query).getOrThrow()
-            val out = excluding?.takeIf { it.isNotBlank() }?.let { client.findNotes(it).getOrThrow().toSet() } ?: emptySet()
+            val anki = client.pinned()
+            val ids = anki.findNotes(query).getOrThrow()
+            val out = excluding?.takeIf { it.isNotBlank() }?.let { anki.findNotes(it).getOrThrow().toSet() } ?: emptySet()
             Result.success(ids.count { it !in out })
         }
     } catch (e: CancellationException) {
@@ -206,7 +210,7 @@ class AnkiTracker(
                     if (lastProfileId != null) _state.update { it.copy(error = null) }
                     lastProfileId = before.id
                 }
-                return Snapshot(before, prefs, enabled)
+                return Snapshot(before, prefs, enabled, ankiSettings.awaitTarget())
             }
         }
         throw IllegalStateException("The active profile keeps changing")
@@ -254,22 +258,25 @@ class AnkiTracker(
 
     private suspend fun collect(snap: Snapshot): AnkiRefresh {
         val keys = keysFor(snap.profile.lang)
-        val matureIds = ids(snap.prefs.matureQuery)
+        val anki = client.pinned()
+        check(ankiSettings.awaitTarget() == snap.target) { "The Anki connection changed" }
+        val matureIds = ids(anki, snap.prefs.matureQuery)
         val matureSet = matureIds.toSet()
-        val youngIds = ids(snap.prefs.youngQuery).filter { it !in matureSet }
+        val youngIds = ids(anki, snap.prefs.youngQuery).filter { it !in matureSet }
         val counts = HashMap<String, WordRecord>()
-        val mature = addAll(counts, matureIds, true, snap.prefs.fields, keys)
-        val young = addAll(counts, youngIds, false, snap.prefs.fields, keys)
+        val mature = addAll(anki, counts, matureIds, true, snap.prefs.fields, keys)
+        val young = addAll(anki, counts, youngIds, false, snap.prefs.fields, keys)
         val refresh = AnkiRefresh(snap.profile.id, clock(), mature, young, snap.source)
         store.replaceAnki(refresh, counts)
         return refresh
     }
 
-    private suspend fun ids(query: String): List<Long> =
-        if (query.isBlank()) emptyList() else client.findNotes(query).getOrThrow()
+    private suspend fun ids(anki: AnkiClient, query: String): List<Long> =
+        if (query.isBlank()) emptyList() else anki.findNotes(query).getOrThrow()
 
     /** Adds the notes chunk by chunk (raw notes are not kept) and returns how many notes Anki still had. */
     private suspend fun addAll(
+        anki: AnkiClient,
         into: MutableMap<String, WordRecord>,
         ids: List<Long>,
         mature: Boolean,
@@ -278,7 +285,7 @@ class AnkiTracker(
     ): Int {
         var found = 0
         for (chunk in ids.chunked(CHUNK)) {
-            val notes = client.notesInfo(chunk).getOrThrow()
+            val notes = anki.notesInfo(chunk).getOrThrow()
             found += notes.size
             addNotes(into, notes, mature, fields, keys)
         }

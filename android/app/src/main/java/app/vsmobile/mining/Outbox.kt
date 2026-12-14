@@ -14,6 +14,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -31,6 +32,8 @@ import java.util.Base64
 import java.util.UUID
 
 private const val MAYBE_SENT = "May already be in Anki — an earlier send got no reply. Check Anki before retrying."
+private const val MAX_STOPS = 5
+private const val RETRY_MS = 2_000L
 
 /**
  * Persistent queue of mined notes. A note is written to Room (with its media copied under [files]) before any
@@ -145,11 +148,13 @@ class Outbox(
             recovered = true
         }
         if (!ankiEnabled()) return
+        // One Anki for the whole drain: the checks of a note must not ask another one than the add.
+        val anki = client.pinned()
         val decks = DeckNames()
         for (id in dao.pendingIds()) {
             if (dao.claim(id, clock()) == 0) continue
             val keepGoing = try {
-                send(id, decks)
+                send(id, anki, decks)
             } catch (e: CancellationException) {
                 withContext(NonCancellable) { runCatching { dao.release(id, clock()) } }
                 throw e
@@ -166,12 +171,12 @@ class Outbox(
     }
 
     /** Sends one claimed row. Returns false when the drain should stop (Anki unreachable). */
-    private suspend fun send(id: Long, decks: DeckNames): Boolean {
+    private suspend fun send(id: Long, anki: AnkiClient, decks: DeckNames): Boolean {
         val row = dao.get(id) ?: return true
         var note = toNewNote(row)
         val global = globalDeck(row.profileId)
         if (global != null && global != row.deck) {
-            val names = decks.get(client)
+            val names = decks.get(anki)
             if (names.exceptionOrNull() is AnkiError.Unreachable) {
                 dao.release(id, clock())
                 return false
@@ -181,7 +186,7 @@ class Outbox(
         if (row.attempts > 1 && !row.allowDuplicate) {
             // An earlier send may have reached Anki without us seeing the reply (timeout, killed process).
             // A deliberate duplicate can't be told apart from its earlier copy, so it skips this check.
-            val check = client.canAddNotes(listOf(note))
+            val check = anki.canAddNotes(listOf(note))
             val err = check.exceptionOrNull()
             when {
                 err is AnkiError.Unreachable -> {
@@ -198,7 +203,7 @@ class Outbox(
                 }
             }
         }
-        val result = client.addNote(note)
+        val result = anki.addNote(note)
         val err = result.exceptionOrNull()
         when {
             err == null -> {
@@ -209,6 +214,15 @@ class Outbox(
                 }
             }
             err is AnkiError.Unreachable -> {
+                // Anki answers again at once: it stopped over this note. Nothing else would trigger the next try, and a
+                // note that stops Anki every time must not block the ones behind it.
+                if (anki.version().isSuccess) {
+                    if (row.attempts >= MAX_STOPS) {
+                        dao.markFailed(id, err.message ?: err.javaClass.simpleName, clock())
+                        return true
+                    }
+                    if (!row.allowDuplicate) scope.launch { delay(RETRY_MS); trySend() }
+                }
                 dao.release(id, clock())
                 return false
             }

@@ -39,7 +39,6 @@ data class FieldMap(
         "Definition" to definition,
         "Definition#2" to definition2,
         "Pronunciation" to pronunciation,
-        "Image" to image,
         "Sentence audio" to sentenceAudio,
     ).filter { it.second.isNotEmpty() }
 }
@@ -159,7 +158,14 @@ class AnkiSettings(private val dataStore: DataStore<Preferences>) {
 
     suspend fun setEnabled(b: Boolean) { dataStore.edit { it[enabledKey] = b } }
     suspend fun setConnection(c: AnkiConnection) { dataStore.edit { it[connectionKey] = c.name } }
-    suspend fun setApiUrl(raw: String) { dataStore.edit { it[apiUrlKey] = normalizeApiUrl(raw) } }
+    suspend fun setApiUrl(raw: String) {
+        dataStore.edit {
+            // Until the user chooses, the connection follows from the URL. Keep it: clearing the URL to type a new one
+            // must not send the notes to another Anki.
+            if (it[connectionKey] == null) it[connectionKey] = defaultConnection(it[apiUrlKey] ?: DEFAULT_API_URL).name
+            it[apiUrlKey] = normalizeApiUrl(raw)
+        }
+    }
     suspend fun setDeck(s: String) { dataStore.edit { it[deckKey(activeId(it))] = s } }
     suspend fun setTags(s: String) { dataStore.edit { it[tagsKey(activeId(it))] = s } }
     suspend fun setNoteType(s: String) { dataStore.edit { it[noteTypeKey(activeId(it))] = s } }

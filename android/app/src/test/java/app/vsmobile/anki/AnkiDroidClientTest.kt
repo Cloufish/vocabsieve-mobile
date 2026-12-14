@@ -38,9 +38,14 @@ class FakeAnkiDroid : ContentProvider() {
     var silentFailure = false
     var badSearch: String? = null
 
+    /** Answer the first search with nothing although these match. */
+    var missedOnce: List<Long> = emptyList()
+    var gate: java.util.concurrent.CountDownLatch? = null
+
     override fun onCreate() = true
 
     override fun query(uri: Uri, projection: Array<String>?, selection: String?, args: Array<String>?, sort: String?): Cursor? {
+        gate?.await()
         failure?.let { throw it }
         if (silentFailure) return null
         val c = MatrixCursor(projection!!)
@@ -49,7 +54,7 @@ class FakeAnkiDroid : ContentProvider() {
             "notes" -> {
                 searches += selection
                 if (badSearch?.let { it in selection!! } == true) return null
-                Regex(" or nid:(\\d+)$").find(selection!!)?.let { c.addRow(arrayOf(it.groupValues[1].toLong())); return c }
+                Regex(" or nid:(\\d+)$").find(selection!!)?.let { c.addRow(arrayOf(it.groupValues[1].toLong())); missedOnce.forEach { id -> c.addRow(arrayOf(id)) }; return c }
                 if (found.isEmpty()) return null; found.forEach { c.addRow(arrayOf(it)) }
             }
             "notes_v#" -> {
@@ -60,7 +65,7 @@ class FakeAnkiDroid : ContentProvider() {
                 if ("max(id)" in selection) { notes.maxByOrNull { it.id }?.let { c.addRow(arrayOf(it.id)) }; return c }
                 notes.filter { n ->
                     (ids == null || n.id in ids) && (mid == null || n.mid == mid) &&
-                        (csum == null || fieldChecksum(n.flds.substringBefore('\u001f')) == csum)
+                        (csum == null || fieldChecksum(n.flds.substringBefore('\u001f')) == csum || args.orEmpty().any { n.flds.startsWith(it) })
                 }.forEach { n -> c.addRow(projection.map { col -> when (col) { "_id" -> n.id; "mid" -> n.mid; else -> n.flds } }) }
             }
             "notes/#/cards" -> { c.addRow(arrayOf("0")); c.addRow(arrayOf("1")) }
@@ -68,7 +73,7 @@ class FakeAnkiDroid : ContentProvider() {
                 c.addRow(arrayOf<Any>(7L, "vocab", "Sentence\u001fWord\u001fAudio\u001fImage"))
                 c.addRow(arrayOf<Any>(8L, "Basic", "Front\u001fBack"))
             }
-            "decks" -> { c.addRow(arrayOf<Any>("Default", 1L)); c.addRow(arrayOf<Any>("German::Books", 2L)) }
+            "decks" -> { c.addRow(arrayOf<Any>("Default", 1L, "false")); c.addRow(arrayOf<Any>("German::Books", 2L, "false")); c.addRow(arrayOf<Any>("Cram", 3L, "true")) }
             else -> throw IllegalArgumentException("uri $uri is not supported")
         }
         return c
@@ -116,7 +121,7 @@ class AnkiDroidClientTest {
 
     @Test fun listsComeFromAnkiDroid() = runBlocking {
         assertTrue(client.version().isSuccess)
-        assertEquals(listOf("Default", "German::Books"), client.deckNames().getOrThrow())
+        assertEquals(listOf("Default", "German::Books", "Cram"), client.deckNames().getOrThrow())
         assertEquals(listOf("vocab", "Basic"), client.modelNames().getOrThrow())
         assertEquals(listOf("Front", "Back"), client.modelFieldNames("Basic").getOrThrow())
         assertTrue(client.modelFieldNames("gone").exceptionOrNull() is AnkiError.Api)
@@ -185,21 +190,52 @@ class AnkiDroidClientTest {
         assertTrue(fake.notes.isEmpty() && fake.media.isEmpty())
     }
 
-    /** Unreachable would send the note again later and add it twice. */
-    @Test fun failedMoveIsNotRetried() = runBlocking {
+    /** Any failure here would make the outbox add the note again. */
+    @Test fun aNoteWhoseCardsCantBeMovedIsStillReportedAsAdded() = runBlocking {
         fake.moveFailure = IllegalStateException("busy")
-        val e = client.addNote(note()).exceptionOrNull()
-        assertTrue(e is AnkiError.Api)
-        assertTrue(e!!.message!!.contains("German::Books"))
+        assertEquals(100L, client.addNote(note()).getOrThrow())
+        assertEquals(1, fake.notes.size)
+    }
+
+    @Test fun aFilteredDeckIsRefusedBeforeAnythingIsAdded() = runBlocking {
+        assertTrue(client.addNote(note(deck = "Cram")).exceptionOrNull() is AnkiError.Api)
+        assertTrue(fake.notes.isEmpty())
+    }
+
+    @Test fun aSentenceFollowedByItsAudioIsADuplicateToo() = runBlocking {
+        val withAudio = note().copy(audio = listOf(MediaAttachment("a.mp3", b64("x"), listOf("Sentence"))))
+        client.addNote(withAudio).getOrThrow()
+        assertEquals(listOf(false, true), client.canAddNotes(listOf(withAudio, note("Er kommt"))).getOrThrow())
+    }
+
+    @Test fun aSearchThatMissedItsHitsIsAFailure() = runBlocking {
+        fake.notes += FakeAnkiDroid.Row(5, 7, "S\u001fW\u001f\u001f")
+        fake.missedOnce = listOf(3)
+        assertTrue(client.findNotes("deck:x").exceptionOrNull() is AnkiError.Unreachable)
+    }
+
+    @Test fun aBusyAnkiDroidIsNotWaitedForForever() = runBlocking {
+        val gate = java.util.concurrent.CountDownLatch(1)
+        fake.gate = gate
+        val quick = AnkiDroidClient(context, Dispatchers.IO, { true }, { true }, Uri::fromFile, readTimeoutMs = 50)
+        assertTrue(quick.deckNames().exceptionOrNull() is AnkiError.Unreachable)
+        assertTrue(quick.addNote(note()).exceptionOrNull() is AnkiError.Unreachable)
+        gate.countDown()
+        var ok = false
+        repeat(100) { if (!ok) { ok = quick.deckNames().isSuccess; kotlinx.coroutines.delay(20) } }
+        assertTrue(ok)
+        assertTrue(fake.notes.isEmpty())
     }
 
     @Test fun duplicatesAreFoundByNoteTypeAndText() = runBlocking {
         fake.notes += FakeAnkiDroid.Row(5, 7, "Er <b>kommt</b>.\u001fw\u001f\u001f")
         fake.notes += FakeAnkiDroid.Row(6, 8, "Basic one\u001fback")
         val r = client.canAddNotes(
-            listOf(note(), note(dup = true), note("Neu."), note("Basic one"), note(" "), note(model = "gone")),
+            listOf(note(), note(dup = true), note("Neu."), note("Basic one"), note(" ")),
         ).getOrThrow()
-        assertEquals(listOf(false, true, true, true, false, false), r)
+        assertEquals(listOf(false, true, true, true, true), r)
+        // Not "false": that would be shown as a duplicate.
+        assertTrue(client.canAddNotes(listOf(note(model = "gone"))).exceptionOrNull() is AnkiError.Api)
     }
 
     @Test fun eachProblemIsNamedAndKeepsNotesWaiting() = runBlocking {
