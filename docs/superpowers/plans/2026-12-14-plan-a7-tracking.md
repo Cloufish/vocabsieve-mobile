@@ -26,6 +26,11 @@
 10. **An extra switch, "Colour words in the transcript"** (default on). Desktop has no transcript, so it has no such switch.
 11. **Lookups are recorded** for a tapped single word when the sheet opens, and for the final word when a note is added. Half-typed words are not recorded.
 12. **All Tracking settings are per profile.** Seen and lookups are per language; Anki counts are per profile.
+13. **Colours come from Anki's card statistics by default** (user request, 2026-12-14). A setting, "Colour words by", offers "Anki cards" (default) and "Score"; rulings 5 and 8 describe Score. In Anki cards mode:
+   - A word with its own note: mature note → KNOWN, young note → LEARNING; mature wins if it has both.
+   - A word without its own note takes the state of the notes whose sentences contain it, by the same rule. Otherwise "und" and "ist" would look unknown.
+   - No mature or young note at all (new cards included) → UNKNOWN.
+   - Heard sentences, lookups, scores, thresholds and cognates are ignored. No colours until the first successful refresh; later, the stored data is used even if Anki is off.
 
 ## Global Constraints
 - minSdk 29, compileSdk 36. Add no new dependencies. The release APK must stay ≤ 13 MB.
@@ -272,11 +277,13 @@ class AnkiTracker(…) {
 
 Content, top to bottom:
 1. "Colour words in the transcript" switch, with a legend showing the three states in their colours (Task 5 supplies the colours; until then, text only).
+   Below it, "Colour words by": "Anki cards" (default) or "Score" (ruling 13). This task adds it to `TrackingPrefs` as `colourBy: ColourBy = ColourBy.ANKI` (`enum class ColourBy { ANKI, SCORE }`, key `mining_track_colour_by`; an unknown stored value reads as ANKI). In Anki mode the legend reads "Mature", "Young", "Not in Anki"; in Score mode "Known", "Learning", "Unknown". In Anki mode the "Word scoring" section notes that only "Known data lifetime" affects the colours.
 2. "Anki tracking": mature query, its count, "Preview in Anki Browser"; the same for young. Help text: "Mature notes are left out of the young count. Add deck:… to a query to limit it to one language's deck."
 3. "Match fields": opens the dialog. One row per note type with a Word field and a Context field, each offering "Ignore" and that type's fields, preset by `matchFor`.
 4. "Word scoring": known languages (commas), known data lifetime (seconds), known threshold, known threshold for cognates, and the six scores, labelled as on desktop ("Score: lookup (max 1 per day)").
 
 - [ ] **Step 1: Write the failing tests:**
+  - `colourBy` defaults to ANKI, is saved per profile, and changes the legend.
   - Defaults are shown; a typed query is saved when the field loses focus, not per keystroke; leaving the screen while a field still has focus saves it too.
   - A non-number or out-of-range value shows an error ("1–1000") and is not saved.
   - Known languages "en, PL ,," is saved as `[en, pl]`; an unknown code "xx" shows "Unknown language code: xx".
@@ -305,12 +312,15 @@ Content, top to bottom:
 // tracking/WordStates.kt
 /** Word as it appears in the transcript → state; words without a key are absent. Null: don't colour. */
 class WordStates(…) { fun forCues(cues: List<Cue>): Flow<Map<String, WordState>?> }
+fun ankiState(r: WordRecord?): WordState
 // ui/theme/WordColors.kt
 fun wordColor(state: WordState?, dark: Boolean, normal: Color): Color   // KNOWN and null → normal
 // TranscriptView gains: wordStates: Map<String, WordState>? = null
 ```
 
 - [ ] **Step 1: Write the failing tests:**
+  - `ankiState(WordRecord?)`: own mature note → KNOWN; own young note → LEARNING even with mature context; both → KNOWN; context only, mature → KNOWN, young → LEARNING; only seen or looked up, or null → UNKNOWN.
+  - Anki mode: null before the first refresh; stored data still colours with Anki disabled; thresholds, scores and cognates change nothing. Switching `colourBy` emits again. The bullets below on thresholds, cognates and Anki being disabled apply to Score mode.
   - `WordStates`: emits null when colours are off, for a ja profile, and when Anki is enabled but never refreshed; non-null with Anki disabled.
   - It emits again after `trackingStore.version` changes and after a threshold change, without computing the keys again; it does not emit after `recordSeen`.
   - A cognate ("tragisch", known languages `en`) with score 30 is KNOWN, and with known languages empty it is LEARNING or UNKNOWN by its record.
