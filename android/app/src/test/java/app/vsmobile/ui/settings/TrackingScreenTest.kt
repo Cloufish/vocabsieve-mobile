@@ -424,6 +424,30 @@ class TrackingScreenTest {
         rule.onNodeWithTag("preview-young").assertIsNotEnabled()
     }
 
+    @Test fun aFailedCountIsNotTriedAgainInTheBackground() {
+        val calls = AtomicInteger()
+        counts = { _, _ -> calls.incrementAndGet(); Result.failure(AnkiError.Unreachable(RuntimeException("refused"))) }
+        retryMs = 50
+        val owner = object : androidx.lifecycle.LifecycleOwner {
+            val registry = androidx.lifecycle.LifecycleRegistry(this)
+            override val lifecycle get() = registry
+        }
+        rule.runOnUiThread { owner.registry.currentState = androidx.lifecycle.Lifecycle.State.STARTED }
+        rule.setContent {
+            androidx.compose.runtime.CompositionLocalProvider(androidx.lifecycle.compose.LocalLifecycleOwner provides owner) {
+                TrackingScreen(settings, de, tracker, anki, appScope, onMessage = { messages += it }, retryFailedAfterMs = retryMs)
+            }
+        }
+        rule.waitUntil(5_000) { calls.get() >= 4 }
+        rule.runOnUiThread { owner.registry.currentState = androidx.lifecycle.Lifecycle.State.CREATED }
+        Thread.sleep(200)
+        val atStop = calls.get()
+        Thread.sleep(500)
+        assertEquals(atStop, calls.get())
+        rule.runOnUiThread { owner.registry.currentState = androidx.lifecycle.Lifecycle.State.STARTED }
+        rule.waitUntil(5_000) { calls.get() > atStop }
+    }
+
     @Test fun aFailedCountIsTriedAgain() {
         var calls = 0
         counts = { _, _ -> if (calls++ < 2) Result.failure(AnkiError.Unreachable(RuntimeException("refused"))) else Result.success(6410) }

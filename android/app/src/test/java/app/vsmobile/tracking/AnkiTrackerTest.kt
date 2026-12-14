@@ -542,6 +542,20 @@ class AnkiTrackerTest {
         f.tracker.stop()
     }
 
+    @Test fun aShortLifetimeStillWaitsFiveMinutes() = runTest {
+        val r = Rig(this)
+        r.notes(mature, 1); r.word(1, "a")
+        r.settings.update { it.copy(lifetimeSeconds = 30) }
+        r.tracker.start()
+        advanceTimeBy(10_000)
+        val first = r.store.refresh("1")!!.refreshedAt
+        advanceTimeBy(250_000)
+        assertEquals(first, r.store.refresh("1")!!.refreshedAt)
+        advanceTimeBy(100_000)
+        assertTrue(r.store.refresh("1")!!.refreshedAt > first)
+        r.tracker.stop()
+    }
+
     @Test fun lifetimeZeroStillWaitsFiveMinutes() = runTest {
         val r = Rig(this)
         r.notes(mature, 1); r.word(1, "a")

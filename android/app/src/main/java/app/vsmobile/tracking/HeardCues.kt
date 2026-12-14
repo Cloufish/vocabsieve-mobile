@@ -33,7 +33,9 @@ class HeardCues {
         // A speed change within the interval must not look like a jump: allow the faster of the two.
         val allowed = (maxOf(speed, lastSpeed) * elapsedMs).toLong() + JUMP_SLACK_MS
         lastSpeed = speed
-        if (positionMs < lastPos || positionMs - lastPos > allowed) return startRun(positionMs)
+        // A step back of a few ms is position jitter: it neither ends the run nor credits anything.
+        if (positionMs < lastPos - BACK_JITTER_MS || positionMs - lastPos > allowed) return startRun(positionMs)
+        if (positionMs <= lastPos) return emptyList()
         return advanceTo(positionMs)
     }
 
@@ -82,5 +84,7 @@ class HeardCues {
         const val JUMP_SLACK_MS = 1_500L
         /** A resume within this distance of where playback stopped continues the run. */
         const val RESUME_SLACK_MS = 1_500L
+        /** A step back of up to this much while playing is jitter, not a seek. */
+        const val BACK_JITTER_MS = 150L
     }
 }

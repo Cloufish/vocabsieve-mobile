@@ -155,7 +155,7 @@ class AnkiTracker(
 
     /**
      * Refreshes now, whatever the age of the data; the failure says why when it can't. A call while another
-     * [refreshNow] is running joins it. The work belongs to the tracker's scope, so a caller leaving doesn't stop it.
+     * [refreshNow] is running joins it and returns that call's result. The work belongs to the tracker's scope, so a caller leaving doesn't stop it.
      */
     suspend fun refreshNow(): Result<AnkiRefresh> = synchronized(this) {
         manual?.takeIf { it.isActive } ?: scope.async { refreshNowInScope() }.also { manual = it }
@@ -222,8 +222,8 @@ class AnkiTracker(
     /** No data, another source, older than the lifetime, or from the future (the clock was set back). */
     private fun stale(s: Snapshot, stored: AnkiRefresh?): Boolean {
         if (stored == null || stored.source != s.source) return true
-        // Lifetime 0 would refresh on every check; keep at least five minutes between automatic refreshes.
-        val lifetimeMs = if (s.prefs.lifetimeSeconds == 0) MIN_LIFETIME_MS else s.prefs.lifetimeSeconds * 1000L
+        // A short lifetime (0 included) would refresh on every check; keep at least five minutes between automatic refreshes.
+        val lifetimeMs = maxOf(s.prefs.lifetimeSeconds * 1000L, MIN_LIFETIME_MS)
         val age = clock() - stored.refreshedAt
         return age < 0 || age >= lifetimeMs
     }

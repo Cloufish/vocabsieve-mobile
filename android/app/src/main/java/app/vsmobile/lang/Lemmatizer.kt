@@ -29,7 +29,10 @@ class Lemmatizer(private val load: () -> InputStream) {
         table ?: withContext(Dispatchers.IO) { read() }.also { table = it }
     }
 
-    /** True when [word] (case-sensitive) is a lemma of some form in the table. The lemma set is built on first use. */
+    /**
+     * True when [word] (case-sensitive) is a lemma of some form in the table. The lemma set is built on first use;
+     * the match is on a 64-bit hash, so it is practically exact.
+     */
     suspend fun isLemma(word: String): Boolean {
         if (word.isEmpty()) return false
         val t = loaded()

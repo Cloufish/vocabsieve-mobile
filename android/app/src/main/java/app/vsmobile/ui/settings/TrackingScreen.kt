@@ -43,6 +43,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import app.vsmobile.anki.AnkiError
 import app.vsmobile.lang.SUPPORTED_LANGUAGES
 import app.vsmobile.lang.languageInfo
@@ -139,6 +142,7 @@ private fun TrackingContent(
     val trackerState by tracker.collectAsStateWithLifecycle()
     val notConnected = trackerState.unavailable != null
 
+    val lifecycleOwner = LocalLifecycleOwner.current
     var mature by remember { mutableStateOf<CountState>(CountState.Loading) }
     var young by remember { mutableStateOf<CountState>(CountState.Loading) }
     // Runs when the tab opens, after a saved query changes and when Anki comes or goes; a newer run cancels an older one.
@@ -151,12 +155,15 @@ private fun TrackingContent(
         }
         mature = CountState.Loading
         young = CountState.Loading
-        while (true) {
-            mature = countState(anki.count(prefs.matureQuery, null))
-            young = countState(anki.count(prefs.youngQuery, prefs.matureQuery))
-            // Anki not answering: try again later, so the counts come back when it does.
-            if (mature != CountState.NotConnected && young != CountState.NotConnected) break
-            delay(retryFailedAfterMs)
+        // Not in the background: the retry only runs while the screen is started.
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                mature = countState(anki.count(prefs.matureQuery, null))
+                young = countState(anki.count(prefs.youngQuery, prefs.matureQuery))
+                // Anki not answering: try again later, so the counts come back when it does.
+                if (mature != CountState.NotConnected && young != CountState.NotConnected) return@repeatOnLifecycle
+                delay(retryFailedAfterMs)
+            }
         }
     }
     var matchOpen by remember { mutableStateOf(false) }

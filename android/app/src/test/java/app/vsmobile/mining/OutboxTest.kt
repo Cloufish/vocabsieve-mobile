@@ -14,7 +14,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
@@ -98,7 +98,8 @@ class OutboxTest {
     }
 
     @After fun tearDown() {
-        scope.cancel()
+        // Cancel and wait: work still running on a closed database fails later tests (SQLiteDatabase already closed).
+        runBlocking { scope.coroutineContext[Job]!!.cancelAndJoin() }
         db.close()
         dir.deleteRecursively()
     }

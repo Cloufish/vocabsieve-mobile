@@ -71,8 +71,9 @@ class WordStates(
      * Word as it appears in the transcript (the token text) → state; words that have no key are absent. Null means
      * don't colour: colours are off, the language is Japanese or Chinese, there is no Anki data for the profile's
      * language yet, or computing failed. Emits again when the word data, the Tracking settings or the profile
-     * change, never because a sentence was heard. After a failure of a settings or database flow it emits null and
-     * tries again after a delay.
+     * change, never because a sentence was heard. A failure while computing (a database read, say) emits null and is not
+     * retried: the next change of the word data or settings computes again. A failing settings or profile flow emits null and
+     * is collected again after a delay.
      */
     @OptIn(ExperimentalCoroutinesApi::class)
     fun forCues(cues: List<Cue>): Flow<WordColours?> = flow {

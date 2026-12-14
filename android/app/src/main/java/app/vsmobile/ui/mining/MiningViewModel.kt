@@ -205,7 +205,7 @@ class MiningDeps(
     val cpu: CoroutineDispatcher = Dispatchers.Default,
     val wordDebounceMs: Long = 500,
     /** Outlives the sheet: the opening lookup is resolved and recorded here. */
-    val appScope: kotlinx.coroutines.CoroutineScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Default),
+    val appScope: kotlinx.coroutines.CoroutineScope,
     /** Where swallowed failures are logged. */
     val warn: (message: String, e: Throwable) -> Unit = { m, e -> android.util.Log.w("MiningViewModel", m, e) },
 )
@@ -242,7 +242,7 @@ class MiningViewModel(
     private val profile = kotlinx.coroutines.CompletableDeferred<MiningProfile>()
     private var processing = MiningProcessing()
     /** Words already counted this session, so opening on a word and adding it unchanged counts it once. */
-    private val recorded = HashSet<String>()
+    private val recorded: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
     init {
         // Resolved and recorded in the app scope: closing the sheet at once must not lose the opening lookup.
@@ -253,6 +253,7 @@ class MiningViewModel(
                 profile.cancel(e)
                 throw e
             } catch (e: Exception) {
+                deps.warn("Could not read the active profile", e)
                 profile.completeExceptionally(e)
                 return@launch
             }

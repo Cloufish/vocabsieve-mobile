@@ -57,6 +57,13 @@ class HeardCuesTest {
         assertTrue(h.play(3000).isEmpty())
     }
 
+    @Test fun aSmallStepBackIsJitterAndKeepsTheRun() {
+        val h = heard()
+        h.play(0); h.play(1000); h.play(2000); h.play(2900)
+        assertTrue(h.play(2800).isEmpty()) // 100 ms back
+        assertEquals(listOf(b, c), h.play(3400)) // B still counts: the run went on
+    }
+
     @Test fun anUnannouncedForwardJumpIsASeek() {
         val h = heard()
         h.play(0); h.play(1000)
