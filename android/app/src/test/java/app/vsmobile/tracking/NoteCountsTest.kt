@@ -79,6 +79,15 @@ class NoteCountsTest {
         assertEquals(setOf("der", "sein", "haus", "groß"), r.keys)
     }
 
+    @Test fun nestedClozesKeepTheirAnswers() {
+        val r = count(note("Sentence" to "{{c1::Haus {{c2::groß}}::hint}} Wald"))
+        assertEquals(setOf("haus", "groß", "wald"), r.keys)
+    }
+
+    @Test fun anUnbalancedClozeDoesNotLoop() {
+        assertEquals("{{c1::Haus", cleanField("{{c1::Haus"))
+    }
+
     @Test fun aPhraseAsWordIsDropped() {
         val r = count(note("Word" to "ins Haus gehen"))
         assertFalse(r.values.any { it.matureTgt > 0 })

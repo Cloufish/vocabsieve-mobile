@@ -14,9 +14,11 @@ import app.vsmobile.status.Conn
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,7 +37,11 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-data class TrackerState(val refreshing: Boolean = false, val error: String? = null)
+/**
+ * [error] is the last refresh that failed; [unavailable] is why tracking can't run right now (Anki off, not
+ * connected, a Japanese or Chinese profile). The second one goes away by itself when it stops being true.
+ */
+data class TrackerState(val refreshing: Boolean = false, val error: String? = null, val unavailable: String? = null)
 
 /** Everything a refresh needs, read once so that it never mixes two profiles or two sets of queries. */
 private data class Snapshot(val profile: Profile, val prefs: TrackingPrefs, val ankiEnabled: Boolean) {
@@ -75,20 +81,31 @@ class AnkiTracker(
     private var job: Job? = null
 
     @Volatile private var lastFailureMs: Long? = null
+    @Volatile private var lastProfileId: String? = null
+    private var manual: Deferred<Result<AnkiRefresh>>? = null
 
     /** Runs while started: checks on connect, on a profile or Tracking settings change, and every [checkEveryMs]. */
     @OptIn(FlowPreview::class)
     fun start() {
         if (job?.isActive == true) return
         job = scope.launch {
-            awaitReady()
-            ankiSettings.awaitApiUrl()
-            val connected: Flow<Unit> = status.map { it.conn }.distinctUntilChanged().map { }
-            val changed: Flow<Unit> = combine(profiles.active, settings.prefs, ankiSettings.prefs.map { it.enabled }) { a, p, e -> Triple(a, p, e) }
-                .distinctUntilChanged().debounce(debounceMs).map { }
-            val ticks: Flow<Unit> = flow { while (true) { emit(Unit); delay(checkEveryMs) } }
-            // Not collectLatest: a trigger must not cancel a refresh that is half done. Triggers during one are merged.
-            merge(connected, changed, ticks).conflate().collect { checkAndRefresh() }
+            awaitStartup()
+            while (true) {
+                try {
+                    val connected: Flow<Unit> = status.map { it.conn }.distinctUntilChanged().map { }
+                    val changed: Flow<Unit> = combine(profiles.active, settings.prefs, ankiSettings.prefs.map { it.enabled }) { a, p, e -> Triple(a, p, e) }
+                        .distinctUntilChanged().debounce(debounceMs).map { }
+                    val ticks: Flow<Unit> = flow { while (true) { emit(Unit); delay(checkEveryMs) } }
+                    // Not collectLatest: a trigger must not cancel a refresh that is half done. Triggers during one are merged.
+                    merge(connected, changed, ticks).conflate().collect { checkAndRefresh() }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    // A failing settings flow must not end the loop for good: log it and collect again later.
+                    log("The tracking loop stopped; restarting", e)
+                    delay(retryAfterFailureMs)
+                }
+            }
         }
     }
 
@@ -97,45 +114,58 @@ class AnkiTracker(
         job = null
     }
 
+    /** DataStore is read asynchronously: don't act on defaults before the stored settings and API URL are known. */
+    private suspend fun awaitStartup() {
+        awaitReady()
+        ankiSettings.awaitApiUrl()
+    }
+
     private suspend fun checkAndRefresh() {
         try {
             lock.withLock {
-                val failed = lastFailureMs
-                if (failed != null && clock() - failed < retryAfterFailureMs) return
                 val snap = snapshot()
-                if (unavailable(snap) != null) return
+                val why = unavailable(snap)
+                _state.update { it.copy(unavailable = why) }
+                if (why != null) return
+                val failed = lastFailureMs
+                // A failure time in the future (the clock was set back) is ignored.
+                if (failed != null && failed <= clock() && clock() - failed < retryAfterFailureMs) return
                 if (!stale(snap, store.refresh(snap.profile.id))) return
                 runRefresh(snap)
             }
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             fail(e)
         }
     }
 
-    /** Refreshes now, whatever the age of the data; the failure says why when it can't. */
-    suspend fun refreshNow(): Result<AnkiRefresh> = try {
+    /**
+     * Refreshes now, whatever the age of the data; the failure says why when it can't. A call while another
+     * [refreshNow] is running joins it. The work belongs to the tracker's scope, so a caller leaving doesn't stop it.
+     */
+    suspend fun refreshNow(): Result<AnkiRefresh> = synchronized(this) {
+        manual?.takeIf { it.isActive } ?: scope.async { refreshNowInScope() }.also { manual = it }
+    }.await()
+
+    private suspend fun refreshNowInScope(): Result<AnkiRefresh> = try {
+        awaitStartup()
         lock.withLock {
             val snap = snapshot()
             val why = unavailable(snap)
-            if (why != null) {
-                val e = IllegalStateException(why)
-                _state.update { it.copy(error = why) }
-                Result.failure(e)
-            } else {
-                runRefresh(snap)
-            }
+            _state.update { it.copy(unavailable = why) }
+            if (why != null) Result.failure(IllegalStateException(why)) else runRefresh(snap)
         }
     } catch (e: CancellationException) {
         throw e
-    } catch (e: Exception) {
+    } catch (e: Throwable) {
         fail(e)
         Result.failure(e)
     }
 
     /** Notes matching [query] that don't match [excluding]. A blank query matches nothing (Anki would match everything). */
     suspend fun count(query: String, excluding: String? = null): Result<Int> = try {
+        awaitStartup()
         if (query.isBlank()) {
             Result.success(0)
         } else {
@@ -145,17 +175,26 @@ class AnkiTracker(
         }
     } catch (e: CancellationException) {
         throw e
-    } catch (e: Exception) {
+    } catch (e: Throwable) {
         Result.failure(e)
     }
 
-    /** The active profile with its settings; read again when the profile changed in between so the two belong together. */
+    /**
+     * The active profile with its settings; read again when the profile changed in between so the two belong
+     * together. A new active profile also drops the previous profile's error.
+     */
     private suspend fun snapshot(): Snapshot {
         repeat(5) {
             val before = profiles.active.first()
             val prefs = settings.prefs.first()
             val enabled = ankiSettings.prefs.first().enabled
-            if (profiles.active.first() == before) return Snapshot(before, prefs, enabled)
+            if (profiles.active.first() == before) {
+                if (lastProfileId != before.id) {
+                    if (lastProfileId != null) _state.update { it.copy(error = null) }
+                    lastProfileId = before.id
+                }
+                return Snapshot(before, prefs, enabled)
+            }
         }
         throw IllegalStateException("The active profile keeps changing")
     }
@@ -167,8 +206,14 @@ class AnkiTracker(
         else -> null
     }
 
-    private fun stale(s: Snapshot, stored: AnkiRefresh?): Boolean =
-        stored == null || stored.source != s.source || clock() - stored.refreshedAt >= s.prefs.lifetimeSeconds * 1000L
+    /** No data, another source, older than the lifetime, or from the future (the clock was set back). */
+    private fun stale(s: Snapshot, stored: AnkiRefresh?): Boolean {
+        if (stored == null || stored.source != s.source) return true
+        // Lifetime 0 would refresh on every check; keep at least five minutes between automatic refreshes.
+        val lifetimeMs = if (s.prefs.lifetimeSeconds == 0) MIN_LIFETIME_MS else s.prefs.lifetimeSeconds * 1000L
+        val age = clock() - stored.refreshedAt
+        return age < 0 || age >= lifetimeMs
+    }
 
     private suspend fun runRefresh(snap: Snapshot): Result<AnkiRefresh> {
         _state.update { it.copy(refreshing = true) }
@@ -180,7 +225,7 @@ class AnkiTracker(
             return Result.success(refresh)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             fail(e)
             return Result.failure(e)
         } finally {
@@ -188,7 +233,7 @@ class AnkiTracker(
         }
     }
 
-    private fun fail(e: Exception) {
+    private fun fail(e: Throwable) {
         log("Anki word data refresh failed", e)
         lastFailureMs = clock()
         _state.update { it.copy(error = e.message ?: e.javaClass.simpleName) }
@@ -240,5 +285,6 @@ class AnkiTracker(
 
     private companion object {
         const val CHUNK = 200
+        const val MIN_LIFETIME_MS = 300_000L
     }
 }

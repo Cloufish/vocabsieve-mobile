@@ -1,7 +1,9 @@
 package app.vsmobile.tracking
 
 import android.content.Context
+import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import app.vsmobile.anki.AnkiConnect
@@ -15,7 +17,14 @@ import app.vsmobile.settings.ProfileStore
 import app.vsmobile.settings.TrackingSettings
 import app.vsmobile.status.AnkiStatus
 import app.vsmobile.status.Conn
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import java.io.IOException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
@@ -94,7 +103,13 @@ class AnkiTrackerTest {
     private val mature = "prop:ivl>=14"
     private val young = "prop:ivl<14 is:review"
 
-    private inner class Rig(scope: TestScope) {
+    private inner class Rig(
+        scope: TestScope,
+        trackerScope: CoroutineScope = scope.backgroundScope,
+        settingsStore: (DataStore<Preferences>) -> DataStore<Preferences> = { it },
+        awaitReady: suspend () -> Unit = {},
+    ) {
+        var skew = 0L
         val fake = AnkiFake()
         val status = MutableStateFlow(AnkiStatus(conn = Conn.CONNECTED))
         val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(), AppDatabase::class.java)
@@ -104,7 +119,7 @@ class AnkiTrackerTest {
         val ds = PreferenceDataStoreFactory.create(scope = CoroutineScope(StandardTestDispatcher(scope.testScheduler) + Job()), produceFile = { file })
         val ankiSettings = AnkiSettings(ds).also { it.track(scope.backgroundScope) }
         val profiles = ProfileStore(ds)
-        val settings = TrackingSettings(ds)
+        val settings = TrackingSettings(settingsStore(ds))
         val logged = mutableListOf<Throwable>()
         val tracker = AnkiTracker(
             client = AnkiConnect(fake, ankiSettings::apiUrlNow),
@@ -114,9 +129,10 @@ class AnkiTrackerTest {
             profiles = profiles,
             status = status,
             keysFor = { WordKeys(languageInfo(it), null) },
-            scope = scope.backgroundScope,
-            clock = { scope.currentTime },
+            scope = trackerScope,
+            clock = { scope.currentTime + skew },
             dispatcher = StandardTestDispatcher(scope.testScheduler),
+            awaitReady = awaitReady,
             log = { _, e -> logged += e },
         )
 
@@ -326,17 +342,211 @@ class AnkiTrackerTest {
     }
 
 
-    @Test fun refreshingIsResetWhenCancelled() = runTest {
-        val r = Rig(this)
+    @Test fun refreshingIsResetWhenTheTrackersScopeIsCancelled() = runTest {
+        val scope = CoroutineScope(StandardTestDispatcher(testScheduler) + Job())
+        val r = Rig(this, trackerScope = scope)
         r.notes(mature, 1); r.word(1, "a")
         r.fake.onInfo = { awaitCancellation() }
-        val job = launch { r.tracker.refreshNow() }
-        runCurrent()
-        advanceTimeBy(1)
+        val caller = launch { r.tracker.refreshNow() }
+        advanceTimeBy(100)
         assertTrue(r.tracker.state.value.refreshing)
-        job.cancel()
+        // Cancelling the caller (a screen leaving, a rotation) doesn't stop the refresh.
+        caller.cancel()
+        runCurrent()
+        assertTrue(r.tracker.state.value.refreshing)
+        scope.cancel()
         runCurrent()
         assertFalse(r.tracker.state.value.refreshing)
         assertNull(r.tracker.state.value.error)
+    }
+
+    @Test fun stopDuringARefreshResetsRefreshing() = runTest {
+        val r = Rig(this)
+        r.notes(mature, 1); r.word(1, "a")
+        r.fake.onInfo = { awaitCancellation() }
+        r.tracker.start()
+        advanceTimeBy(5_000)
+        assertTrue(r.tracker.state.value.refreshing)
+        r.tracker.stop()
+        runCurrent()
+        assertFalse(r.tracker.state.value.refreshing)
+        assertNull(r.tracker.state.value.error)
+    }
+
+    @Test fun aSecondRefreshNowJoinsTheRunningOne() = runTest {
+        val r = Rig(this)
+        r.notes(mature, 1); r.word(1, "a")
+        r.fake.onInfo = { delay(1_000); null }
+        val a = async { r.tracker.refreshNow() }
+        advanceTimeBy(100)
+        val b = async { r.tracker.refreshNow() }
+        assertEquals(a.await().getOrThrow(), b.await().getOrThrow())
+        assertEquals(1, r.fake.count("findNotes") / 2)
+        assertEquals(1, r.fake.infoCalls)
+    }
+
+    @Test fun anErrorIsCaughtAtTheBoundary() = runTest {
+        val r = Rig(this)
+        r.notes(mature, 1); r.word(1, "a")
+        r.fake.onInfo = { throw ExceptionInInitializerError("broken class") }
+        assertTrue(r.tracker.refreshNow().isFailure)
+        assertNotNull(r.tracker.state.value.error)
+        assertFalse(r.tracker.state.value.refreshing)
+        assertTrue(r.logged.isNotEmpty())
+        // The loop survives one too.
+        val loop = Rig(this)
+        loop.notes(mature, 1); loop.word(1, "a")
+        loop.fake.onInfo = { n -> if (n == 0) throw ExceptionInInitializerError("broken class") else null }
+        loop.tracker.start()
+        advanceTimeBy(70_000)
+        assertNotNull(loop.store.refresh("1"))
+        loop.tracker.stop()
+    }
+
+    @Test fun anUnavailableReasonIsNotKeptWhenItStopsBeingTrue() = runTest {
+        val r = Rig(this)
+        r.notes(mature, 1); r.word(1, "a")
+        r.status.value = AnkiStatus(conn = Conn.UNREACHABLE)
+        assertTrue(r.tracker.refreshNow().isFailure)
+        assertNotNull(r.tracker.state.value.unavailable)
+        assertNull(r.tracker.state.value.error)
+        r.status.value = AnkiStatus(conn = Conn.CONNECTED)
+        r.tracker.start()
+        advanceTimeBy(10_000)
+        assertNull(r.tracker.state.value.unavailable)
+        assertNull(r.tracker.state.value.error)
+        r.tracker.stop()
+    }
+
+    @Test fun theJapaneseMessageGoesWhenTheProfileIsGermanAgain() = runTest {
+        val r = Rig(this)
+        r.notes(mature, 1); r.word(1, "a")
+        r.profiles.migrateIfNeeded()
+        r.profiles.create("Japanese", "ja", switchTo = true)
+        r.tracker.refreshNow()
+        assertTrue(r.tracker.state.value.unavailable!!.contains("Japanese"))
+        r.profiles.switchTo("1")
+        r.tracker.start()
+        advanceTimeBy(10_000)
+        assertNull(r.tracker.state.value.unavailable)
+        r.tracker.stop()
+    }
+
+    @Test fun aFailureIsForgottenWhenTheProfileChanges() = runTest {
+        val r = Rig(this)
+        r.notes(mature, 1); r.word(1, "a")
+        r.fake.onInfo = { throw ConnectException("down") }
+        r.tracker.start()
+        advanceTimeBy(5_000)
+        assertNotNull(r.tracker.state.value.error)
+        val calls = r.fake.infoCalls
+        r.profiles.migrateIfNeeded()
+        r.profiles.create("Other", "fr", switchTo = true)
+        advanceTimeBy(10_000) // inside the 60 s wait: no new try, but the old profile's error is gone
+        assertEquals(calls, r.fake.infoCalls)
+        assertNull(r.tracker.state.value.error)
+        r.tracker.stop()
+    }
+
+    @Test fun theLoopRefreshesOnAReconnect() = runTest {
+        val r = Rig(this)
+        r.notes(mature, 1); r.word(1, "a")
+        r.status.value = AnkiStatus(conn = Conn.UNREACHABLE)
+        r.tracker.start()
+        advanceTimeBy(10_000)
+        assertTrue(r.fake.calls.isEmpty())
+        r.status.value = AnkiStatus(conn = Conn.CONNECTED)
+        advanceTimeBy(10_000) // well before the next 60 s check
+        assertNotNull(r.store.refresh("1"))
+        r.tracker.stop()
+    }
+
+    @Test fun theLoopRefreshesOnAProfileSwitch() = runTest {
+        val r = Rig(this)
+        r.notes(mature, 1); r.word(1, "a")
+        r.tracker.start()
+        advanceTimeBy(10_000)
+        assertNotNull(r.store.refresh("1"))
+        r.profiles.migrateIfNeeded()
+        r.profiles.create("French", "fr", switchTo = true)
+        advanceTimeBy(10_000)
+        assertNotNull(r.store.refresh("2"))
+        assertTrue(r.store.refresh("2")!!.source.startsWith("fr\n"))
+        r.tracker.stop()
+    }
+
+    @Test fun aClockSetBackMakesTheDataStaleAndForgetsAFutureFailure() = runTest {
+        val r = Rig(this)
+        r.notes(mature, 1); r.word(1, "a")
+        r.skew = 10_000_000
+        r.tracker.start()
+        advanceTimeBy(10_000)
+        val future = r.store.refresh("1")!!.refreshedAt
+        assertTrue(future >= 10_000_000)
+        r.skew = 0
+        advanceTimeBy(70_000)
+        assertTrue(r.store.refresh("1")!!.refreshedAt < future)
+        r.tracker.stop()
+
+        val f = Rig(this)
+        f.notes(mature, 1); f.word(1, "a")
+        f.skew = 10_000_000
+        f.fake.onInfo = { n -> if (n == 0) throw ConnectException("down") else null }
+        f.tracker.start()
+        advanceTimeBy(10_000)
+        assertEquals(1, f.fake.infoCalls)
+        f.skew = 0
+        advanceTimeBy(70_000)
+        assertEquals(2, f.fake.infoCalls)
+        f.tracker.stop()
+    }
+
+    @Test fun lifetimeZeroStillWaitsFiveMinutes() = runTest {
+        val r = Rig(this)
+        r.notes(mature, 1); r.word(1, "a")
+        r.settings.update { it.copy(lifetimeSeconds = 0) }
+        r.tracker.start()
+        advanceTimeBy(10_000)
+        val first = r.store.refresh("1")!!.refreshedAt
+        advanceTimeBy(250_000)
+        assertEquals(first, r.store.refresh("1")!!.refreshedAt)
+        advanceTimeBy(100_000)
+        assertTrue(r.store.refresh("1")!!.refreshedAt > first)
+        r.tracker.stop()
+    }
+
+    @Test fun theLoopRestartsAfterAnExceptionInTheSettingsFlow() = runTest {
+        var broken = true
+        val r = Rig(this, settingsStore = { real ->
+            object : DataStore<Preferences> {
+                override val data = flow<Preferences> {
+                    if (broken) { broken = false; throw IOException("corrupt") }
+                    emitAll(real.data)
+                }
+                override suspend fun updateData(transform: suspend (Preferences) -> Preferences) = real.updateData(transform)
+            }
+        })
+        r.notes(mature, 1); r.word(1, "a")
+        r.tracker.start()
+        advanceTimeBy(10_000)
+        assertTrue(r.logged.isNotEmpty())
+        assertNull(r.store.refresh("1"))
+        advanceTimeBy(70_000)
+        assertNotNull(r.store.refresh("1"))
+        r.tracker.stop()
+    }
+
+    @Test fun refreshNowWaitsForTheStartupGate() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val r = Rig(this, awaitReady = gate::await)
+        r.notes(mature, 1); r.word(1, "a")
+        val d = async { r.tracker.refreshNow() }
+        advanceTimeBy(5_000)
+        assertTrue(r.fake.calls.isEmpty())
+        gate.complete(Unit)
+        assertTrue(d.await().isSuccess)
+        r.notes("q", 5)
+        val c = async { r.tracker.count("q") }
+        assertEquals(1, c.await().getOrThrow())
     }
 }

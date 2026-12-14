@@ -151,4 +151,9 @@ class StatusScreenTest {
         rule.onNodeWithText("Refreshing…").performScrollTo().assertIsNotEnabled()
         rule.onAllNodesWithText("Refresh now").assertCountEquals(0)
     }
+
+    @Test fun trackingCardShowsWhyItCantRefresh() {
+        showTracking(null, TrackerState(unavailable = "Anki is not connected"))
+        rule.onNodeWithText("Anki is not connected").performScrollTo().assertExists()
+    }
 }

@@ -23,4 +23,16 @@ class HtmlTextTest {
         assertEquals("a\nb", htmlToPlain("a<hr>b"))
         assertEquals("one\ntwo", htmlToPlain("<div>one</div><hr><div>two</div>"))
     }
+
+    @Test fun latin1LetterEntitiesAreDecoded() {
+        assertEquals("Häuser Köln Müller Straße", htmlToPlain("H&auml;user K&ouml;ln M&uuml;ller Stra&szlig;e"))
+        assertEquals("ÄÖÜ", htmlToPlain("&Auml;&Ouml;&Uuml;"))
+        assertEquals("café à là Ça été garçon", htmlToPlain("caf&eacute; &agrave; l&agrave; &Ccedil;a &eacute;t&eacute; gar&ccedil;on"))
+        assertEquals("señor niño ñ", htmlToPlain("se&ntilde;or ni&ntilde;o &ntilde;"))
+        assertEquals("è ò ì ù É", htmlToPlain("&egrave; &ograve; &igrave; &ugrave; &Eacute;"))
+    }
+
+    @Test fun unknownEntitiesStayAsTheyWere() {
+        assertEquals("&bogus; &amp", htmlToPlain("&bogus; &amp"))
+    }
 }

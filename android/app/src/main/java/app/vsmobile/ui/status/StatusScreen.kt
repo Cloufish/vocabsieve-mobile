@@ -245,6 +245,7 @@ private fun TrackingCard(refresh: AnkiRefresh?, tracker: TrackerState, now: Long
             Text("${refresh.matureNotes} mature · ${refresh.youngNotes} young notes")
             InfoRow("Last refreshed", relativeAge(refresh.refreshedAt, now))
         }
+        tracker.unavailable?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         tracker.error?.let { Text(it, color = StatusRed, style = MaterialTheme.typography.bodySmall) }
         Button(onClick = onRefresh, enabled = !tracker.refreshing) { Text(if (tracker.refreshing) "Refreshing…" else "Refresh now") }
     }

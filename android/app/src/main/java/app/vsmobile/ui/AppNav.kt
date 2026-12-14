@@ -295,7 +295,7 @@ fun AppNav(container: AppContainer) {
                     onRetryOutbox = { scope.launch { container.outbox.retryNow() } },
                     refresh = trackingRefresh,
                     tracker = trackerState,
-                    onRefreshTracking = { scope.launch { container.ankiTracker.refreshNow() } },
+                    onRefreshTracking = { container.appScope.launch { container.ankiTracker.refreshNow() } },
                     onOpenInAnki = { nid ->
                         scope.launch {
                             container.ankiConnect.guiBrowse("nid:$nid").onFailure { showMessage("Couldn't open AnkiDroid: ${it.message}") }

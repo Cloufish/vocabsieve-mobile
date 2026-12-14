@@ -18,13 +18,29 @@ fun matchFor(model: String, fieldNames: Set<String>, chosen: Map<String, FieldMa
     return FieldMatch(resolve(c?.word, WORD_FIELDS), resolve(c?.context, CONTEXT_FIELDS))
 }
 
-private val SOUND = Regex("\\[sound:[^\\]]*]")
-private val CLOZE = Regex("\\{\\{c\\d+::(.*?)(?:::.*?)?}}", RegexOption.DOT_MATCHES_ALL)
+// Braces are escaped on purpose: Android's ICU regex engine rejects an unescaped } (the JVM accepts it), and the
+// pattern would then fail at class initialisation on the phone only.
+private val SOUND = Regex("\\[sound:[^\\]]*\\]")
+
+/** An innermost cloze: its body holds no further "{{". Group 1 is the answer, an optional ::hint follows. */
+private val CLOZE = Regex("\\{\\{c\\d+::((?:(?!\\{\\{)[\\s\\S])*?)(?:::(?:(?!\\{\\{)[\\s\\S])*?)?\\}\\}")
+private const val MAX_CLOZE_DEPTH = 10
 private val TAG = Regex("<[^>]*>")
 
 /** Plain text of a note field: sounds dropped, clozes reduced to their answer, every tag a word break, entities decoded. */
 internal fun cleanField(html: String): String =
-    htmlToPlain(TAG.replace(CLOZE.replace(SOUND.replace(html, " "), "$1")) { " ${it.value} " })
+    htmlToPlain(TAG.replace(unCloze(SOUND.replace(html, " "))) { " ${it.value} " })
+
+/** Replaces clozes by their answers, innermost first so nested ones work; bounded, so odd input can't loop. */
+private fun unCloze(text: String): String {
+    var s = text
+    repeat(MAX_CLOZE_DEPTH) {
+        val next = CLOZE.replace(s, "$1")
+        if (next == s) return s
+        s = next
+    }
+    return s
+}
 
 /**
  * Adds one chunk of [notes] to [into]: the word as target, and each distinct other word of the context once per note.
