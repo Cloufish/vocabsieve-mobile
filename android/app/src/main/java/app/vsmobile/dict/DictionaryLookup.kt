@@ -1,5 +1,6 @@
 package app.vsmobile.dict
 
+import app.vsmobile.lang.ConjugationRules
 import app.vsmobile.lang.LanguageInfo
 import app.vsmobile.lang.LemmaPolicy
 import app.vsmobile.lang.Lemmatizer
@@ -15,6 +16,8 @@ import kotlinx.coroutines.coroutineScope
 
 class DictionaryLookup(
     private val sources: suspend () -> Map<String, DictionarySource>,
+    /** The user's conjugation rules for a language. */
+    private val conjugations: suspend (lang: String) -> ConjugationRules? = { null },
 ) {
     /**
      * One result per name, in group order; the sources run concurrently. [language] and [translateTo] are the active
@@ -52,13 +55,23 @@ class DictionaryLookup(
                 if (normalized.isEmpty() || !useLemma || p == LemmaPolicy.ORIGINAL_ONLY || !language.hasSeparableVerbs) emptyList()
                 else SeparableVerbs.candidates(normalized, sentenceTokens, lemmasOf)
         }
-        names.map { name ->
+        val results = names.map { name ->
             val p = policyFor(name)
             async {
                 val source = available[name] ?: return@async LookupResult.NotInstalled(name)
                 val forms = formsByPolicy.getValue(p)
                 lookupFirst(source, if (source.usesSeparableCandidates) (listOfNotNull(own) + separableByPolicy.getValue(p) + forms).distinct() else forms, lang)
             }
+        }.awaitAll()
+        // Last resort: no imported dictionary knows the word. The rules' guesses are tried in them, where a guess counts only
+        // as a headword; the other policies asked for one certain form. Wiktionary doesn't count: it lists inflected forms too.
+        val known = results.indices.any { results[it] is LookupResult.Found && available[names[it]]?.isLocal == true }
+        val guesses = if (known || !useLemma || normalized.isEmpty()) emptyList() else conjugations(language.code)?.candidates(normalized).orEmpty()
+        if (guesses.isEmpty()) return@coroutineScope results
+        names.mapIndexed { i, name ->
+            val source = available[name]
+            val guessing = policyFor(name) == LemmaPolicy.LEMMA_FIRST || policyFor(name) == LemmaPolicy.ORIGINAL_FIRST
+            async { if (source?.isLocal == true && guessing && results[i] is LookupResult.NotFound) lookupFirst(source, guesses, lang) else results[i] }
         }.awaitAll()
     }
 

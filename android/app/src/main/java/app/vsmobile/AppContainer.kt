@@ -37,6 +37,7 @@ import app.vsmobile.dict.DictionaryLookup
 import app.vsmobile.dict.HttpUrlGet
 import app.vsmobile.dict.LingvaSource
 import app.vsmobile.dict.WiktionarySource
+import app.vsmobile.lang.Conjugations
 import app.vsmobile.lang.LemmatizerRegistry
 import app.vsmobile.settings.InterfaceSettings
 import app.vsmobile.settings.MiningSettings
@@ -112,6 +113,7 @@ class AppContainer(context: Context) {
     val statusMonitor = StatusMonitor(anki, ankiSettings, appScope, awaitReady = ready::await)
     val miningSettings = MiningSettings(dataStore).also { it.track(appScope) }
     val processingSettings = ProcessingSettings(dataStore)
+    val conjugations = Conjugations(File(appContext.filesDir, "conjugations"))
     val lemmatizers: LemmatizerRegistry = LemmatizerRegistry(openAsset = { appContext.assets.open(it) })
 
     init {
@@ -128,7 +130,7 @@ class AppContainer(context: Context) {
         listOf(WiktionarySource(httpGet), LingvaSource(httpGet, miningSettings::lingvaUrlNow)),
         database.dictDao(),
     )
-    val dictionaryLookup = DictionaryLookup(dictionaryRegistry::sources)
+    val dictionaryLookup = DictionaryLookup(dictionaryRegistry::sources, conjugations::rules)
     private val httpStream = HttpUrlStream()
     val frequencyLists = FrequencyLists(database, httpStream)
     val pronunciationLookup = PronunciationLookup(

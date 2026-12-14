@@ -287,6 +287,7 @@ fun AppNav(container: AppContainer) {
                         container.importManager, container.database.dictDao(), container.frequencyLists,
                         activeLang = { container.profileStore.active.first().lang },
                         appScope = container.appScope,
+                        conjugations = container.conjugations,
                         onFreqDeleted = { name -> if (container.miningSettings.prefs.first().freqList == name) container.miningSettings.setFreqList(null) },
                     ) {
                         container.miningSettings.prefs.first().let { it.group1 to it.group2 }

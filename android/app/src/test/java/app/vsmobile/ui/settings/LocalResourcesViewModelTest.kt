@@ -64,6 +64,21 @@ class LocalResourcesViewModelTest {
         assertTrue(v.freqLists.first().isEmpty())
     }
 
+    @Test fun conjugationsPickedAmongDictionariesAreImportedAsRules() = runBlocking<Unit> {
+        val dir = java.nio.file.Files.createTempDirectory("conj").toFile()
+        val c = app.vsmobile.lang.Conjugations(dir)
+        val v = LocalResourcesViewModel(vm.manager, db.dictDao(), BUILT_IN_NAMES, activeLang = { "de" }, conjugations = c)
+        assertEquals(null, v.conjugationRules.first())
+        val file = PickedFile("conjugations.json") { ByteArrayInputStream("[{\"inflected\": \"te\", \"dict\": [\"en\"]}]".toByteArray()) }
+        v.onPicked(listOf(file))
+        assertEquals(null, v.dialog.value)
+        assertEquals("Imported 1 rule", v.conjugationMessage.value)
+        assertEquals(1, v.conjugationRules.first())
+        v.onPicked(listOf(file, PickedFile("my.csv") { ByteArrayInputStream("a,b\n".toByteArray()) }))
+        assertEquals(listOf("my.csv"), v.dialog.value!!.rows.flatMap { it.plan.files })
+        dir.deleteRecursively()
+    }
+
     private fun plan(name: String, entries: List<DictEntry> = listOf(DictEntry("a", "<p>x</p>")), failAt: Int = -1) =
         ImportPlan("fake", { FakeParser(entries, failAt) }, listOf("$name.txt"), name)
 

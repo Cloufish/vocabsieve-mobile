@@ -31,6 +31,9 @@ interface DictionarySource {
 
     /** False for sources (translators) that return something for any string, so bogus separable terms must not be tried. */
     val usesSeparableCandidates: Boolean get() = true
+
+    /** True for imported dictionaries: asking costs nothing, so every guess of the conjugation rules can be tried. */
+    val isLocal: Boolean get() = false
 }
 
 data class HttpResponse(val code: Int, val body: String)

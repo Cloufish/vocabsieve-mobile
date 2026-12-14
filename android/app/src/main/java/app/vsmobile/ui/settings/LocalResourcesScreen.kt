@@ -72,6 +72,12 @@ fun LocalResourcesScreen(vm: LocalResourcesViewModel, languageName: String, modi
         if (uri != null) scope.launch { vm.importFreq(pickedFile(context, uri)) }
     }
 
+    val conjugationRules by vm.conjugationRules.collectAsStateWithLifecycle(initialValue = null)
+    val conjugationMessage by vm.conjugationMessage.collectAsStateWithLifecycle()
+    val conjugationPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch { vm.importConjugations(pickedFile(context, uri)) }
+    }
+
     Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Button(onClick = { picker.launch(arrayOf("*/*")) }, modifier = Modifier.testTag("import-button")) { Text("Import dictionary…") }
 
@@ -98,6 +104,19 @@ fun LocalResourcesScreen(vm: LocalResourcesViewModel, languageName: String, modi
                 TextButton(onClick = { vm.requestDelete(d) }, modifier = Modifier.testTag("delete-${d.name}")) { Text("Delete") }
             }
         }
+
+        HorizontalDivider()
+        Text("Conjugations for $languageName", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "A Migaku conjugations.json. Used when a word isn't found in your imported dictionaries: its possible base forms are looked up too.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(conjugationRules?.let { "$it rules" } ?: "None yet", Modifier.weight(1f).testTag("conjugation-count"), style = MaterialTheme.typography.bodySmall)
+            if (conjugationRules != null) TextButton(onClick = vm::launchDeleteConjugations, modifier = Modifier.testTag("conjugation-delete")) { Text("Delete") }
+            OutlinedButton(onClick = { conjugationPicker.launch(arrayOf("*/*")) }, modifier = Modifier.testTag("conjugation-import")) { Text("Import…") }
+        }
+        conjugationMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
 
         HorizontalDivider()
         Text("Frequency lists", style = MaterialTheme.typography.titleMedium)

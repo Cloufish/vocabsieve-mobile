@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import app.vsmobile.data.DictDao
 import app.vsmobile.data.DictionaryEntity
 import app.vsmobile.data.FreqList
+import app.vsmobile.lang.Conjugations
 import app.vsmobile.freq.FrequencyLists
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -58,6 +60,7 @@ class LocalResourcesViewModel(
     /** Called with the name of a list just deleted, so a profile that had chosen it can let go of it. */
     private val onFreqDeleted: suspend (String) -> Unit = {},
     /** Frequency imports and downloads run here (like dictionary imports) so leaving the screen does not cancel them. */
+    private val conjugations: Conjugations? = null,
     private val appScope: kotlinx.coroutines.CoroutineScope? = null,
 ) : ViewModel() {
     val installed = dao.observeComplete()
@@ -80,11 +83,31 @@ class LocalResourcesViewModel(
     private val _freqBusy = MutableStateFlow(false)
     val freqBusy: StateFlow<Boolean> = _freqBusy.asStateFlow()
 
+    /** The active profile's language and the number of its imported conjugation rules, null for none. */
+    val conjugationRules: Flow<Int?> = conjugations?.let { c -> c.version.map { c.rules(activeLang())?.rules?.size } } ?: emptyFlow()
+
+    private val _conjugationMessage = MutableStateFlow<String?>(null)
+    val conjugationMessage: StateFlow<String?> = _conjugationMessage.asStateFlow()
+
+    suspend fun importConjugations(file: PickedFile) {
+        val c = conjugations ?: return
+        _conjugationMessage.value = c.import(activeLang(), file.open).fold({ n -> if (n == 1) "Imported 1 rule" else "Imported $n rules" }, { "${file.name}: ${it.message ?: "couldn't read the file"}" })
+    }
+
+    fun launchDeleteConjugations() {
+        viewModelScope.launch { conjugations?.delete(activeLang()); _conjugationMessage.value = null }
+    }
+
     private var picked: Map<String, PickedFile> = emptyMap()
     private val confirmLock = Mutex()
 
-    /** Detects dictionaries among [files], peeks each one's own name off the main thread, and opens the dialog. */
-    suspend fun onPicked(files: List<PickedFile>) {
+    /** Detects dictionaries among the files, peeks each one's own name off the main thread, and opens the dialog. */
+    suspend fun onPicked(all: List<PickedFile>) {
+        // Picked among the dictionaries, it still is no dictionary.
+        val rules = all.firstOrNull { conjugations != null && it.name.equals("conjugations.json", ignoreCase = true) }
+        if (rules != null) importConjugations(rules)
+        val files = all.filter { it !== rules }
+        if (files.isEmpty()) return
         val seen = HashSet<String>()
         val unique = files.filter { seen.add(it.name.lowercase()) }
         val duplicates = files.filter { it !in unique }.map { "${it.name} (duplicate name)" }
@@ -208,9 +231,10 @@ class LocalResourcesViewModel(
         private val activeLang: suspend () -> String = { "de" },
         private val onFreqDeleted: suspend (String) -> Unit = {},
         private val appScope: kotlinx.coroutines.CoroutineScope? = null,
+        private val conjugations: Conjugations? = null,
         private val groupNames: suspend () -> Pair<List<String>, List<String>>,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T = LocalResourcesViewModel(manager, dao, groupNames = groupNames, frequencyLists = frequencyLists, activeLang = activeLang, onFreqDeleted = onFreqDeleted, appScope = appScope) as T
+        override fun <T : ViewModel> create(modelClass: Class<T>): T = LocalResourcesViewModel(manager, dao, groupNames = groupNames, frequencyLists = frequencyLists, activeLang = activeLang, onFreqDeleted = onFreqDeleted, conjugations = conjugations, appScope = appScope) as T
     }
 }

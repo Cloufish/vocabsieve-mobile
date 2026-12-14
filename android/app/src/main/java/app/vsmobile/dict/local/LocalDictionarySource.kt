@@ -14,6 +14,8 @@ class LocalDictionarySource(
     private val dictId: Long,
     private val dao: DictDao,
 ) : DictionarySource {
+    override val isLocal = true
+
     override suspend fun lookup(term: String, lang: LookupLang): LookupResult {
         val rows = try {
             dao.entries(dictId, term.trim().lowercase(Locale.ROOT))
