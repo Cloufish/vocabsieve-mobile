@@ -14,7 +14,11 @@ import java.util.zip.GZIPInputStream
  * of MB for a HashMap of Strings) the decompressed bytes are kept as one array with an IntArray of
  * line offsets, and looked up by binary search.
  */
-class Lemmatizer(private val load: () -> InputStream) {
+class Lemmatizer(
+    /** Reorders the lemmas of a form, likeliest first; gets the form as written. */
+    private val order: (word: String, lemmas: List<String>) -> List<String> = { _, l -> l },
+    private val load: () -> InputStream,
+) {
     private class Table(val data: ByteArray, val starts: IntArray) {
         /** Sorted 64-bit hashes of every distinct lemma; built on first use by [isLemma]. */
         @Volatile var lemmaHashes: LongArray? = null
@@ -70,10 +74,11 @@ class Lemmatizer(private val load: () -> InputStream) {
         return h
     }
 
-    suspend fun lemmas(word: String): List<String> {
-        val t = table ?: mutex.withLock {
-            table ?: withContext(Dispatchers.IO) { read() }.also { table = it }
-        }
+    /** The lemmas of [word], case ignored, in the order the language prefers. Empty when the table doesn't know it. */
+    suspend fun lemmas(word: String): List<String> = order(word, tableLemmas(word))
+
+    private suspend fun tableLemmas(word: String): List<String> {
+        val t = loaded()
         val q = word.lowercase(Locale.ROOT).toByteArray(Charsets.UTF_8)
         if (q.isEmpty()) return emptyList()
         var lo = 0

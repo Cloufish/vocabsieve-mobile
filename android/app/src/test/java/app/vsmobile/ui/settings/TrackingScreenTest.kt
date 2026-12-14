@@ -440,9 +440,10 @@ class TrackingScreenTest {
         }
         rule.waitUntil(5_000) { calls.get() >= 4 }
         rule.runOnUiThread { owner.registry.currentState = androidx.lifecycle.Lifecycle.State.CREATED }
-        Thread.sleep(200)
+        rule.waitForIdle()
         val atStop = calls.get()
-        Thread.sleep(500)
+        // Ten retry delays on the clock that delay() runs on.
+        repeat(10) { rule.mainClock.advanceTimeBy(60); Thread.sleep(10); rule.waitForIdle() }
         assertEquals(atStop, calls.get())
         rule.runOnUiThread { owner.registry.currentState = androidx.lifecycle.Lifecycle.State.STARTED }
         rule.waitUntil(5_000) { calls.get() > atStop }

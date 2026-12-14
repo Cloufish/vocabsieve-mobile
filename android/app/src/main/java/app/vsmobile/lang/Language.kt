@@ -55,7 +55,7 @@ class LemmatizerRegistry(private val openAsset: (name: String) -> java.io.InputS
     fun forLanguage(code: String): Lemmatizer? {
         cache[code]?.let { return it }
         val made = when (val src = languageInfo(code).lemmaSource) {
-            is LemmaSource.Bundled -> Lemmatizer { openAsset(src.asset) }
+            is LemmaSource.Bundled -> if (code == "de") Lemmatizer(::germanLemmaOrder) { openAsset(src.asset) } else Lemmatizer { openAsset(src.asset) }
             LemmaSource.None -> null
         } ?: return null
         cache[code] = made

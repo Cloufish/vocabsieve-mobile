@@ -59,12 +59,29 @@ class WordKeysTest {
         "kann" to "können", "besser" to "gut", "Weg" to "weg", "weg" to "weg",
     )
 
-
     @Test fun germanParticiplesCountUnderTheirVerb() = check(
         "de",
         "gemacht" to "machen", "gesagt" to "sagen", "angerufen" to "anrufen", "verkauft" to "verkaufen",
         "gegangen" to "gehen", "organisiert" to "organisieren", "wahrgenommen" to "wahrnehmen", "Gemacht" to "machen",
         "gedacht" to "denken", "gerannt" to "rennen", "gestanden" to "stehen",
+    )
+
+    @Test fun germanFormsWithSeveralVerbsGetTheLikelyOne() = check(
+        "de",
+        "gefällt" to "gefallen", "Gefällt" to "gefallen", "gefallen" to "gefallen", "verbracht" to "verbringen",
+        "verbrachte" to "verbringen", "erbracht" to "erbringen", "erkannte" to "erkennen", "zugehört" to "zuhören",
+        "gelobt" to "loben", "gereicht" to "reichen", "vermißt" to "vermissen", "überdacht" to "überdenken",
+        "dachte" to "denken", "Dachte" to "denken", "dachten" to "denken", "gelangt" to "gelangen", "gelangen" to "gelangen",
+        "schaltet" to "schalten", "schwor" to "schwören", "maß" to "messen", "fällt" to "fallen",
+    )
+
+    @Test fun germanLowercaseWordsAreNotNouns() = check(
+        "de",
+        "brauche" to "brauchen", "spiele" to "spielen", "Spiele" to "spiel", "schlage" to "schlagen", "taten" to "tun",
+        "Taten" to "tat", "gaben" to "geben", "lagen" to "liegen", "Schritte" to "schritt", "Angriffe" to "angriff",
+        "Wände" to "wand", "Waren" to "sein", "Würden" to "werden", "verrückte" to "verrückt", "bestimmten" to "bestimmt",
+        "einige" to "einige", "anderen" to "ander", "kleinen" to "klein", "Kleinen" to "klein", "Wunder" to "wunder",
+        "Maß" to "maß", "Liebe" to "liebe",
     )
 
     @Test fun germanWordsThatAreNotParticiplesStay() = check(
@@ -84,7 +101,6 @@ class WordKeysTest {
 
     @Test fun russianLemmaChoice() = check("ru", "дом" to "дом", "дома" to "дом")
 
-
     @Test fun plainLemmaKeepsACapitalisedLemma() = runBlocking {
         val l = registry.forLanguage("de")!!
         assertEquals("Haus", l.plainLemma("Haus"))
@@ -92,6 +108,9 @@ class WordKeysTest {
         assertEquals("Frage", l.plainLemma("Frage"))
         assertEquals("wissen", l.plainLemma("weiß"))
         assertEquals("laufen", l.plainLemma("läuft"))
+        assertEquals("brauchen", l.plainLemma("brauche"))
+        assertEquals("denken", l.plainLemma("dachte"))
+        assertEquals("gefallen", l.plainLemma("gefällt"))
     }
 
     @Test fun isLemmaIsCaseSensitive() = runBlocking {

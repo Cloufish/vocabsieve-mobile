@@ -1,18 +1,11 @@
 package app.vsmobile.tracking
 
+import app.vsmobile.lang.GERMAN_OWN_PARTICIPLES
+
 /**
  * German past participles ("gemacht") are listed as lemmas in the table, so the "word is a lemma" rule would keep
  * them apart from their verb ("machen"). [germanParticipleKey] finds the verb. No Android types here.
  */
-
-private val DIRECT = mapOf(
-    "gedacht" to "denken", "gelangt" to "gelangen", "gerannt" to "rennen",
-    "geleitet" to "leiten", "geschworen" to "schwören", "gestanden" to "stehen",
-)
-
-private val EXCEPTIONS = setOf(
-    "bekannt", "beliebt", "bereit", "bestimmt", "gewohnt", "verrückt", "verwandt", "gesamt", "verschieden", "angemessen",
-)
 
 private const val SEP = "ab an auf aus bei da dar durch ein fort fest frei her hin heraus hinaus herein hinein herum " +
     "hinzu kennen los mit nach nieder statt teil um vor voraus vorbei weg weiter wieder zu zurück zusammen hierher " +
@@ -32,8 +25,7 @@ internal val PARTICIPLE_SHAPE = Regex(
  * when it is not a participle. [lemmas] returns the table's lemmas of a form.
  */
 internal suspend fun germanParticipleKey(c: String, lemmas: suspend (String) -> List<String>): String {
-    DIRECT[c]?.let { return it }
-    if (c in EXCEPTIONS) return c
+    if (c in GERMAN_OWN_PARTICIPLES) return c
     if (!PARTICIPLE_SHAPE.matches(c)) return c
     if (c.endsWith("en")) {
         val stem = c.dropLast(2)
