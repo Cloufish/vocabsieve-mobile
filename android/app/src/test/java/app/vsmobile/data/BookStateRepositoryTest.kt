@@ -101,4 +101,18 @@ class BookStateRepositoryTest {
         repo.markFinished("never", false, "c0")
         assertNull(repo.load("never"))
     }
+
+    @Test fun favouritesAddTwiceRemoveTwiceAndSeveralAtOnce() = runTest {
+        assertEquals(emptySet<String>(), repo.favouriteIds().first())
+        repo.setFavourite(listOf("a"), true)
+        repo.setFavourite(listOf("a"), true)
+        assertEquals(setOf("a"), repo.favouriteIds().first())
+        repo.setFavourite(listOf("b", "c", "a"), true)
+        assertEquals(setOf("a", "b", "c"), repo.favouriteIds().first())
+        repo.setFavourite(listOf("a"), false)
+        repo.setFavourite(listOf("a", "zzz"), false)
+        assertEquals(setOf("b", "c"), repo.favouriteIds().first())
+        repo.setFavourite(emptyList(), true)
+        assertEquals(setOf("b", "c"), repo.favouriteIds().first())
+    }
 }

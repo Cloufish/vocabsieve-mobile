@@ -34,9 +34,9 @@ data class Bookmark(
 
 @Database(
     entities = [BookState::class, Bookmark::class, NoteEntity::class, BookPrefs::class, DictionaryEntity::class, DictEntryEntity::class, FreqList::class, FreqWord::class,
-        SeenWord::class, SeenCue::class, LookupRow::class, AnkiWord::class, AnkiRefresh::class,
+        SeenWord::class, SeenCue::class, LookupRow::class, AnkiWord::class, AnkiRefresh::class, Favourite::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 @TypeConverters(NoteStatusConverters::class)
@@ -48,6 +48,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun dictDao(): DictDao
     abstract fun freqDao(): FreqDao
     abstract fun trackingDao(): TrackingDao
+    abstract fun favouriteDao(): FavouriteDao
 }
 
 val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -121,5 +122,11 @@ val MIGRATION_5_6 = object : Migration(5, 6) {
             "CREATE TABLE IF NOT EXISTS `anki_refresh` (`profileId` TEXT NOT NULL, `refreshedAt` INTEGER NOT NULL, `matureNotes` INTEGER NOT NULL, " +
                 "`youngNotes` INTEGER NOT NULL, `source` TEXT NOT NULL, PRIMARY KEY(`profileId`))",
         )
+    }
+}
+
+val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS `favourites` (`bookId` TEXT NOT NULL, `addedAt` INTEGER NOT NULL, PRIMARY KEY(`bookId`))")
     }
 }

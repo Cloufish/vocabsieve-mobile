@@ -121,4 +121,64 @@ class LibraryScannerTest {
         assertEquals(1, r.childrenCalls)
         assertEquals(1, show.childrenCalls)
     }
+
+    @Test fun seriesFolderBecomesACollectionOfItsBooks() {
+        val books = scanLibrary(listOf(root(dir("Die Tribute von Panem",
+            dir("Band 1", file("a.mp3")), dir("Band 2", file("a.mp3")), dir("Band 10", file("a.mp3"))))))
+        assertEquals(3, books.size)
+        for (b in books) {
+            assertEquals("Die Tribute von Panem", b.collection!!.name)
+            assertEquals("content://tree/Audio/Die Tribute von Panem", b.collection!!.id)
+        }
+    }
+
+    @Test fun singleBookFolderAndRootLevelBooksHaveNoCollection() {
+        val books = scanLibrary(listOf(root(dir("Solo", dir("Band 1", file("a.mp3"))), file("loose.mp3"))))
+        assertEquals(2, books.size)
+        assertTrue(books.all { it.collection == null })
+    }
+
+    @Test fun libraryRootIsNeverACollection() {
+        val books = scanLibrary(listOf(root(dir("A", file("a.mp3")), dir("B", file("b.mp3")))))
+        assertTrue(books.all { it.collection == null })
+    }
+
+    @Test fun onlyTheDirectParentCountsAndDeeperBooksDoNotMakeAFolderACollection() {
+        val books = scanLibrary(listOf(root(dir("Autor",
+            dir("Serie", dir("A", file("a.mp3")), dir("B", file("b.mp3"))),
+            dir("Other", dir("Sub", dir("C", file("c.mp3"))))))))
+        assertEquals("Serie", books.first { it.title == "A" }.collection!!.name)
+        assertEquals("Serie", books.first { it.title == "B" }.collection!!.name)
+        assertNull(books.first { it.title == "C" }.collection)
+    }
+
+    @Test fun sameFolderNameUnderTwoRootsGivesTwoCollectionIds() {
+        val r1 = FakeNode("One", listOf(dir("Serie", dir("A", file("a.mp3")), dir("B", file("b.mp3")))), parentUri = "content://t1")
+        val r2 = FakeNode("Two", listOf(dir("Serie", dir("A", file("a.mp3")), dir("B", file("b.mp3")))), parentUri = "content://t2")
+        val ids = scanLibrary(listOf(r1, r2)).mapNotNull { it.collection?.id }.toSet()
+        assertEquals(2, ids.size)
+    }
+
+    @Test fun collectionCoverIsTheFoldersOwnImage() {
+        val books = scanLibrary(listOf(root(dir("Serie", file("cover.jpg"),
+            dir("A", file("a.mp3"), file("cover.png")), dir("B", file("b.mp3"))))))
+        assertEquals("content://tree/Audio/Serie/cover.jpg", books[0].collection!!.coverUri)
+    }
+
+    @Test fun collectionWithoutOwnCoverHasNullCoverUri() {
+        val books = scanLibrary(listOf(root(dir("Serie", dir("A", file("a.mp3")), dir("B", file("b.mp3"))))))
+        assertNull(books[0].collection!!.coverUri)
+    }
+
+    @Test fun collectionsDoNotChangeBookIds() {
+        val books = scanLibrary(listOf(root(dir("Serie", dir("A", file("a.mp3")), dir("B", file("b.mp3"))))))
+        assertEquals(listOf("content://tree/Audio/Serie/A", "content://tree/Audio/Serie/B"), books.map { it.id })
+    }
+
+    @Test fun unreadableSubfolderStillSkipsOnlyItselfAndDoesNotCount() {
+        val bad = FakeNode("Bad", failure = java.io.IOException("x"))
+        val books = scanLibrary(listOf(root(dir("Serie", dir("A", file("a.mp3")), bad))))
+        assertEquals(1, books.size)
+        assertNull(books[0].collection)
+    }
 }

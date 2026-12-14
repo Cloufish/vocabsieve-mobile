@@ -10,6 +10,7 @@ import app.vsmobile.data.MIGRATION_2_3
 import app.vsmobile.data.MIGRATION_3_4
 import app.vsmobile.data.MIGRATION_4_5
 import app.vsmobile.data.MIGRATION_5_6
+import app.vsmobile.data.MIGRATION_6_7
 import app.vsmobile.freq.FrequencyLists
 import app.vsmobile.freq.HttpUrlStream
 import app.vsmobile.pron.ForvoSource
@@ -106,7 +107,7 @@ class AppContainer(context: Context) {
     val httpGet = HttpUrlGet()
     val libraryRepository = LibraryRepository(appContext, playerSettings, ready::await)
     val database = Room.databaseBuilder(appContext, AppDatabase::class.java, "vsmobile.db")
-        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
         .build()
     val dictionaryRegistry = DictionaryRegistry(
         listOf(WiktionarySource(httpGet), LingvaSource(httpGet, miningSettings::lingvaUrlNow)),

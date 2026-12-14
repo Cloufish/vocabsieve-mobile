@@ -9,6 +9,7 @@ class BookStateRepository(
 ) {
     private val states = db.bookStateDao()
     private val bookmarks = db.bookmarkDao()
+    private val favourites = db.favouriteDao()
 
     suspend fun load(bookId: String): BookState? = states.get(bookId)
 
@@ -24,6 +25,10 @@ class BookStateRepository(
     fun allStates(): Flow<Map<String, BookState>> = states.observeAll().map { list -> list.associateBy { it.bookId } }
 
     fun finishedIds(): Flow<Set<String>> = states.observeFinishedIds().map { it.toSet() }
+
+    fun favouriteIds(): Flow<Set<String>> = favourites.observeIds().map { it.toSet() }
+
+    suspend fun setFavourite(bookIds: Collection<String>, favourite: Boolean) = favourites.set(bookIds, favourite, clock())
 
     fun bookmarks(bookId: String): Flow<List<Bookmark>> = bookmarks.observe(bookId)
 
