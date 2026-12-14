@@ -172,7 +172,7 @@ fun LibraryScreen(
                 }
             }
         }
-        if (open != null && openBooks != null) CollectionHeader(open!!.name, onBack = viewModel::closeCollection)
+        if (open != null && openBooks != null) CollectionHeader(open!!.name, onBack = { if (selecting) viewModel.clearSelection() else viewModel.closeCollection() })
         PullToRefreshBox(isRefreshing = refreshing, onRefresh = viewModel::refresh, modifier = Modifier.fillMaxSize()) {
             when {
                 !loaded -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }

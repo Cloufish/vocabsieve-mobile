@@ -226,6 +226,19 @@ class LibraryScreenTest {
         rule.onNode(hasText("Favourites") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).assertIsDisplayed()
     }
 
+    @Test fun theHeadersBackClearsTheSelectionBeforeItClosesTheCollection() {
+        show()
+        rule.onNodeWithText("Die Tribute von Panem").performClick()
+        rule.onNodeWithText(panem[0].title).performTouchInput { longClick() }
+        rule.onNodeWithText("Back").performClick()
+        rule.waitForIdle()
+        assertEquals(emptySet<String>(), vm.selection.value)
+        rule.onNodeWithText(panem[0].title).assertIsDisplayed()
+        rule.onNodeWithText("Back").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Solo Buch").assertIsDisplayed()
+    }
+
     @Test fun closingACollectionReturnsToTheSameScrollPosition() {
         show(books = buecher() + panem)
         rule.onNodeWithTag("library-list").performScrollToNode(hasText("Die Tribute von Panem"))
