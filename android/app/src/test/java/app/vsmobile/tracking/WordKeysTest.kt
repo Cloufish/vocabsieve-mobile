@@ -58,6 +58,27 @@ class WordKeysTest {
         "kann" to "können", "besser" to "gut", "Weg" to "weg", "weg" to "weg",
     )
 
+
+    @Test fun germanParticiplesCountUnderTheirVerb() = check(
+        "de",
+        "gemacht" to "machen", "gesagt" to "sagen", "angerufen" to "anrufen", "verkauft" to "verkaufen",
+        "gegangen" to "gehen", "organisiert" to "organisieren", "wahrgenommen" to "wahrnehmen", "Gemacht" to "machen",
+        "gedacht" to "denken", "gerannt" to "rennen", "gestanden" to "stehen",
+    )
+
+    @Test fun germanWordsThatAreNotParticiplesStay() = check(
+        "de",
+        "verkaufen" to "verkaufen", "verführen" to "verführen", "gehören" to "gehören", "führen" to "führen",
+        "bekannt" to "bekannt", "bestimmt" to "bestimmt", "verschieden" to "verschieden", "gesamt" to "gesamt",
+        "weiß" to "weiß", "sein" to "sein", "sicher" to "sicher", "offen" to "offen", "laut" to "laut",
+        "Haus" to "haus", "Verdacht" to "verdacht",
+    )
+
+    @Test fun otherLanguagesAreNotAffectedByTheParticipleRule() = check("fr", "maison" to "maison", "est" to "être")
+
+    @Test fun participleShapeIsSafeForAndroidRegex() {
+        assertEquals(null, app.vsmobile.RegexLiteralsTest().problem(PARTICIPLE_SHAPE.pattern))
+    }
     @Test fun frenchLemmaChoice() = check("fr", "maison" to "maison", "maisons" to "maison", "est" to "être")
 
     @Test fun russianLemmaChoice() = check("ru", "дом" to "дом", "дома" to "дом")

@@ -13,7 +13,8 @@ open class WordKeys(val language: LanguageInfo, private val lemmatizer: Lemmatiz
     /**
      * The lowercased lemma [word] is counted under; null when it is not a countable word. The lemma is, in order:
      * the word itself when the table lists it as a lemma ("Haus"); its lowercase form when the word is capitalised and
-     * that is a lemma; else the first lemma of the word's forms; else the word.
+     * that is a lemma; else the first lemma of the word's forms; else the word. In German a past participle that the
+     * table lists as a lemma ("gemacht") is counted under its verb ("machen"), see [germanParticipleKey].
      */
     open suspend fun key(word: String): String? {
         var w = normalizeWord(word)
@@ -22,13 +23,16 @@ open class WordKeys(val language: LanguageInfo, private val lemmatizer: Lemmatiz
         val lower = w.lowercase(Locale.ROOT)
         val lemma = when {
             lemmatizer == null -> w
-            lemmatizer.isLemma(w) -> w
-            lower != w && lemmatizer.isLemma(lower) -> lower
+            lemmatizer.isLemma(w) -> if (lower == w) participle(w, lemmatizer) else w
+            lower != w && lemmatizer.isLemma(lower) -> participle(lower, lemmatizer)
             else -> lemmatizer.lemmas(w).firstOrNull() ?: w
         }
         val key = lemma.lowercase(Locale.ROOT)
         return key.takeIf { k -> k.any { it.isLetter() } && k.none { it.isWhitespace() } }
     }
+
+    private suspend fun participle(c: String, l: Lemmatizer): String =
+        if (language.code == "de") germanParticipleKey(c, l::lemmas) else c
 
     /** Keys of every word in [text], repeats included. */
     suspend fun keys(text: String): List<String> =

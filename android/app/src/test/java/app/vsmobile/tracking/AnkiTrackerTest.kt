@@ -140,6 +140,23 @@ class AnkiTrackerTest {
         fun word(id: Long, w: String) { fake.words[id] = w }
     }
 
+    @Test fun dataFromBeforeTheKeyRuleVersionIsRefreshed() = runTest {
+        val r = Rig(this)
+        r.notes(mature, 1); r.word(1, "a")
+        r.tracker.start()
+        advanceTimeBy(10_000)
+        val now = r.store.refresh("1")!!
+        assertTrue(now.source.endsWith("\nkeys:$KEY_RULE_VERSION"))
+        assertEquals("de", sourceLanguage(now.source))
+        val old = now.copy(source = now.source.substringBeforeLast("\nkeys:"))
+        assertEquals("de", sourceLanguage(old.source))
+        r.store.replaceAnki(old, emptyMap())
+        val before = r.fake.count("findNotes")
+        advanceTimeBy(70_000)
+        assertTrue(r.fake.count("findNotes") > before)
+        assertEquals(now.source, r.store.refresh("1")!!.source)
+    }
+
     @Test fun youngExcludesMature() = runTest {
         val r = Rig(this)
         r.notes(mature, 1, 2); r.notes(young, 2, 3)

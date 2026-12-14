@@ -43,12 +43,16 @@ import kotlinx.coroutines.withContext
  */
 data class TrackerState(val refreshing: Boolean = false, val error: String? = null, val unavailable: String? = null)
 
+/** Bump when [WordKeys.key] changes what it counts a word under, so that stored Anki word rows are rebuilt. */
+internal const val KEY_RULE_VERSION = 2
+
 /** Everything a refresh needs, read once so that it never mixes two profiles or two sets of queries. */
 private data class Snapshot(val profile: Profile, val prefs: TrackingPrefs, val ankiEnabled: Boolean) {
     /** Which Anki data these settings ask for; scores and thresholds don't change it. */
     val source: String = buildString {
         append(profile.lang).append('\n').append(prefs.matureQuery).append('\n').append(prefs.youngQuery)
         for ((model, f) in prefs.fields.toSortedMap()) append('\n').append(model).append('\t').append(f.word).append('\t').append(f.context)
+        append("\nkeys:").append(KEY_RULE_VERSION)
     }
 }
 
