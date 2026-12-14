@@ -8,8 +8,9 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -149,7 +150,7 @@ class LibraryScreenTest {
         rule.waitUntil(10_000) { vm.favourites.value == setOf("root/Z") }
         rule.onNodeWithContentDescription("Remove from favourites").assertIsDisplayed()
         rule.onNodeWithText("Favourites").assertIsDisplayed()
-        rule.onNodeWithText("All books").assertIsDisplayed()
+        rule.onNodeWithText("Other books").assertIsDisplayed()
         val titles = rule.onAllNodes(SemanticsMatcher("title") { n ->
             n.config.getOrNull(SemanticsProperties.Text)?.any { it.text == "Zebra" || it.text == "Apfel" } == true
         }).fetchSemanticsNodes().map { n -> n.config[SemanticsProperties.Text].map { it.text }.first { it == "Zebra" || it == "Apfel" } }
@@ -197,6 +198,59 @@ class LibraryScreenTest {
         rule.onNodeWithText("Die Tribute von Panem").assertIsDisplayed()
     }
 
+    private fun buecher(n: Int = 51) = (1..n).map { Book("root/Buch $it", "Buch $it", chapters(), null) }
+    private fun star(id: String, on: Boolean = true) { rule.runOnUiThread { vm.setFavourite(id, on) }; rule.waitUntil(10_000) { (id in vm.favourites.value) == on }; rule.waitForIdle() }
+
+    @Test fun starringABookFarDownStillShowsTheFavouritesSectionAtTheTop() {
+        show(books = buecher())
+        star("root/Buch 40")
+        rule.onNode(hasText("Favourites") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).assertIsDisplayed()
+        rule.onNodeWithText("Buch 40").assertIsDisplayed()
+    }
+
+    @Test fun starringWhileScrolledDoesNotJumpToTheTop() {
+        show(books = buecher())
+        rule.onNodeWithTag("library-list").performScrollToIndex(37)
+        star("root/Buch 38"); star("root/Buch 39"); star("root/Buch 37")
+        rule.onAllNodesWithText("Buch 1").assertCountEquals(0)
+        rule.onAllNodesWithText("Buch 2").assertCountEquals(0)
+    }
+
+    @Test fun starringInsideACollectionAndGoingBackShowsTheNewFavouriteAtTheTop() {
+        val anfang = CollectionRef("root/Anfang", "Anfang", null)
+        show(books = buecher() + (1..3).map { Book("root/Anfang/Teil $it", "Teil $it", chapters(), null, anfang) })
+        rule.onNodeWithText("Anfang").performClick()
+        star("root/Anfang/Teil 3")
+        back()
+        rule.onNodeWithText("Teil 3").assertIsDisplayed()
+        rule.onNode(hasText("Favourites") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).assertIsDisplayed()
+    }
+
+    @Test fun closingACollectionReturnsToTheSameScrollPosition() {
+        show(books = buecher() + panem)
+        rule.onNodeWithTag("library-list").performScrollToNode(hasText("Die Tribute von Panem"))
+        rule.onNodeWithText("Die Tribute von Panem").performClick()
+        back()
+        rule.onNodeWithText("Die Tribute von Panem").assertIsDisplayed()
+        rule.onAllNodesWithText("Buch 1").assertCountEquals(0)
+    }
+
+    @Test fun theMainScrollPositionSurvivesARotation() {
+        val restoration = StateRestorationTester(rule)
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val player = PlayerSettings(PreferenceDataStoreFactory.create(produceFile = { file }))
+        repo = LibraryRepository(ctx, player)
+        vm = LibraryViewModel(repo, player, BookStateRepository(db), emptyFlow())
+        restoration.setContent { LibraryScreen(vm, onOpenBook = {}, onMessage = {}) }
+        rule.waitUntil(10_000) { vm.loaded.value }
+        repo.publish(buecher())
+        rule.waitUntil(10_000) { vm.books.value.isNotEmpty() }
+        rule.onNodeWithTag("library-list").performScrollToIndex(30)
+        rule.onNodeWithText("Buch 31").assertIsDisplayed()
+        restoration.emulateSavedInstanceStateRestore()
+        rule.onNodeWithText("Buch 31").assertIsDisplayed()
+    }
+
     @Test fun theOpenCollectionAndTheScrollPositionSurviveARotation() {
         val restoration = StateRestorationTester(rule)
         val ctx = ApplicationProvider.getApplicationContext<Context>()
@@ -210,7 +264,7 @@ class LibraryScreenTest {
         rule.waitUntil(10_000) { vm.books.value.isNotEmpty() }
         rule.onNodeWithText("Serie").performClick()
         rule.onNodeWithText("Teil 1").assertIsDisplayed()
-        rule.onNode(hasScrollAction()).performScrollToIndex(30)
+        rule.onNodeWithTag("library-list").performScrollToIndex(30)
         rule.onNodeWithText("Teil 31").assertIsDisplayed()
         restoration.emulateSavedInstanceStateRestore()
         rule.onNodeWithText("Teil 31").assertIsDisplayed()

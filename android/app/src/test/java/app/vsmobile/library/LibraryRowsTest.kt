@@ -33,6 +33,7 @@ class LibraryRowsTest {
         val c = (rows[1] as LibraryRow.CollectionItem).collection
         assertEquals(3, c.books.size)
         assertTrue((rows[0] as LibraryRow.BookItem).favourite)
+        assertTrue((rows[0] as LibraryRow.BookItem).showCollection)
     }
 
     @Test fun notGroupedListsFavouritesFirstThenRestWithCollectionFlag() {
@@ -72,6 +73,12 @@ class LibraryRowsTest {
         assertEquals("cover-of-Band 1", c.coverUri)
         val own = collectionsOf(withCover.map { it.copy(collection = it.collection!!.copy(coverUri = "folder")) }).single()
         assertEquals("folder", own.coverUri)
+    }
+
+    @Test fun collectionBooksHasNoDuplicateIds() {
+        val c = BookCollection("root/Panem", "Panem", null, panem + panem[0])
+        assertEquals(3, collectionBooks(c, emptySet()).size)
+        assertEquals(3, collectionBooks(c, setOf(panem[0].id)).size)
     }
 
     @Test fun collectionBooksPutsFavouritesFirstInNaturalOrder() {

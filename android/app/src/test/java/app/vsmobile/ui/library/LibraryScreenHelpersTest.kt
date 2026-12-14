@@ -58,7 +58,11 @@ class LibraryScreenHelpersTest {
         val books = panemBooks()
         assertEquals(listOf("Band 1", "Band 2", "Band 3"), searchBooks(books, "panem").map { it.title })
         assertEquals(listOf("Band 2"), searchBooks(books, "panem 2").map { it.title })
-        assertEquals(listOf("Band 2"), searchBooks(books, "PÄNEM band 2".replace("Ä", "A")).map { it.title })
+        val accented = listOf(Book("a", "K\u00f6nige", emptyList(), null, app.vsmobile.library.CollectionRef("r/c", "Caf\u00e9 S\u00e9rie", null)))
+        assertEquals(1, searchBooks(accented, "KONIGE").size)
+        assertEquals(1, searchBooks(accented, "cafe serie").size)
+        assertEquals(1, searchCollections(app.vsmobile.library.collectionsOf(accented), "CAFE SERIE").size)
+        assertEquals(1, searchBooks(accented, "caf\u00e9 s\u00e9rie k\u00f6nige").size)
     }
 
     @Test fun searchCollectionsMatchesTheNameOnTheSameFolding() {

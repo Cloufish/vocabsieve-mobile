@@ -71,6 +71,10 @@ class LibraryViewModel(
             books.collect { all ->
                 val id = openId.value
                 if (id != null && all.none { it.collection?.id == id }) openId.value = null
+                // Selected books that are gone must not be changed by a later action.
+                val present = all.mapTo(HashSet()) { it.id }
+                val sel = _selection.value
+                if (sel.any { it !in present }) _selection.value = sel.filterTo(HashSet()) { it in present }
             }
         }
         // Initial scan, and a rescan whenever the set of roots changes. The roots are the active profile's, so a
@@ -133,6 +137,8 @@ class LibraryViewModel(
     /** Opening the search (null to text) closes an open collection; typing in it does not. */
     fun setQuery(q: String?) {
         if (q != null && _query.value == null) openId.value = null
+        // The selection was made on the list as it looked; a changed search shows other books.
+        if (q != _query.value) _selection.value = emptySet()
         _query.value = q
     }
 
@@ -216,6 +222,8 @@ internal fun searchCollections(collections: List<BookCollection>, query: String?
     return collections.filter { c -> val t = fold(c.name); words.all { it in t } }
 }
 
+private val combiningMarks = Regex("\\p{M}+")
+
 private fun fold(s: String): String =
     java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFD)
-        .replace(Regex("\\p{M}+"), "").replace('ß'.toString(), "ss").replace('_', ' ')
+        .replace(combiningMarks, "").replace('ß'.toString(), "ss").replace('_', ' ')

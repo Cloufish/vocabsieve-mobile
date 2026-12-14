@@ -33,7 +33,7 @@ fun collectionsOf(books: List<Book>): List<BookCollection> {
 
 /** Books of [c], favourites first; natural order within each group. */
 fun collectionBooks(c: BookCollection, favourites: Set<String>): List<Book> {
-    val sorted = c.books.sortedWith(compareBy(naturalOrder) { it.title })
+    val sorted = c.books.distinctBy { it.id }.sortedWith(compareBy(naturalOrder) { it.title })
     return sorted.filter { it.id in favourites } + sorted.filter { it.id !in favourites }
 }
 
@@ -59,7 +59,7 @@ fun libraryRows(
         for (b in shown) if (b.id !in favourites) add(LibraryRow.BookItem(b, false, b.collection != null))
         return rows
     }
-    for (b in favs) add(LibraryRow.BookItem(b, true, false))
+    for (b in favs) add(LibraryRow.BookItem(b, true, b.collection != null))
     val colls = collectionsOf(shown)
     // Single books and collections interleave in natural order of title / name.
     data class Entry(val sortKey: String, val row: LibraryRow)

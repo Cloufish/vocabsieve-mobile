@@ -102,6 +102,37 @@ class LibraryViewModelTest {
         waitUntil { vm.openCollection.value == null }
     }
 
+    @Test fun selectedBooksThatLeaveTheLibraryLeaveTheSelection() = runBlocking {
+        val vm = makeVm()
+        vm.toggleSelection(panem[0].id); vm.toggleSelection(solo.id)
+        repo.publish(panem)
+        waitUntil { vm.selection.value == setOf(panem[0].id) }
+    }
+
+    @Test fun theSelectionIsClearedWhenTheSearchOpensChangesOrCloses() = runBlocking {
+        val vm = makeVm()
+        vm.toggleSelection(solo.id)
+        vm.setQuery("")
+        assertEquals(emptySet<String>(), vm.selection.value)
+        vm.toggleSelection(solo.id)
+        vm.setQuery("so")
+        assertEquals(emptySet<String>(), vm.selection.value)
+        vm.toggleSelection(solo.id)
+        vm.setQuery("so")
+        assertEquals(setOf(solo.id), vm.selection.value)
+        vm.setQuery(null)
+        assertEquals(emptySet<String>(), vm.selection.value)
+    }
+
+    @Test fun anOpenCollectionUpdatesWhenARescanLeavesTwoOrMoreOfItsBooks() = runBlocking {
+        val vm = makeVm()
+        vm.openCollection(ref.id)
+        waitUntil { vm.openCollection.value != null }
+        repo.publish(panem.take(2) + solo)
+        waitUntil { vm.openCollection.value?.books?.size == 2 }
+        assertEquals(ref.id, vm.openCollection.value!!.id)
+    }
+
     @Test fun toggleCollectionAddsAllThenRemovesAllAndCompletesAPartialSelection() = runBlocking {
         val vm = makeVm()
         val c = app.vsmobile.library.collectionsOf(panem).single()

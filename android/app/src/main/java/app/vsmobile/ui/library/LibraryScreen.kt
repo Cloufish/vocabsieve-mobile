@@ -42,6 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -55,6 +56,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -125,6 +127,12 @@ fun LibraryScreen(
     }
     // The main list and an open collection keep separate scroll positions.
     val listState = rememberLazyListState()
+    // Starring moves keys, and LazyColumn keeps the first visible item by key: pin the position instead, so the new
+    // favourites section is seen and the list does not jump.
+    DisposableEffect(favourites) {
+        listState.requestScrollToItem(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+        onDispose {}
+    }
     // The lost root a pick should replace, or null for a plain add.
     var replacing by remember { mutableStateOf<String?>(null) }
     val picker = rememberRootPicker(
@@ -179,7 +187,11 @@ fun LibraryScreen(
                 }
                 openBooks != null -> {
                     val collectionState = rememberSaveable(open!!.id, saver = LazyListState.Saver) { LazyListState() }
-                    LazyColumn(Modifier.fillMaxSize(), state = collectionState) {
+                    DisposableEffect(favourites) {
+                        collectionState.requestScrollToItem(collectionState.firstVisibleItemIndex, collectionState.firstVisibleItemScrollOffset)
+                        onDispose {}
+                    }
+                    LazyColumn(Modifier.fillMaxSize().testTag("library-list"), state = collectionState) {
                         items(openBooks, key = { it.id }) { book ->
                             val id = book.id
                             val isFavourite = id in favourites
@@ -199,7 +211,7 @@ fun LibraryScreen(
                         }
                     }
                 }
-                else -> LazyColumn(Modifier.fillMaxSize(), state = listState) {
+                else -> LazyColumn(Modifier.fillMaxSize().testTag("library-list"), state = listState) {
                     items(missing, key = { "missing:$it" }) { root ->
                         Column(Modifier.fillMaxWidth().padding(16.dp)) {
                             Text(
@@ -280,7 +292,7 @@ internal sealed interface ListEntry {
     data class Item(val row: LibraryRow) : ListEntry { override val key get() = row.key }
 }
 
-/** "Favourites" above the favourite books, when there are any, and "All books" above the rest that follows them. */
+/** "Favourites" above the favourite books, when there are any, and "Other books" above the rest that follows them. */
 internal fun withHeadings(rows: List<LibraryRow>): List<ListEntry> {
     fun isFavourite(r: LibraryRow) = r is LibraryRow.BookItem && r.favourite
     val firstFavourite = rows.indexOfFirst(::isFavourite)
@@ -289,7 +301,7 @@ internal fun withHeadings(rows: List<LibraryRow>): List<ListEntry> {
     var restHeaded = false
     rows.forEachIndexed { i, r ->
         if (i == firstFavourite) out += ListEntry.Heading("Favourites")
-        else if (i > firstFavourite && !restHeaded && !isFavourite(r)) { out += ListEntry.Heading("All books"); restHeaded = true }
+        else if (i > firstFavourite && !restHeaded && !isFavourite(r)) { out += ListEntry.Heading("Other books"); restHeaded = true }
         out += ListEntry.Item(r)
     }
     return out
