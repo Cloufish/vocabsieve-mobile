@@ -12,7 +12,7 @@ The order of milestones, as the user set it on 2026-12-13.
 | A5 | Profiles and languages (de, fr/es/it/ru packs, ja/zh selection, basic for others) | done |
 | A6 | Remaining settings tabs (General, Processing, Network, Interface, Misc, Player additions), Forvo pronunciation, frequency lists, built-in fr/es/it/ru word forms | done |
 | A7 | Tracking-based word colouring and the Tracking tab | done |
-| A7b | Library: collections from folders, favourites listed first | next (last) |
+| A7b | Library: collections from folders, favourites listed first | done |
 
 ## Requirements recorded for A7b (user request, 2026-12-14)
 

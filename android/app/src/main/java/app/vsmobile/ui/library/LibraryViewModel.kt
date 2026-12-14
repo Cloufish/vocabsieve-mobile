@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import app.vsmobile.data.BookStateRepository
 import app.vsmobile.library.Book
+import app.vsmobile.library.BookCollection
+import app.vsmobile.library.collectionsOf
 import app.vsmobile.library.LibraryRepository
 import app.vsmobile.settings.PlayerSettings
 import kotlinx.coroutines.flow.Flow
@@ -12,11 +14,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 class LibraryViewModel(
     private val repo: LibraryRepository,
@@ -47,7 +52,27 @@ class LibraryViewModel(
     /** Search text; null when the search field is closed. */
     val query: StateFlow<String?> = _query
 
+    /** Ids of starred books. A mark outlives its book, so this can name books that are not in the library right now. */
+    val favourites: StateFlow<Set<String>> =
+        bookStates.favouriteIds().stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+    private val openId = MutableStateFlow<String?>(null)
+    /** The collection shown in place of the list; derived from the books, so a rescan updates or closes it. */
+    val openCollection: StateFlow<BookCollection?> =
+        combine(books, openId) { all, id -> id?.let { wanted -> collectionsOf(all).firstOrNull { it.id == wanted } } }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** Star writes run one after the other, in the order tapped, so a fast double tap ends in the last state asked for. */
+    private val favouriteLock = Mutex()
+
     init {
+        // A collection that a rescan no longer has is left for good, even if it comes back later.
+        viewModelScope.launch {
+            books.collect { all ->
+                val id = openId.value
+                if (id != null && all.none { it.collection?.id == id }) openId.value = null
+            }
+        }
         // Initial scan, and a rescan whenever the set of roots changes. The roots are the active profile's, so a
         // profile switch rescans whenever the new profile's roots differ.
         viewModelScope.launch {
@@ -63,8 +88,38 @@ class LibraryViewModel(
             profileIds.distinctUntilChanged().drop(1).collect {
                 _query.value = null
                 _selection.value = emptySet()
+                openId.value = null
             }
         }
+    }
+
+    /** Opens a collection in place; also closes the search, which may be where it was tapped. */
+    fun openCollection(id: String) {
+        _query.value = null
+        openId.value = id
+    }
+
+    fun closeCollection() { openId.value = null }
+
+    fun setFavourite(bookId: String, favourite: Boolean) = writeFavourites(listOf(bookId), favourite)
+
+    /** Stars or un-stars every selected book, then leaves selection mode. */
+    fun favouriteSelected(favourite: Boolean) {
+        val ids = _selection.value
+        _selection.value = emptySet()
+        writeFavourites(ids, favourite)
+    }
+
+    private fun writeFavourites(ids: Collection<String>, favourite: Boolean) {
+        if (ids.isEmpty()) return
+        viewModelScope.launch { favouriteLock.withLock { bookStates.setFavourite(ids, favourite) } }
+    }
+
+    /** Taps on a collection while selecting: selects all its books, or clears them when all are already selected. */
+    fun toggleCollection(c: BookCollection) {
+        val ids = c.books.map { it.id }
+        val current = _selection.value
+        _selection.value = if (ids.all { it in current }) current - ids.toSet() else current + ids
     }
 
     fun toggleSelection(bookId: String) { _selection.value = toggled(_selection.value, bookId) }
@@ -75,7 +130,11 @@ class LibraryViewModel(
     val downloadCovers: StateFlow<Boolean> =
         settings.prefs.map { it.downloadCovers }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
-    fun setQuery(q: String?) { _query.value = q }
+    /** Opening the search (null to text) closes an open collection; typing in it does not. */
+    fun setQuery(q: String?) {
+        if (q != null && _query.value == null) openId.value = null
+        _query.value = q
+    }
 
     fun clearSelection() { _selection.value = emptySet() }
 
@@ -137,11 +196,24 @@ internal fun filterBooks(books: List<Book>, states: Map<String, app.vsmobile.dat
         LibraryTab.FINISHED -> books.filter { states[it.id]?.finished == true }
     }
 
-/** Books whose title contains every word of [query], ignoring case and accents ("konige" finds "Könige"). */
+private fun searchWords(query: String?): List<String> =
+    query?.let(::fold)?.split(' ')?.filter { it.isNotBlank() }.orEmpty()
+
+/**
+ * Books whose title and collection name together contain every word of [query], ignoring case and accents
+ * ("konige" finds "Könige"; "panem 2" finds "Band 2" of "Die Tribute von Panem").
+ */
 internal fun searchBooks(books: List<Book>, query: String?): List<Book> {
-    val words = query?.let(::fold)?.split(' ')?.filter { it.isNotBlank() }.orEmpty()
+    val words = searchWords(query)
     if (words.isEmpty()) return books
-    return books.filter { b -> val t = fold(b.title); words.all { it in t } }
+    return books.filter { b -> val t = fold(b.title + " " + b.collection?.name.orEmpty()); words.all { it in t } }
+}
+
+/** Collections whose name contains every word of [query]; none for a blank query. */
+internal fun searchCollections(collections: List<BookCollection>, query: String?): List<BookCollection> {
+    val words = searchWords(query)
+    if (words.isEmpty()) return emptyList()
+    return collections.filter { c -> val t = fold(c.name); words.all { it in t } }
 }
 
 private fun fold(s: String): String =

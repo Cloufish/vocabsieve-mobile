@@ -71,6 +71,12 @@ class LibraryRepository(
         }
     }
 
+    /** Replaces the book list without scanning; for tests that need a known library. */
+    internal fun publish(found: List<Book>) {
+        _books.value = found
+        _loaded.value = true
+    }
+
     /** [book] with its first chapter's embedded picture as cover when it has no cover file; resolved lazily, off the scan. */
     suspend fun withEmbeddedCover(book: Book): Book {
         if (book.coverUri != null) return book

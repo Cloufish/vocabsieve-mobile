@@ -31,6 +31,18 @@ class MiscScreenTest {
         rule.onNodeWithText("history of heard words and lookups", substring = true).assertExists()
     }
 
+    @Test fun resetNamesTheFavourites() {
+        show()
+        rule.onNodeWithText("Reset settings").performScrollTo().performClick()
+        rule.onNodeWithText("favourites", substring = true).assertExists()
+    }
+
+    @Test fun deleteNamesTheFavourites() {
+        show()
+        rule.onNodeWithText("Delete all user data").performScrollTo().performClick()
+        rule.onNodeWithText("favourites", substring = true).assertExists()
+    }
+
     @Test fun deleteSaysThatTheHistoryOfWordsGoes() {
         show()
         rule.onNodeWithText("Delete all user data").performScrollTo().performClick()

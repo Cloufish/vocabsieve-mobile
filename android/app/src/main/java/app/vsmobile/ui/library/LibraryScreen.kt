@@ -13,13 +13,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -27,6 +32,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryScrollableTabRow
@@ -48,13 +55,21 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.vsmobile.R
 import app.vsmobile.data.BookState
+import app.vsmobile.library.BookCollection
+import app.vsmobile.library.LibraryRow
+import app.vsmobile.library.collectionBooks
+import app.vsmobile.library.collectionsOf
+import app.vsmobile.library.libraryRows
 import app.vsmobile.library.Book
 import app.vsmobile.library.TranscriptStatus
 import app.vsmobile.library.bookProgress
@@ -81,13 +96,35 @@ fun LibraryScreen(
     val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
     val selection by viewModel.selection.collectAsStateWithLifecycle()
     val states by viewModel.states.collectAsStateWithLifecycle()
+    val favourites by viewModel.favourites.collectAsStateWithLifecycle()
+    val open by viewModel.openCollection.collectAsStateWithLifecycle()
     val downloadCovers by viewModel.downloadCovers.collectAsStateWithLifecycle()
     val query by viewModel.query.collectAsStateWithLifecycle()
-    val searched = searchBooks(books, query)
     var tab by rememberSaveable { mutableStateOf(LibraryTab.ALL) }
+    // The row list is computed once per change of its own inputs, so typing in the search stays smooth.
+    val allCollections = remember(books) { collectionsOf(books) }
+    val searched = remember(books, query) { searchBooks(books, query) }
+    val shown = remember(searched, states, tab) { filterBooks(searched, states, tab) }
+    val counts = remember(searched, states) { LibraryTab.entries.associateWith { filterBooks(searched, states, it).size } }
+    val grouped = tab == LibraryTab.ALL && query.isNullOrBlank()
+    // From all books' collections, never from the search result: their counts and covers must not change with the query.
+    val matching = remember(allCollections, query, tab) {
+        if (tab == LibraryTab.ALL) searchCollections(allCollections, query) else emptyList()
+    }
+    val rows = remember(shown, favourites, grouped, matching) { libraryRows(shown, favourites, grouped, matching) }
+    val entries = remember(rows) { withHeadings(rows) }
+    val openBooks = remember(open, favourites) { open?.let { collectionBooks(it, favourites) } }
     val selecting = selection.isNotEmpty()
-    BackHandler(enabled = selecting) { viewModel.clearSelection() }
-    BackHandler(enabled = !selecting && query != null) { viewModel.setQuery(null) }
+    // Back leaves selection first, then the search, then the open collection.
+    BackHandler(enabled = selecting || query != null || open != null) {
+        when {
+            selecting -> viewModel.clearSelection()
+            query != null -> viewModel.setQuery(null)
+            else -> viewModel.closeCollection()
+        }
+    }
+    // The main list and an open collection keep separate scroll positions.
+    val listState = rememberLazyListState()
     // The lost root a pick should replace, or null for a plain add.
     var replacing by remember { mutableStateOf<String?>(null) }
     val picker = rememberRootPicker(
@@ -99,23 +136,35 @@ fun LibraryScreen(
         if (selecting) {
             SelectionBar(
                 count = selection.size,
-                onAll = { viewModel.selectAll(filterBooks(searched, states, tab).map { it.id }) },
+                onAll = {
+                    viewModel.selectAll(
+                        openBooks?.map { it.id }
+                            ?: rows.flatMap { r ->
+                                when (r) {
+                                    is LibraryRow.BookItem -> listOf(r.book.id)
+                                    is LibraryRow.CollectionItem -> r.collection.books.map { it.id }
+                                }
+                            }.distinct(),
+                    )
+                },
                 onCancel = viewModel::clearSelection,
                 onMarkFinished = { viewModel.markSelected(true) },
                 onMarkUnfinished = { viewModel.markSelected(false) },
+                onFavourite = { viewModel.favouriteSelected(true) },
+                onUnfavourite = { viewModel.favouriteSelected(false) },
             )
-        } else if (loaded && books.isNotEmpty()) {
+        } else if (open == null && loaded && books.isNotEmpty()) {
             PrimaryScrollableTabRow(selectedTabIndex = tab.ordinal, edgePadding = 8.dp) {
                 LibraryTab.entries.forEach { t ->
-                    val count = filterBooks(searched, states, t).size
                     Tab(
                         selected = t == tab,
                         onClick = { tab = t },
-                        text = { Text("${t.label.uppercase()} ($count)") },
+                        text = { Text("${t.label.uppercase()} (${counts.getValue(t)})") },
                     )
                 }
             }
         }
+        if (open != null && openBooks != null) CollectionHeader(open!!.name, onBack = viewModel::closeCollection)
         PullToRefreshBox(isRefreshing = refreshing, onRefresh = viewModel::refresh, modifier = Modifier.fillMaxSize()) {
             when {
                 !loaded -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -128,7 +177,29 @@ fun LibraryScreen(
                     Text("Add a folder containing audiobook mp3s and .srt transcripts.", Modifier.padding(vertical = 8.dp))
                     Button(onClick = { replacing = null; picker() }) { Text("Add library folder") }
                 }
-                else -> LazyColumn(Modifier.fillMaxSize()) {
+                openBooks != null -> {
+                    val collectionState = rememberSaveable(open!!.id, saver = LazyListState.Saver) { LazyListState() }
+                    LazyColumn(Modifier.fillMaxSize(), state = collectionState) {
+                        items(openBooks, key = { it.id }) { book ->
+                            val id = book.id
+                            val isFavourite = id in favourites
+                            BookRow(
+                                book,
+                                state = states[id],
+                                favourite = isFavourite,
+                                showCollection = false,
+                                selecting = selecting,
+                                selected = id in selection,
+                                downloadCovers = downloadCovers,
+                                onClick = { if (selecting) viewModel.toggleSelection(id) else onOpenBook(book) },
+                                onLongClick = { viewModel.toggleSelection(id) },
+                                onStar = { viewModel.setFavourite(id, !isFavourite) },
+                            )
+                            HorizontalDivider(Modifier.padding(start = 112.dp))
+                        }
+                    }
+                }
+                else -> LazyColumn(Modifier.fillMaxSize(), state = listState) {
                     items(missing, key = { "missing:$it" }) { root ->
                         Column(Modifier.fillMaxWidth().padding(16.dp)) {
                             Text(
@@ -141,8 +212,7 @@ fun LibraryScreen(
                             }
                         }
                     }
-                    val shown = filterBooks(searched, states, tab)
-                    if (shown.isEmpty()) {
+                    if (rows.isEmpty()) {
                         item(key = "empty-tab") {
                             Text(
                                 when (tab) {
@@ -156,16 +226,46 @@ fun LibraryScreen(
                             )
                         }
                     }
-                    items(shown, key = { it.id }) { book ->
-                        BookRow(
-                            book,
-                            state = states[book.id],
-                            selected = book.id in selection,
-                            downloadCovers = downloadCovers,
-                            onClick = { if (selecting) viewModel.toggleSelection(book.id) else onOpenBook(book) },
-                            onLongClick = { viewModel.toggleSelection(book.id) },
-                        )
-                        HorizontalDivider(Modifier.padding(start = 112.dp))
+                    items(entries, key = { it.key }) { entry ->
+                        when (entry) {
+                            is ListEntry.Heading -> Text(
+                                entry.text,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)
+                                    .semantics { heading() },
+                            )
+                            is ListEntry.Item -> when (val row = entry.row) {
+                                is LibraryRow.BookItem -> {
+                                    val id = row.book.id
+                                    BookRow(
+                                        row.book,
+                                        state = states[id],
+                                        favourite = row.favourite,
+                                        showCollection = row.showCollection,
+                                        selecting = selecting,
+                                        selected = id in selection,
+                                        downloadCovers = downloadCovers,
+                                        onClick = { if (selecting) viewModel.toggleSelection(id) else onOpenBook(row.book) },
+                                        onLongClick = { viewModel.toggleSelection(id) },
+                                        onStar = { viewModel.setFavourite(id, !row.favourite) },
+                                    )
+                                    HorizontalDivider(Modifier.padding(start = 112.dp))
+                                }
+                                is LibraryRow.CollectionItem -> {
+                                    val c = row.collection
+                                    CollectionRow(
+                                        c,
+                                        finished = c.books.count { states[it.id]?.finished == true },
+                                        selected = c.books.all { it.id in selection },
+                                        downloadCovers = downloadCovers,
+                                        onClick = { if (selecting) viewModel.toggleCollection(c) else viewModel.openCollection(c.id) },
+                                        onLongClick = { viewModel.toggleCollection(c) },
+                                    )
+                                    HorizontalDivider(Modifier.padding(start = 112.dp))
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -173,6 +273,44 @@ fun LibraryScreen(
     }
 }
 
+/** One line of the main list: a heading or a row. */
+internal sealed interface ListEntry {
+    val key: String
+    data class Heading(val text: String) : ListEntry { override val key get() = "heading:$text" }
+    data class Item(val row: LibraryRow) : ListEntry { override val key get() = row.key }
+}
+
+/** "Favourites" above the favourite books, when there are any, and "All books" above the rest that follows them. */
+internal fun withHeadings(rows: List<LibraryRow>): List<ListEntry> {
+    fun isFavourite(r: LibraryRow) = r is LibraryRow.BookItem && r.favourite
+    val firstFavourite = rows.indexOfFirst(::isFavourite)
+    if (firstFavourite < 0) return rows.map { ListEntry.Item(it) }
+    val out = ArrayList<ListEntry>()
+    var restHeaded = false
+    rows.forEachIndexed { i, r ->
+        if (i == firstFavourite) out += ListEntry.Heading("Favourites")
+        else if (i > firstFavourite && !restHeaded && !isFavourite(r)) { out += ListEntry.Heading("All books"); restHeaded = true }
+        out += ListEntry.Item(r)
+    }
+    return out
+}
+
+@Composable
+private fun CollectionHeader(name: String, onBack: () -> Unit) {
+    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        TextButton(onClick = onBack, modifier = Modifier.heightIn(min = 48.dp)) { Text("Back") }
+        Text(
+            name,
+            style = MaterialTheme.typography.titleMedium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(end = 12.dp).semantics { heading() },
+        )
+    }
+    HorizontalDivider()
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SelectionBar(
     count: Int,
@@ -180,6 +318,8 @@ private fun SelectionBar(
     onCancel: () -> Unit,
     onMarkFinished: () -> Unit,
     onMarkUnfinished: () -> Unit,
+    onFavourite: () -> Unit,
+    onUnfavourite: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -187,22 +327,93 @@ private fun SelectionBar(
             TextButton(onClick = onAll) { Text("Select all") }
             TextButton(onClick = onCancel) { Text("Cancel") }
         }
-        Row {
+        // Wraps, so nothing is cut off at large font sizes.
+        FlowRow {
             TextButton(onClick = onMarkFinished) { Text("Mark finished") }
             TextButton(onClick = onMarkUnfinished) { Text("Mark unfinished") }
+            TextButton(onClick = onFavourite) { Text("Add to favourites") }
+            TextButton(onClick = onUnfavourite) { Text("Remove from favourites") }
         }
     }
     HorizontalDivider()
+}
+
+/** The cover with a thin strip under it; [badge] is drawn at the bottom start, [selected] covers it with a tick. */
+@Composable
+private fun CoverColumn(cover: Book, downloadCovers: Boolean, dimmed: Boolean, selected: Boolean, badge: Boolean, strip: @Composable () -> Unit = {}) {
+    Column(Modifier.width(88.dp)) {
+        Box {
+            Box(Modifier.alpha(if (dimmed && !selected) 0.6f else 1f)) { Cover(cover, downloadCovers) }
+            if (badge) {
+                // Decorative: the row's own text says how many books the folder holds.
+                Box(
+                    Modifier.align(Alignment.BottomStart).padding(4.dp).size(24.dp).clip(RoundedCornerShape(6.dp))
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(painterResource(R.drawable.ic_folder), contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurface)
+                }
+            }
+            if (selected) {
+                Box(
+                    Modifier.size(88.dp).clip(RoundedCornerShape(6.dp))
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.75f))
+                        .semantics { contentDescription = "Selected" },
+                    contentAlignment = Alignment.Center,
+                ) { Text("✓", color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.headlineMedium) }
+            }
+        }
+        strip()
+    }
+}
+
+@Composable
+private fun rowBackground(selected: Boolean) = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface
+
+/** A folder of books: the same layout as a book row, with the number of books and how many are finished. No duration probing. */
+@Composable
+private fun CollectionRow(
+    collection: BookCollection,
+    finished: Int,
+    selected: Boolean,
+    downloadCovers: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    // The folder's own image; otherwise drawn like the row of its first book in natural order.
+    val cover = remember(collection) { collection.books.first().copy(coverUri = collection.coverUri) }
+    Row(
+        Modifier.fillMaxWidth()
+            .semantics { this.selected = selected }
+            .background(rowBackground(selected))
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        CoverColumn(cover, downloadCovers, dimmed = false, selected = selected, badge = true)
+        Column(Modifier.padding(start = 12.dp).weight(1f)) {
+            Text(collection.name, style = MaterialTheme.typography.titleMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            val n = collection.books.size
+            Text(
+                "$n books" + if (finished > 0) " · $finished finished" else "",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
 }
 
 @Composable
 private fun BookRow(
     book: Book,
     state: BookState?,
+    favourite: Boolean,
+    showCollection: Boolean,
+    selecting: Boolean,
     selected: Boolean,
     downloadCovers: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    onStar: () -> Unit,
 ) {
     val context = LocalContext.current
     val finished = state?.finished == true
@@ -212,27 +423,15 @@ private fun BookRow(
     val progress = state?.let {
         bookProgress(it.chapterIndex, it.chapterName, it.positionMs, it.finished, book.chapters, durations)
     }
-    val bg = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface
     Row(
         Modifier.fillMaxWidth()
             .semantics { this.selected = selected }
-            .background(bg)
+            .background(rowBackground(selected))
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(start = 12.dp, top = 10.dp, bottom = 10.dp),
     ) {
         // Cover with a thin progress strip under it, as audiobook players show it.
-        Column(Modifier.width(88.dp)) {
-            Box {
-                Box(Modifier.alpha(if (finished && !selected) 0.6f else 1f)) { Cover(book, downloadCovers) }
-                if (selected) {
-                    Box(
-                        Modifier.size(88.dp).clip(RoundedCornerShape(6.dp))
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.75f))
-                            .semantics { contentDescription = "Selected" },
-                        contentAlignment = Alignment.Center,
-                    ) { Text("✓", color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.headlineMedium) }
-                }
-            }
+        CoverColumn(book, downloadCovers, dimmed = finished, selected = selected, badge = false) {
             if (progress != null && !finished) {
                 LinearProgressIndicator(
                     progress = { progress.fraction },
@@ -243,6 +442,9 @@ private fun BookRow(
         }
         Column(Modifier.padding(start = 12.dp).weight(1f)) {
             Text(book.title, style = MaterialTheme.typography.titleMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            if (showCollection) book.collection?.let {
+                Text(it.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             Text(
                 srtSummary(book),
                 style = MaterialTheme.typography.bodySmall,
@@ -252,9 +454,19 @@ private fun BookRow(
             Text(
                 timeLine(progress, finished, durations?.sum()),
                 style = MaterialTheme.typography.titleSmall,
-                modifier = Modifier.align(Alignment.End).padding(top = 8.dp),
+                modifier = Modifier.align(Alignment.End).padding(top = 8.dp, end = if (selecting) 12.dp else 0.dp),
             )
         }
+        // Not shown while selecting: a tap there selects.
+        if (!selecting) {
+            IconButton(onClick = onStar) {
+                Icon(
+                    painterResource(if (favourite) R.drawable.ic_star else R.drawable.ic_star_outline),
+                    contentDescription = if (favourite) "Remove from favourites" else "Add to favourites",
+                    tint = if (favourite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        } else Spacer(Modifier.width(4.dp))
     }
 }
 

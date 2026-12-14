@@ -175,6 +175,15 @@ class LibraryScannerTest {
         assertEquals(listOf("content://tree/Audio/Serie/A", "content://tree/Audio/Serie/B"), books.map { it.id })
     }
 
+    @Test fun aFolderWithItsOwnMp3sAndTwoBookSubfoldersIsABookAndACollection() {
+        val books = scanLibrary(listOf(root(dir("Serie", file("intro.mp3"), dir("A", file("a.mp3")), dir("B", file("b.mp3"))))))
+        assertEquals(listOf("A", "B", "Serie"), books.map { it.title })
+        val own = books.first { it.title == "Serie" }
+        assertNull(own.collection)
+        assertEquals("content://tree/Audio/Serie", own.id)
+        assertEquals(setOf("content://tree/Audio/Serie"), books.filter { it.title != "Serie" }.map { it.collection!!.id }.toSet())
+    }
+
     @Test fun unreadableSubfolderStillSkipsOnlyItselfAndDoesNotCount() {
         val bad = FakeNode("Bad", failure = java.io.IOException("x"))
         val books = scanLibrary(listOf(root(dir("Serie", dir("A", file("a.mp3")), bad))))

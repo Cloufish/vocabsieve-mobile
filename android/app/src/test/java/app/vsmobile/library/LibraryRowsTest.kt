@@ -38,7 +38,7 @@ class LibraryRowsTest {
     @Test fun notGroupedListsFavouritesFirstThenRestWithCollectionFlag() {
         val solo = book("Solo")
         val rows = libraryRows(listOf(solo) + panem, setOf(panem[2].id), grouped = false)
-        assertEquals(listOf(panem[2].id, solo.id, panem[0].id, panem[1].id), rows.map { (it as LibraryRow.BookItem).book.id }.let { ids -> ids })
+        assertEquals(listOf(panem[2].id, solo.id, panem[0].id, panem[1].id), rows.map { (it as LibraryRow.BookItem).book.id })
         val items = rows.map { it as LibraryRow.BookItem }
         assertTrue(items[0].showCollection)
         assertFalse(items[1].showCollection)
@@ -58,6 +58,20 @@ class LibraryRowsTest {
         val rows = libraryRows(panem, emptySet(), grouped = false, matching = collectionsOf(panem))
         assertEquals("collection:root/Panem", rows[0].key)
         assertEquals(4, rows.size)
+    }
+
+    @Test fun matchingCollectionStaysAboveAFavouriteBook() {
+        val solo = book("Solo")
+        val rows = libraryRows(listOf(solo), setOf(solo.id), grouped = false, matching = collectionsOf(panem))
+        assertEquals(listOf("collection:root/Panem", "book:${solo.id}"), keys(rows))
+    }
+
+    @Test fun collectionCoverComesFromTheFirstBookInNaturalOrder() {
+        val withCover = panem.map { it.copy(coverUri = "cover-of-${it.title}") }
+        val c = collectionsOf(listOf(withCover[2], withCover[1], withCover[0])).single()
+        assertEquals("cover-of-Band 1", c.coverUri)
+        val own = collectionsOf(withCover.map { it.copy(collection = it.collection!!.copy(coverUri = "folder")) }).single()
+        assertEquals("folder", own.coverUri)
     }
 
     @Test fun collectionBooksPutsFavouritesFirstInNaturalOrder() {

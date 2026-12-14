@@ -1,0 +1,219 @@
+package app.vsmobile.ui.library
+
+import android.content.Context
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.longClick
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import app.vsmobile.data.AppDatabase
+import app.vsmobile.data.BookState
+import app.vsmobile.data.BookStateRepository
+import app.vsmobile.library.Book
+import app.vsmobile.library.Chapter
+import app.vsmobile.library.CollectionRef
+import app.vsmobile.library.LibraryRepository
+import app.vsmobile.library.TranscriptStatus
+import app.vsmobile.settings.PlayerSettings
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import java.io.File
+
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+class LibraryScreenTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+    private lateinit var file: File
+    private lateinit var db: AppDatabase
+    private lateinit var repo: LibraryRepository
+    private lateinit var states: BookStateRepository
+    private lateinit var vm: LibraryViewModel
+    private val opened = mutableListOf<String>()
+
+    private val ref = CollectionRef("root/Panem", "Die Tribute von Panem", null)
+    private val panem = (1..3).map { Book("root/Panem/Band $it", "Band $it", chapters(), null, ref) }
+    private val solo = Book("root/Solo", "Solo Buch", chapters(), null)
+
+    private fun chapters() = listOf(Chapter("c", "content://none/c.mp3", null, TranscriptStatus.READY))
+
+    @Before fun setUp() {
+        Dispatchers.setMain(Dispatchers.Unconfined)
+        file = File.createTempFile("library-screen", ".preferences_pb").also { it.delete() }
+        db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).allowMainThreadQueries().build()
+    }
+
+    @After fun tearDown() {
+        if (this::vm.isInitialized) vm.viewModelScope.cancel()
+        db.close()
+        file.delete()
+        Dispatchers.resetMain()
+    }
+
+    private fun show(books: List<Book> = panem + solo, finished: List<Book> = emptyList(), started: List<Book> = emptyList()) {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val player = PlayerSettings(PreferenceDataStoreFactory.create(produceFile = { file }))
+        repo = LibraryRepository(ctx, player)
+        states = BookStateRepository(db)
+        runBlocking {
+            for (b in finished) { states.savePosition(b.id, 0, "c", 0, 1f); states.setFinished(b.id, true) }
+            for (b in started) states.savePosition(b.id, 0, "c", 1000, 1f)
+        }
+        vm = LibraryViewModel(repo, player, states, emptyFlow())
+        rule.setContent { LibraryScreen(vm, onOpenBook = { opened += it.id }, onMessage = {}) }
+        rule.waitUntil(10_000) { vm.loaded.value }
+        repo.publish(books)
+        rule.waitUntil(10_000) { vm.books.value.isNotEmpty() && vm.states.value.size == finished.size + started.size }
+    }
+
+    private fun back() { rule.waitForIdle(); rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle() }
+
+    @Test fun aCollectionRowShowsItsNameAndCounts() {
+        show(finished = listOf(panem[0]))
+        rule.onNodeWithText("Die Tribute von Panem").assertIsDisplayed()
+        rule.onNodeWithText("3 books · 1 finished").assertIsDisplayed()
+        rule.onNodeWithText("Solo Buch").assertIsDisplayed()
+        rule.onAllNodesWithText("Band 1").assertCountEquals(0)
+    }
+
+    @Test fun tappingACollectionShowsItsBooksUnderAHeaderAndBackReturns() {
+        show()
+        rule.onNodeWithText("Die Tribute von Panem").performClick()
+        rule.onNodeWithText("Band 1").assertIsDisplayed()
+        rule.onNodeWithText("Band 3").assertIsDisplayed()
+        rule.onAllNodesWithText("Solo Buch").assertCountEquals(0)
+        rule.onNodeWithText("Die Tribute von Panem").assertIsDisplayed()
+        rule.onNodeWithText("Back").performClick()
+        rule.onNodeWithText("3 books", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("Die Tribute von Panem").performClick()
+        back()
+        rule.onNodeWithText("3 books", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("Solo Buch").assertIsDisplayed()
+    }
+
+    @Test fun aSearchListsTheMatchingCollectionFirstAndTappingItClosesTheSearchAndOpensIt() {
+        show(finished = listOf(panem[0]))
+        rule.runOnUiThread { vm.setQuery("panem") }
+        rule.waitForIdle()
+        rule.onNodeWithText("3 books · 1 finished").assertIsDisplayed()
+        rule.onNodeWithText("Band 2").assertIsDisplayed()
+        rule.onAllNodesWithText("Solo Buch").assertCountEquals(0)
+        rule.onNodeWithText("3 books · 1 finished").performClick()
+        rule.waitForIdle()
+        assertEquals(null, vm.query.value)
+        rule.onNodeWithText("Back").assertIsDisplayed()
+        rule.onNodeWithText("Band 3").assertIsDisplayed()
+        back()
+        rule.onNodeWithText("Solo Buch").assertIsDisplayed()
+    }
+
+    @Test fun tappingABookInsideACollectionOpensIt() {
+        show()
+        rule.onNodeWithText("Die Tribute von Panem").performClick()
+        rule.onNodeWithText("Band 2").performClick()
+        assertEquals(listOf(panem[1].id), opened)
+    }
+
+    @Test fun theStarSwitchesItsDescriptionAndTheBookMovesToTheTop() {
+        show(books = listOf(Book("root/A", "Apfel", chapters(), null), Book("root/Z", "Zebra", chapters(), null)))
+        rule.onAllNodesWithContentDescription("Add to favourites").assertCountEquals(2)
+        rule.onAllNodesWithContentDescription("Add to favourites")[1].performClick()
+        rule.waitUntil(10_000) { vm.favourites.value == setOf("root/Z") }
+        rule.onNodeWithContentDescription("Remove from favourites").assertIsDisplayed()
+        rule.onNodeWithText("Favourites").assertIsDisplayed()
+        rule.onNodeWithText("All books").assertIsDisplayed()
+        val titles = rule.onAllNodes(SemanticsMatcher("title") { n ->
+            n.config.getOrNull(SemanticsProperties.Text)?.any { it.text == "Zebra" || it.text == "Apfel" } == true
+        }).fetchSemanticsNodes().map { n -> n.config[SemanticsProperties.Text].map { it.text }.first { it == "Zebra" || it == "Apfel" } }
+        assertEquals(listOf("Zebra", "Apfel"), titles)
+        rule.onNodeWithContentDescription("Remove from favourites").performClick()
+        rule.waitUntil(10_000) { vm.favourites.value.isEmpty() }
+        rule.onAllNodesWithContentDescription("Add to favourites").assertCountEquals(2)
+        rule.onAllNodesWithText("Favourites").assertCountEquals(0)
+    }
+
+    @Test fun theHeadingsAreHeadings() {
+        show(books = listOf(Book("root/A", "Apfel", chapters(), null)))
+        rule.onAllNodesWithContentDescription("Add to favourites").onFirst().performClick()
+        rule.waitUntil(10_000) { vm.favourites.value.isNotEmpty() }
+        rule.onNode(hasText("Favourites") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).assertIsDisplayed()
+    }
+
+    @Test fun onStartedABookFromACollectionIsListedDirectlyWithTheCollectionName() {
+        show(started = listOf(panem[1]))
+        rule.onNodeWithText("STARTED (1)").performClick()
+        rule.onNodeWithText("Band 2").assertIsDisplayed()
+        rule.onNodeWithText("Die Tribute von Panem").assertIsDisplayed()
+        rule.onAllNodesWithText("3 books", substring = true).assertCountEquals(0)
+    }
+
+    @Test fun selectionModeOffersBothFavouriteActionsAndHidesTheStars() {
+        show()
+        rule.onNodeWithText("Solo Buch").performTouchInput { longClick() }
+        rule.onNodeWithText("1 selected").assertIsDisplayed()
+        rule.onNodeWithText("Add to favourites").assertIsDisplayed()
+        rule.onNodeWithText("Remove from favourites").assertIsDisplayed()
+        rule.onAllNodesWithContentDescription("Add to favourites").assertCountEquals(0)
+        rule.onNodeWithText("Add to favourites").performClick()
+        rule.waitUntil(10_000) { vm.favourites.value == setOf(solo.id) }
+        rule.onAllNodesWithText("1 selected").assertCountEquals(0)
+    }
+
+    @Test fun tappingACollectionWhileSelectingSelectsItsBooksAndBackClearsSelectionFirst() {
+        show()
+        rule.onNodeWithText("Solo Buch").performTouchInput { longClick() }
+        rule.onNodeWithText("Die Tribute von Panem").performClick()
+        rule.onNodeWithText("4 selected").assertIsDisplayed()
+        back()
+        rule.onAllNodesWithText("4 selected").assertCountEquals(0)
+        rule.onNodeWithText("Die Tribute von Panem").assertIsDisplayed()
+    }
+
+    @Test fun theOpenCollectionAndTheScrollPositionSurviveARotation() {
+        val restoration = StateRestorationTester(rule)
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val player = PlayerSettings(PreferenceDataStoreFactory.create(produceFile = { file }))
+        repo = LibraryRepository(ctx, player)
+        vm = LibraryViewModel(repo, player, BookStateRepository(db), emptyFlow())
+        val many = (1..40).map { Book("root/S/Teil $it", "Teil $it", chapters(), null, CollectionRef("root/S", "Serie", null)) }
+        restoration.setContent { LibraryScreen(vm, onOpenBook = {}, onMessage = {}) }
+        rule.waitUntil(10_000) { vm.loaded.value }
+        repo.publish(many + solo)
+        rule.waitUntil(10_000) { vm.books.value.isNotEmpty() }
+        rule.onNodeWithText("Serie").performClick()
+        rule.onNodeWithText("Teil 1").assertIsDisplayed()
+        rule.onNode(hasScrollAction()).performScrollToIndex(30)
+        rule.onNodeWithText("Teil 31").assertIsDisplayed()
+        restoration.emulateSavedInstanceStateRestore()
+        rule.onNodeWithText("Teil 31").assertIsDisplayed()
+        rule.onAllNodesWithText("Solo Buch").assertCountEquals(0)
+    }
+}

@@ -49,6 +49,25 @@ class LibraryScreenHelpersTest {
         assertEquals(listOf(b), searchBooks(listOf(a, b), "MARS"))
     }
 
+    private fun panemBooks(): List<Book> {
+        val ref = app.vsmobile.library.CollectionRef("root/Panem", "Die Tribute von Panem", null)
+        return (1..3).map { Book("root/Panem/Band $it", "Band $it", emptyList(), null, ref) } + Book("root/Solo", "Solo", emptyList(), null)
+    }
+
+    @Test fun searchFindsBooksByTheirCollectionNameAndTitleTogether() {
+        val books = panemBooks()
+        assertEquals(listOf("Band 1", "Band 2", "Band 3"), searchBooks(books, "panem").map { it.title })
+        assertEquals(listOf("Band 2"), searchBooks(books, "panem 2").map { it.title })
+        assertEquals(listOf("Band 2"), searchBooks(books, "PÄNEM band 2".replace("Ä", "A")).map { it.title })
+    }
+
+    @Test fun searchCollectionsMatchesTheNameOnTheSameFolding() {
+        val cs = app.vsmobile.library.collectionsOf(panemBooks())
+        assertEquals(listOf("Die Tribute von Panem"), searchCollections(cs, "tribute PANEM").map { it.name })
+        assertEquals(emptyList<String>(), searchCollections(cs, "panem 2").map { it.name })
+        assertEquals(emptyList<String>(), searchCollections(cs, "  ").map { it.name })
+    }
+
     @Test fun timeLines() {
         assertEquals("2h 56m / 12h 35m · 23%", timeLine(app.vsmobile.library.BookProgress(0.2333f, 176 * 60_000L, 755 * 60_000L), false, 755 * 60_000L))
         assertEquals("10h 31m · 0%", timeLine(null, false, 631 * 60_000L))

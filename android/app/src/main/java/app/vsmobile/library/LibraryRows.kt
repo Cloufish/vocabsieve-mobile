@@ -26,7 +26,8 @@ fun collectionsOf(books: List<Book>): List<BookCollection> {
     }
     return byId.map { (id, list) ->
         val ref = refs.getValue(id)
-        BookCollection(id, ref.name, ref.coverUri ?: list.first().coverUri, list.sortedWith(compareBy(naturalOrder) { it.title }))
+        val sorted = list.sortedWith(compareBy(naturalOrder) { it.title })
+        BookCollection(id, ref.name, ref.coverUri ?: sorted.first().coverUri, sorted)
     }.sortedWith(compareBy(naturalOrder) { it.name })
 }
 
