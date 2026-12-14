@@ -15,12 +15,57 @@ import java.util.zip.GZIPInputStream
  * line offsets, and looked up by binary search.
  */
 class Lemmatizer(private val load: () -> InputStream) {
-    private class Table(val data: ByteArray, val starts: IntArray)
+    private class Table(val data: ByteArray, val starts: IntArray) {
+        /** Sorted 64-bit hashes of every distinct lemma; built on first use by [isLemma]. */
+        @Volatile var lemmaHashes: LongArray? = null
+    }
 
     private val mutex = Mutex()
     @Volatile private var table: Table? = null
 
     fun isLoaded(): Boolean = table != null
+
+    private suspend fun loaded(): Table = table ?: mutex.withLock {
+        table ?: withContext(Dispatchers.IO) { read() }.also { table = it }
+    }
+
+    /** True when [word] (case-sensitive) is a lemma of some form in the table. The lemma set is built on first use. */
+    suspend fun isLemma(word: String): Boolean {
+        if (word.isEmpty()) return false
+        val t = loaded()
+        val hashes = t.lemmaHashes ?: withContext(Dispatchers.Default) { buildLemmaHashes(t) }.also { t.lemmaHashes = it }
+        return java.util.Arrays.binarySearch(hashes, hash(word.toByteArray(Charsets.UTF_8), 0, -1)) >= 0
+    }
+
+    private fun buildLemmaHashes(t: Table): LongArray {
+        var out = LongArray(1 shl 16)
+        var n = 0
+        for (s in t.starts) {
+            var p = s
+            while (t.data[p] != TAB) p++
+            p++
+            while (true) {
+                var e = p
+                while (t.data[e] != NL && t.data[e] != BAR) e++
+                if (n == out.size) out = out.copyOf(n * 2)
+                out[n++] = hash(t.data, p, e)
+                if (t.data[e] == NL) break
+                p = e + 1
+            }
+        }
+        out = out.copyOf(n)
+        out.sort()
+        var u = 0
+        for (i in 0 until n) if (i == 0 || out[i] != out[i - 1]) out[u++] = out[i]
+        return out.copyOf(u)
+    }
+
+    /** FNV-1a over bytes [from, to) of [b]; [to] -1 means the end. */
+    private fun hash(b: ByteArray, from: Int, to: Int): Long {
+        var h = -3750763034362895579L
+        for (i in from until (if (to < 0) b.size else to)) h = (h xor (b[i].toLong() and 0xFF)) * 1099511628211L
+        return h
+    }
 
     suspend fun lemmas(word: String): List<String> {
         val t = table ?: mutex.withLock {
@@ -74,5 +119,6 @@ class Lemmatizer(private val load: () -> InputStream) {
     private companion object {
         const val NL = '\n'.code.toByte()
         const val TAB = '\t'.code.toByte()
+        const val BAR = '|'.code.toByte()
     }
 }

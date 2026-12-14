@@ -19,7 +19,7 @@ class WordKeysTest {
     @Test fun germanKeysAreLowercaseLemmas() = runBlocking {
         val k = keys("de")
         assertEquals("haus", k.key("Häuser,"))
-        assertEquals(k.key("Hauses"), k.key("Häuser")) // the bare "Haus" is also the imperative of "hausen" in the table, so it keys as that
+        assertEquals(k.key("Haus"), k.key("Häuser"))
     }
 
     @Test fun nonWordsHaveNoKey() = runBlocking {
@@ -43,5 +43,30 @@ class WordKeysTest {
     @Test fun keysOfTextKeepRepeatsAndDropNonWords() = runBlocking {
         assertEquals(listOf("und", "haus", "und"), keys("de").keys("Und, Häuser — 12 und."))
         assertEquals(emptyList<String>(), keys("de").keys(""))
+    }
+
+    private fun check(lang: String, vararg pairs: Pair<String, String>) = runBlocking {
+        val k = keys(lang)
+        for ((w, want) in pairs) assertEquals("$lang $w", want, k.key(w))
+    }
+
+    @Test fun germanLemmaChoice() = check(
+        "de",
+        "Haus" to "haus", "Häuser" to "haus", "Hause" to "haus", "Tag" to "tag", "Tage" to "tag",
+        "weiß" to "weiß", "Weiß" to "weiß", "Stelle" to "stelle", "stelle" to "stellen",
+        "die" to "der", "Das" to "der", "dem" to "der", "ist" to "sein", "war" to "sein", "bin" to "sein",
+        "kann" to "können", "besser" to "gut", "Weg" to "weg", "weg" to "weg",
+    )
+
+    @Test fun frenchLemmaChoice() = check("fr", "maison" to "maison", "maisons" to "maison", "est" to "être")
+
+    @Test fun russianLemmaChoice() = check("ru", "дом" to "дом", "дома" to "дом")
+
+    @Test fun isLemmaIsCaseSensitive() = runBlocking {
+        val l = registry.forLanguage("de")!!
+        assertEquals(true, l.isLemma("Haus"))
+        assertEquals(false, l.isLemma("haus"))
+        assertEquals(false, l.isLemma("Häuser"))
+        assertEquals(false, l.isLemma(""))
     }
 }
