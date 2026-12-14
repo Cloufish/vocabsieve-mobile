@@ -33,8 +33,10 @@ data class Bookmark(
 )
 
 @Database(
-    entities = [BookState::class, Bookmark::class, NoteEntity::class, BookPrefs::class, DictionaryEntity::class, DictEntryEntity::class, FreqList::class, FreqWord::class],
-    version = 5,
+    entities = [BookState::class, Bookmark::class, NoteEntity::class, BookPrefs::class, DictionaryEntity::class, DictEntryEntity::class, FreqList::class, FreqWord::class,
+        SeenWord::class, SeenCue::class, LookupRow::class, AnkiWord::class, AnkiRefresh::class,
+    ],
+    version = 6,
     exportSchema = true,
 )
 @TypeConverters(NoteStatusConverters::class)
@@ -45,6 +47,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun bookPrefsDao(): BookPrefsDao
     abstract fun dictDao(): DictDao
     abstract fun freqDao(): FreqDao
+    abstract fun trackingDao(): TrackingDao
 }
 
 val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -101,6 +104,22 @@ val MIGRATION_4_5 = object : Migration(4, 5) {
             "CREATE TABLE IF NOT EXISTS `freq_words` (`listId` INTEGER NOT NULL, `word` TEXT NOT NULL, " +
                 "`rank` INTEGER NOT NULL, PRIMARY KEY(`listId`, `word`), " +
                 "FOREIGN KEY(`listId`) REFERENCES `freq_lists`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        )
+    }
+}
+
+val MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS `seen_words` (`lang` TEXT NOT NULL, `lemma` TEXT NOT NULL, `count` INTEGER NOT NULL, PRIMARY KEY(`lang`, `lemma`))")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `seen_cues` (`lang` TEXT NOT NULL, `bookId` TEXT NOT NULL, `chapter` TEXT NOT NULL, `startMs` INTEGER NOT NULL, PRIMARY KEY(`lang`, `bookId`, `chapter`, `startMs`))")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `lookups` (`lang` TEXT NOT NULL, `lemma` TEXT NOT NULL, `day` INTEGER NOT NULL, PRIMARY KEY(`lang`, `lemma`, `day`))")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `anki_words` (`profileId` TEXT NOT NULL, `lemma` TEXT NOT NULL, `matureTgt` INTEGER NOT NULL, " +
+                "`matureCtx` INTEGER NOT NULL, `youngTgt` INTEGER NOT NULL, `youngCtx` INTEGER NOT NULL, PRIMARY KEY(`profileId`, `lemma`))",
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `anki_refresh` (`profileId` TEXT NOT NULL, `refreshedAt` INTEGER NOT NULL, `matureNotes` INTEGER NOT NULL, " +
+                "`youngNotes` INTEGER NOT NULL, `source` TEXT NOT NULL, PRIMARY KEY(`profileId`))",
         )
     }
 }

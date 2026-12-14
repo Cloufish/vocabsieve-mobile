@@ -45,10 +45,10 @@ class MigrationTest {
 
     @Test fun v1DataSurvives() {
         createV1("mig.db")
-        val db = Room.databaseBuilder(ctx, AppDatabase::class.java, "mig.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).allowMainThreadQueries().build()
+        val db = Room.databaseBuilder(ctx, AppDatabase::class.java, "mig.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).allowMainThreadQueries().build()
         try {
             val sdb = db.openHelper.writableDatabase // opens, migrates and validates
-            assertEquals(5, sdb.version)
+            assertEquals(6, sdb.version)
             sdb.query("SELECT bookId, chapterIndex, chapterName, positionMs, speed, finished, updatedAt FROM BookState").use { c ->
                 assertEquals(1, c.count); c.moveToFirst()
                 assertEquals("b", c.getString(0)); assertEquals(1, c.getInt(1)); assertEquals("02 Kapitel", c.getString(2))
@@ -73,10 +73,10 @@ class MigrationTest {
         raw.execSQL("INSERT INTO notes (createdAt, bookId, word, sentence, deck, model, fieldsJson, tagsJson, audioFieldsJson, imageFieldsJson, allowDuplicate, status, attempts, updatedAt) VALUES (1, 'b', 'Haus', 's', 'd', 'm', '{}', '[]', '[]', '[]', 0, 'PENDING', 0, 2)")
         raw.execSQL("INSERT INTO book_prefs (bookId, deckOverride) VALUES ('b', 'Deck')")
         raw.close()
-        val db = Room.databaseBuilder(ctx, AppDatabase::class.java, "mig2.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).allowMainThreadQueries().build()
+        val db = Room.databaseBuilder(ctx, AppDatabase::class.java, "mig2.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).allowMainThreadQueries().build()
         try {
             val sdb = db.openHelper.writableDatabase
-            assertEquals(5, sdb.version)
+            assertEquals(6, sdb.version)
             sdb.query("SELECT word FROM notes").use { c -> assertEquals(1, c.count); c.moveToFirst(); assertEquals("Haus", c.getString(0)) }
             sdb.query("SELECT deckOverride FROM book_prefs").use { c -> assertEquals(1, c.count); c.moveToFirst(); assertEquals("Deck", c.getString(0)) }
             for (t in listOf("dictionaries", "dict_entries")) {
@@ -93,10 +93,10 @@ class MigrationTest {
         raw.execSQL("INSERT INTO notes (createdAt, bookId, word, sentence, deck, model, fieldsJson, tagsJson, audioFieldsJson, imageFieldsJson, allowDuplicate, status, attempts, updatedAt) VALUES (1, 'b', 'Haus', 's', 'Old::Deck', 'm', '{}', '[]', '[]', '[]', 0, 'PENDING', 0, 2)")
         raw.execSQL("INSERT INTO dictionaries (name, format, entryCount, importedAt, complete) VALUES ('d', 'TSV', 1, 1, 1)")
         raw.close()
-        val db = Room.databaseBuilder(ctx, AppDatabase::class.java, "mig3.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).allowMainThreadQueries().build()
+        val db = Room.databaseBuilder(ctx, AppDatabase::class.java, "mig3.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).allowMainThreadQueries().build()
         try {
             val sdb = db.openHelper.writableDatabase
-            assertEquals(5, sdb.version)
+            assertEquals(6, sdb.version)
             sdb.query("SELECT word, deck, status, profileId FROM notes").use { c ->
                 assertEquals(1, c.count); c.moveToFirst()
                 assertEquals("Haus", c.getString(0)); assertEquals("Old::Deck", c.getString(1)); assertEquals("PENDING", c.getString(2))
@@ -116,7 +116,7 @@ class MigrationTest {
         val raw = SQLiteDatabase.openOrCreateDatabase(ctx.getDatabasePath("mig4p.db"), null)
         raw.execSQL("INSERT INTO notes (createdAt, bookId, word, sentence, deck, model, fieldsJson, tagsJson, audioFieldsJson, imageFieldsJson, allowDuplicate, status, attempts, updatedAt) VALUES (1, 'b', 'Haus', 's', 'd', 'm', '{}', '[]', '[]', '[]', 0, 'PENDING', 0, 2)")
         raw.close()
-        val db = Room.databaseBuilder(ctx, AppDatabase::class.java, "mig4p.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).allowMainThreadQueries().build()
+        val db = Room.databaseBuilder(ctx, AppDatabase::class.java, "mig4p.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).allowMainThreadQueries().build()
         try {
             val row = kotlinx.coroutines.runBlocking { db.noteDao().get(1) }!!
             assertNull(row.pronPath); assertNull(row.pronFilename)
@@ -131,15 +131,46 @@ class MigrationTest {
         val raw = SQLiteDatabase.openOrCreateDatabase(ctx.getDatabasePath("mig4.db"), null)
         raw.execSQL("INSERT INTO notes (createdAt, bookId, word, sentence, deck, model, fieldsJson, tagsJson, audioFieldsJson, imageFieldsJson, allowDuplicate, status, attempts, updatedAt, profileId) VALUES (1, 'b', 'Haus', 's', 'Old::Deck', 'm', '{}', '[]', '[]', '[]', 0, 'PENDING', 0, 2, 'p1')")
         raw.close()
-        val db = Room.databaseBuilder(ctx, AppDatabase::class.java, "mig4.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).allowMainThreadQueries().build()
+        val db = Room.databaseBuilder(ctx, AppDatabase::class.java, "mig4.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).allowMainThreadQueries().build()
         try {
             val sdb = db.openHelper.writableDatabase
-            assertEquals(5, sdb.version)
+            assertEquals(6, sdb.version)
             sdb.query("SELECT word, profileId FROM notes").use { c ->
                 assertEquals(1, c.count); c.moveToFirst()
                 assertEquals("Haus", c.getString(0)); assertEquals("p1", c.getString(1))
             }
             for (t in listOf("freq_lists", "freq_words")) {
+                sdb.query("SELECT COUNT(*) FROM $t").use { c -> c.moveToFirst(); assertEquals(t, 0, c.getInt(0)) }
+            }
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test fun v5NotesAndFrequencyListsSurviveAndTrackingTablesExist() {
+        createV1("mig5.db", version = 5)
+        val raw = SQLiteDatabase.openOrCreateDatabase(ctx.getDatabasePath("mig5.db"), null)
+        raw.execSQL("INSERT INTO notes (createdAt, bookId, word, sentence, deck, model, fieldsJson, tagsJson, audioFieldsJson, imageFieldsJson, allowDuplicate, status, attempts, updatedAt, profileId, pronFieldsJson) VALUES (1, 'b', 'Haus', 's', 'd', 'm', '{}', '[]', '[]', '[]', 0, 'PENDING', 0, 2, 'p1', '[]')")
+        raw.execSQL("INSERT INTO freq_lists (name, lang, words) VALUES ('de50k', 'de', 1)")
+        raw.execSQL("INSERT INTO freq_words (listId, word, rank) VALUES (1, 'haus', 7)")
+        raw.close()
+        val db = Room.databaseBuilder(ctx, AppDatabase::class.java, "mig5.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).allowMainThreadQueries().build()
+        try {
+            val sdb = db.openHelper.writableDatabase
+            assertEquals(6, sdb.version)
+            sdb.query("SELECT word, profileId FROM notes").use { c ->
+                assertEquals(1, c.count); c.moveToFirst()
+                assertEquals("Haus", c.getString(0)); assertEquals("p1", c.getString(1))
+            }
+            sdb.query("SELECT name, lang, words FROM freq_lists").use { c ->
+                assertEquals(1, c.count); c.moveToFirst()
+                assertEquals("de50k", c.getString(0)); assertEquals("de", c.getString(1)); assertEquals(1, c.getInt(2))
+            }
+            sdb.query("SELECT word, rank FROM freq_words").use { c ->
+                assertEquals(1, c.count); c.moveToFirst()
+                assertEquals("haus", c.getString(0)); assertEquals(7, c.getInt(1))
+            }
+            for (t in listOf("seen_words", "seen_cues", "lookups", "anki_words", "anki_refresh")) {
                 sdb.query("SELECT COUNT(*) FROM $t").use { c -> c.moveToFirst(); assertEquals(t, 0, c.getInt(0)) }
             }
         } finally {
