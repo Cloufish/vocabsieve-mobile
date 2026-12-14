@@ -1,0 +1,244 @@
+package app.vsmobile.tracking
+
+import android.util.Log
+import app.vsmobile.anki.AnkiConnect
+import app.vsmobile.data.AnkiRefresh
+import app.vsmobile.settings.AnkiSettings
+import app.vsmobile.settings.FieldMatch
+import app.vsmobile.settings.Profile
+import app.vsmobile.settings.ProfileStore
+import app.vsmobile.settings.TrackingPrefs
+import app.vsmobile.settings.TrackingSettings
+import app.vsmobile.status.AnkiStatus
+import app.vsmobile.status.Conn
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+data class TrackerState(val refreshing: Boolean = false, val error: String? = null)
+
+/** Everything a refresh needs, read once so that it never mixes two profiles or two sets of queries. */
+private data class Snapshot(val profile: Profile, val prefs: TrackingPrefs, val ankiEnabled: Boolean) {
+    /** Which Anki data these settings ask for; scores and thresholds don't change it. */
+    val source: String = buildString {
+        append(profile.lang).append('\n').append(prefs.matureQuery).append('\n').append(prefs.youngQuery)
+        for ((model, f) in prefs.fields.toSortedMap()) append('\n').append(model).append('\t').append(f.word).append('\t').append(f.context)
+    }
+}
+
+/**
+ * Counts the words of the user's mature and young Anki notes into [TrackingStore]. Reads Anki only. A refresh keeps
+ * the counts in memory and stores them at the end in one go, so a refresh that fails leaves the old data whole.
+ */
+class AnkiTracker(
+    private val client: AnkiConnect,
+    private val store: TrackingStore,
+    private val settings: TrackingSettings,
+    private val ankiSettings: AnkiSettings,
+    private val profiles: ProfileStore,
+    private val status: StateFlow<AnkiStatus>,
+    private val keysFor: suspend (lang: String) -> WordKeys,
+    private val scope: CoroutineScope,
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    /** Suspends until the startup profile migration is done (see AppContainer.ready). */
+    private val awaitReady: suspend () -> Unit = {},
+    private val log: (String, Throwable) -> Unit = { m, e -> Log.e("AnkiTracker", m, e) },
+    private val checkEveryMs: Long = 60_000,
+    private val retryAfterFailureMs: Long = 60_000,
+    private val debounceMs: Long = 2_000,
+) {
+    private val _state = MutableStateFlow(TrackerState())
+    val state: StateFlow<TrackerState> = _state
+
+    private val lock = Mutex()
+    private var job: Job? = null
+
+    @Volatile private var lastFailureMs: Long? = null
+
+    /** Runs while started: checks on connect, on a profile or Tracking settings change, and every [checkEveryMs]. */
+    @OptIn(FlowPreview::class)
+    fun start() {
+        if (job?.isActive == true) return
+        job = scope.launch {
+            awaitReady()
+            ankiSettings.awaitApiUrl()
+            val connected: Flow<Unit> = status.map { it.conn }.distinctUntilChanged().map { }
+            val changed: Flow<Unit> = combine(profiles.active, settings.prefs, ankiSettings.prefs.map { it.enabled }) { a, p, e -> Triple(a, p, e) }
+                .distinctUntilChanged().debounce(debounceMs).map { }
+            val ticks: Flow<Unit> = flow { while (true) { emit(Unit); delay(checkEveryMs) } }
+            // Not collectLatest: a trigger must not cancel a refresh that is half done. Triggers during one are merged.
+            merge(connected, changed, ticks).conflate().collect { checkAndRefresh() }
+        }
+    }
+
+    fun stop() {
+        job?.cancel()
+        job = null
+    }
+
+    private suspend fun checkAndRefresh() {
+        try {
+            lock.withLock {
+                val failed = lastFailureMs
+                if (failed != null && clock() - failed < retryAfterFailureMs) return
+                val snap = snapshot()
+                if (unavailable(snap) != null) return
+                if (!stale(snap, store.refresh(snap.profile.id))) return
+                runRefresh(snap)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            fail(e)
+        }
+    }
+
+    /** Refreshes now, whatever the age of the data; the failure says why when it can't. */
+    suspend fun refreshNow(): Result<AnkiRefresh> = try {
+        lock.withLock {
+            val snap = snapshot()
+            val why = unavailable(snap)
+            if (why != null) {
+                val e = IllegalStateException(why)
+                _state.update { it.copy(error = why) }
+                Result.failure(e)
+            } else {
+                runRefresh(snap)
+            }
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        fail(e)
+        Result.failure(e)
+    }
+
+    /** Notes matching [query] that don't match [excluding]. A blank query matches nothing (Anki would match everything). */
+    suspend fun count(query: String, excluding: String? = null): Result<Int> = try {
+        if (query.isBlank()) {
+            Result.success(0)
+        } else {
+            val ids = client.findNotes(query).getOrThrow()
+            val out = excluding?.takeIf { it.isNotBlank() }?.let { client.findNotes(it).getOrThrow().toSet() } ?: emptySet()
+            Result.success(ids.count { it !in out })
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
+    /** The active profile with its settings; read again when the profile changed in between so the two belong together. */
+    private suspend fun snapshot(): Snapshot {
+        repeat(5) {
+            val before = profiles.active.first()
+            val prefs = settings.prefs.first()
+            val enabled = ankiSettings.prefs.first().enabled
+            if (profiles.active.first() == before) return Snapshot(before, prefs, enabled)
+        }
+        throw IllegalStateException("The active profile keeps changing")
+    }
+
+    private fun unavailable(s: Snapshot): String? = when {
+        !s.ankiEnabled -> "Anki is turned off in Anki settings"
+        status.value.conn != Conn.CONNECTED -> "Anki is not connected"
+        s.profile.lang == "ja" || s.profile.lang == "zh" -> "Word tracking is not available for Japanese and Chinese"
+        else -> null
+    }
+
+    private fun stale(s: Snapshot, stored: AnkiRefresh?): Boolean =
+        stored == null || stored.source != s.source || clock() - stored.refreshedAt >= s.prefs.lifetimeSeconds * 1000L
+
+    private suspend fun runRefresh(snap: Snapshot): Result<AnkiRefresh> {
+        _state.update { it.copy(refreshing = true) }
+        try {
+            val refresh = withContext(dispatcher) { collect(snap) }
+            lastFailureMs = null
+            _state.update { it.copy(error = null) }
+            dropDeletedProfiles()
+            return Result.success(refresh)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            fail(e)
+            return Result.failure(e)
+        } finally {
+            _state.update { it.copy(refreshing = false) }
+        }
+    }
+
+    private fun fail(e: Exception) {
+        log("Anki word data refresh failed", e)
+        lastFailureMs = clock()
+        _state.update { it.copy(error = e.message ?: e.javaClass.simpleName) }
+    }
+
+    private suspend fun collect(snap: Snapshot): AnkiRefresh {
+        val keys = keysFor(snap.profile.lang)
+        val matureIds = ids(snap.prefs.matureQuery)
+        val matureSet = matureIds.toSet()
+        val youngIds = ids(snap.prefs.youngQuery).filter { it !in matureSet }
+        val counts = HashMap<String, WordRecord>()
+        val mature = addAll(counts, matureIds, true, snap.prefs.fields, keys)
+        val young = addAll(counts, youngIds, false, snap.prefs.fields, keys)
+        val refresh = AnkiRefresh(snap.profile.id, clock(), mature, young, snap.source)
+        store.replaceAnki(refresh, counts)
+        return refresh
+    }
+
+    private suspend fun ids(query: String): List<Long> =
+        if (query.isBlank()) emptyList() else client.findNotes(query).getOrThrow()
+
+    /** Adds the notes chunk by chunk (raw notes are not kept) and returns how many notes Anki still had. */
+    private suspend fun addAll(
+        into: MutableMap<String, WordRecord>,
+        ids: List<Long>,
+        mature: Boolean,
+        fields: Map<String, FieldMatch>,
+        keys: WordKeys,
+    ): Int {
+        var found = 0
+        for (chunk in ids.chunked(CHUNK)) {
+            val notes = client.notesInfo(chunk).getOrThrow()
+            found += notes.size
+            addNotes(into, notes, mature, fields, keys)
+        }
+        return found
+    }
+
+    private suspend fun dropDeletedProfiles() {
+        try {
+            val keep = profiles.profiles.first().map { it.id }.toSet()
+            if (keep.isNotEmpty()) store.deleteOtherProfiles(keep)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log("Dropping the Anki data of deleted profiles failed", e)
+        }
+    }
+
+    private companion object {
+        const val CHUNK = 200
+    }
+}

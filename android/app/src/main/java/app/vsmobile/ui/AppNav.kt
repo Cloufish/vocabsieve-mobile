@@ -70,6 +70,7 @@ import app.vsmobile.settings.Profile
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -273,6 +274,10 @@ fun AppNav(container: AppContainer) {
                 val counts by remember { noteDao.observeCounts() }.collectAsStateWithLifecycle(emptyMap())
                 val lastSent by remember { noteDao.observeLastSent() }.collectAsStateWithLifecycle(null)
                 val latestError by remember { noteDao.observeLatestError() }.collectAsStateWithLifecycle(null)
+                val activeId = activeProfile?.id
+                val trackingRefresh by remember(activeId) { activeId?.let { container.trackingStore.observeRefresh(it) } ?: flowOf(null) }
+                    .collectAsStateWithLifecycle(null)
+                val trackerState by container.ankiTracker.state.collectAsStateWithLifecycle()
                 LaunchedEffect(Unit) { container.libraryRepository.ensureLoaded() }
                 StatusScreen(
                     status = status,
@@ -288,6 +293,9 @@ fun AppNav(container: AppContainer) {
                     ),
                     lastNote = lastSent?.let { n -> n.ankiNoteId?.let { LastNote(n.word, n.updatedAt, it) } },
                     onRetryOutbox = { scope.launch { container.outbox.retryNow() } },
+                    refresh = trackingRefresh,
+                    tracker = trackerState,
+                    onRefreshTracking = { scope.launch { container.ankiTracker.refreshNow() } },
                     onOpenInAnki = { nid ->
                         scope.launch {
                             container.ankiConnect.guiBrowse("nid:$nid").onFailure { showMessage("Couldn't open AnkiDroid: ${it.message}") }

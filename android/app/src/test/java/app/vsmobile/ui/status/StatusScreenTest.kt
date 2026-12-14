@@ -1,6 +1,9 @@
 package app.vsmobile.ui.status
 
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsNotEnabled
+import app.vsmobile.data.AnkiRefresh
+import app.vsmobile.tracking.TrackerState
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -113,5 +116,39 @@ class StatusScreenTest {
     @Test fun dotDescription() {
         rule.setContent { StatusDot(Conn.ERROR, false, {}) }
         rule.onNodeWithContentDescription("Anki status: Error").assertExists()
+    }
+
+    private fun showTracking(refresh: AnkiRefresh?, tracker: TrackerState = TrackerState(), onRefresh: () -> Unit = {}) = rule.setContent {
+        StatusScreen(
+            AnkiStatus(conn = Conn.CONNECTED), TranscriptCounts(0, 0, 0), onRetry = {}, onRecheckConfig = {},
+            fixIt = FixIt(ApplicationProvider.getApplicationContext()),
+            refresh = refresh, tracker = tracker, onRefreshTracking = onRefresh,
+        )
+    }
+
+    @Test fun trackingCardShowsCountsAndAge() {
+        showTracking(AnkiRefresh("1", System.currentTimeMillis() - 3 * 60_000, 6410, 837, "s"))
+        rule.onNodeWithText("Tracking data").performScrollTo().assertExists()
+        rule.onNodeWithText("6410 mature · 837 young notes").performScrollTo().assertExists()
+        rule.onNodeWithText("3 min ago").performScrollTo().assertExists()
+    }
+
+    @Test fun trackingCardNeverRefreshed() {
+        showTracking(null)
+        rule.onNodeWithText("Not refreshed yet").performScrollTo().assertExists()
+    }
+
+    @Test fun trackingCardShowsTheErrorAndRefreshes() {
+        var n = 0
+        showTracking(null, TrackerState(error = "Anki stopped answering"), onRefresh = { n++ })
+        rule.onNodeWithText("Anki stopped answering").performScrollTo().assertExists()
+        rule.onNodeWithText("Refresh now").performScrollTo().performClick()
+        assertEquals(1, n)
+    }
+
+    @Test fun trackingButtonIsDisabledWhileRefreshing() {
+        showTracking(null, TrackerState(refreshing = true))
+        rule.onNodeWithText("Refreshing…").performScrollTo().assertIsNotEnabled()
+        rule.onAllNodesWithText("Refresh now").assertCountEquals(0)
     }
 }

@@ -36,6 +36,7 @@ import app.vsmobile.settings.InterfaceSettings
 import app.vsmobile.settings.MiningSettings
 import app.vsmobile.settings.ProcessingSettings
 import app.vsmobile.settings.TrackingSettings
+import app.vsmobile.tracking.AnkiTracker
 import app.vsmobile.tracking.Cognates
 import app.vsmobile.tracking.TrackingStore
 import app.vsmobile.tracking.WordKeys
@@ -125,6 +126,10 @@ class AppContainer(context: Context) {
     val cognates = Cognates { appContext.assets.open(it) }
 
     suspend fun wordKeysFor(lang: String): WordKeys = WordKeys(languageInfo(lang), lemmatizers.forLanguage(lang))
+    val ankiTracker = AnkiTracker(
+        ankiConnect, trackingStore, trackingSettings, ankiSettings, profileStore, statusMonitor.status,
+        keysFor = ::wordKeysFor, scope = appScope, awaitReady = ready::await,
+    )
     val outbox = Outbox(
         database.noteDao(), ankiConnect, File(appContext.filesDir, "outbox"), System::currentTimeMillis, appScope, { ankiSettings.prefs.first().enabled },
         globalDeck = ankiSettings::deckFor,

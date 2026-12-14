@@ -34,11 +34,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import app.vsmobile.data.AnkiRefresh
 import app.vsmobile.status.AnkiStatus
 import app.vsmobile.status.Check
 import app.vsmobile.status.Conn
 import app.vsmobile.status.FixIt
 import app.vsmobile.status.TranscriptCounts
+import app.vsmobile.tracking.TrackerState
 import kotlinx.coroutines.delay
 
 private val checklist = listOf(
@@ -68,6 +70,9 @@ fun StatusScreen(
     outbox: OutboxSummary = OutboxSummary(),
     lastNote: LastNote? = null,
     onRetryOutbox: () -> Unit = {},
+    refresh: AnkiRefresh? = null,
+    tracker: TrackerState = TrackerState(),
+    onRefreshTracking: () -> Unit = {},
     onOpenInAnki: (Long) -> Unit = {},
 ) {
     // Ticks once a second so "last seen" stays current; stops when the screen leaves composition.
@@ -88,6 +93,7 @@ fun StatusScreen(
         ConfigCard(status, onRecheckConfig)
         OutboxCard(outbox, onRetryOutbox)
         LastNoteCard(lastNote, now, onOpenInAnki)
+        TrackingCard(refresh, tracker, now, onRefreshTracking)
             SectionCard("Transcripts") {
                 Text("${counts.ready} ready · ${counts.missing} missing · ${counts.stale} stale")
         }
@@ -227,5 +233,19 @@ private fun LastNoteCard(note: LastNote?, now: Long, onOpen: (Long) -> Unit) {
             Text("${note.word} · ${relativeAge(note.sentAtMs, now)}")
             OutlinedButton(onClick = { onOpen(note.ankiNoteId) }) { Text("Open in AnkiDroid") }
         }
+    }
+}
+
+@Composable
+private fun TrackingCard(refresh: AnkiRefresh?, tracker: TrackerState, now: Long, onRefresh: () -> Unit) {
+    SectionCard("Tracking data") {
+        if (refresh == null) {
+            Text("Not refreshed yet")
+        } else {
+            Text("${refresh.matureNotes} mature · ${refresh.youngNotes} young notes")
+            InfoRow("Last refreshed", relativeAge(refresh.refreshedAt, now))
+        }
+        tracker.error?.let { Text(it, color = StatusRed, style = MaterialTheme.typography.bodySmall) }
+        Button(onClick = onRefresh, enabled = !tracker.refreshing) { Text(if (tracker.refreshing) "Refreshing…" else "Refresh now") }
     }
 }

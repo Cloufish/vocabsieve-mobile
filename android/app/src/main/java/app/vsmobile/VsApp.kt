@@ -24,10 +24,14 @@ class VsApp : Application() {
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
                 container.statusMonitor.start()
+                container.ankiTracker.start()
                 container.outbox.trySend() // app start and every foreground; the first drain also resets stale SENDING rows
             }
 
-            override fun onStop(owner: LifecycleOwner) = container.statusMonitor.stop()
+            override fun onStop(owner: LifecycleOwner) {
+                container.statusMonitor.stop()
+                container.ankiTracker.stop()
+            }
         })
     }
 }

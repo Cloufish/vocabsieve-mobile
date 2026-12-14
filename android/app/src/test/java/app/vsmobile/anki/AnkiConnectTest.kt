@@ -118,4 +118,22 @@ class AnkiConnectTest {
         val (c, _) = client("""{"result":["Übung::Straße"],"error":null}""")
         assertEquals(Result.success(listOf("Übung::Straße")), c.deckNames())
     }
+
+    @Test
+    fun notesInfoSkipsDeletedNotesAndParsesModelName() = runTest {
+        val (c, _) = client(
+            """{"result":[{},null,{"noteId":5,"modelName":"Basic","fields":{"Word":{"value":"kommen","order":0}}},""" +
+                """{"noteId":6,"fields":{"Word":{"value":"gehen","order":0}}}],"error":null}""",
+        )
+        assertEquals(
+            Result.success(listOf(NoteInfo(5, mapOf("Word" to "kommen"), "Basic"), NoteInfo(6, mapOf("Word" to "gehen"), ""))),
+            c.notesInfo(listOf(4, 5, 6)),
+        )
+    }
+
+    @Test
+    fun notesInfoNullResultIsAProtocolFailure() = runTest {
+        val r = client("""{"result":null,"error":null}""").first.notesInfo(listOf(1))
+        assertTrue(r.exceptionOrNull() is AnkiError.Protocol)
+    }
 }

@@ -33,7 +33,7 @@ sealed class AnkiError(message: String) : Exception(message) {
     class Api(val apiMessage: String) : AnkiError(apiMessage)
 }
 
-data class NoteInfo(val noteId: Long, val fields: Map<String, String>)
+data class NoteInfo(val noteId: Long, val fields: Map<String, String>, val modelName: String = "")
 
 data class MediaAttachment(val filename: String, val base64: String, val fields: List<String>)
 
@@ -70,13 +70,15 @@ class AnkiConnect(private val transport: Transport, private val url: () -> Strin
 
     suspend fun notesInfo(ids: List<Long>): Result<List<NoteInfo>> =
         call("notesInfo", { putJsonArray("notes") { ids.forEach { add(JsonPrimitive(it)) } } }) { el ->
-            el.jsonArray.map { n ->
-                val obj = n.jsonObject
+            // Deleted notes come back as {} (desktop AnkiConnect) or are left out (AnkiConnect Android): skip both.
+            el.jsonArray.mapNotNull { n ->
+                val obj = (n as? JsonObject)?.takeIf { "noteId" in it } ?: return@mapNotNull null
                 NoteInfo(
                     noteId = obj.getValue("noteId").jsonPrimitive.long(),
                     fields = obj.getValue("fields").jsonObject.mapValues { (_, v) ->
                         v.jsonObject.getValue("value").jsonPrimitive.content
                     },
+                    modelName = (obj["modelName"] as? JsonPrimitive)?.contentOrNull ?: "",
                 )
             }
         }
