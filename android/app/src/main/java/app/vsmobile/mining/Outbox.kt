@@ -53,6 +53,8 @@ class Outbox(
     private val globalDeck: suspend (profileId: String?) -> String? = { null },
     /** Suspends until the startup profile migration is done; the first drain waits for it (see AppContainer.ready). */
     private val awaitReady: suspend () -> Unit = {},
+    /** A note reached Anki: its profile, and the note with its fields. Must return at once. */
+    private val onSent: (profileId: String?, note: NewNote) -> Unit = { _, _ -> },
 ) {
     private val drainLock = Mutex()
     private val queueLock = Any()
@@ -212,6 +214,7 @@ class Outbox(
                     row.imagePath?.let { File(it).delete() }
                     row.pronPath?.let { File(it).delete() }
                 }
+                onSent(row.profileId, note)
             }
             err is AnkiError.Unreachable -> {
                 // Anki answers again at once: it stopped over this note. Nothing else would trigger the next try, and a

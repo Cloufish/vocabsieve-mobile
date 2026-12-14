@@ -124,6 +124,7 @@ This is the phone version of the desktop main window:
 - Mature and young Anki target-word and context points come from `findNotes` with the user's queries (`prop:ivl>=14`, `prop:ivl<14 is:review`) followed by `notesInfo`. The configured "Match Fields" decide which field holds the word and which holds the context.
 - These are refreshed according to "Known data lifetime".
 - A word is "known" at ≥ the known threshold (≥ the cognate threshold for cognates). This is only colouring. There's no Track/Analyze/Statistics UI.
+- In the default "Anki cards" mode (changed in 0.9.1): mature is normal text, young **or new** is amber, and only words in no Anki note are blue. New means matched by the third query (`deck:*`) and by neither of the others. It gives no score points, but in Score mode it makes a word "learning". A note sent from the app counts at once, without waiting for the next refresh.
 
 ### 6.5 Status page
 

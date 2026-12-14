@@ -196,6 +196,34 @@ class AnkiTrackerTest {
         assertNull(r.tracker.state.value.error)
     }
 
+    @Test fun notesNeitherMatureNorYoungAreNew() = runTest {
+        val r = Rig(this)
+        r.notes(mature, 1); r.notes(young, 2); r.notes("deck:*", 1, 2, 3)
+        r.word(1, "a"); r.word(2, "b"); r.word(3, "c")
+        val refresh = r.tracker.refreshNow().getOrThrow()
+        assertEquals(listOf(1, 1, 1), listOf(refresh.matureNotes, refresh.youngNotes, refresh.newNotes))
+        val rec = r.store.records("de", "1")
+        assertEquals(WordRecord(youngTgt = 1), rec.getValue("b"))
+        assertEquals(WordRecord(newTgt = 1), rec.getValue("c"))
+    }
+
+    @Test fun anAddedNoteCountsAtOnce() = runTest {
+        val r = Rig(this)
+        r.notes(mature, 1); r.word(1, "haus")
+        val fields = mapOf("Word" to "Hund", "Sentence" to "Der <b>Hund</b> im Haus")
+        r.tracker.noteAdded("1", "M", fields)
+        assertTrue(r.store.records("de", "1").isEmpty()) // no data yet: the first refresh finds the note
+        r.tracker.refreshNow().getOrThrow()
+        val version = r.store.version.value
+        r.tracker.noteAdded("other", "M", fields)
+        assertEquals(version, r.store.version.value)
+        r.tracker.noteAdded("1", "M", fields)
+        val rec = r.store.records("de", "1")
+        assertEquals(WordRecord(newTgt = 1), rec.getValue("hund"))
+        assertEquals(WordRecord(matureTgt = 1, newCtx = 1), rec.getValue("haus"))
+        assertTrue(r.store.version.value > version)
+    }
+
     @Test fun notesInfoIsAskedInChunksOf200() = runTest {
         val r = Rig(this)
         r.notes(mature, *(1L..450L).toList().toLongArray())
@@ -422,7 +450,7 @@ class AnkiTrackerTest {
         advanceTimeBy(100)
         val b = async { r.tracker.refreshNow() }
         assertEquals(a.await().getOrThrow(), b.await().getOrThrow())
-        assertEquals(1, r.fake.count("findNotes") / 2)
+        assertEquals(1, r.fake.count("findNotes") / 3)
         assertEquals(1, r.fake.infoCalls)
     }
 

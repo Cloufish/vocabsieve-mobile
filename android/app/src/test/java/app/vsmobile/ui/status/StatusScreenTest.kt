@@ -148,9 +148,9 @@ class StatusScreenTest {
     }
 
     @Test fun trackingCardShowsCountsAndAge() {
-        showTracking(AnkiRefresh("1", System.currentTimeMillis() - 3 * 60_000, 6410, 837, "s"))
+        showTracking(AnkiRefresh("1", System.currentTimeMillis() - 3 * 60_000, 6410, 837, "s", 12))
         rule.onNodeWithText("Tracking data").performScrollTo().assertExists()
-        rule.onNodeWithText("6410 mature · 837 young notes").performScrollTo().assertExists()
+        rule.onNodeWithText("6410 mature · 837 young · 12 new notes").performScrollTo().assertExists()
         rule.onNodeWithText("3 min ago").performScrollTo().assertExists()
     }
 

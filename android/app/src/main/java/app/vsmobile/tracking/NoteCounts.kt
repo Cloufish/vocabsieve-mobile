@@ -42,14 +42,17 @@ private fun unCloze(text: String): String {
     return s
 }
 
+/** What a note counts as: matched by the mature query, by the young one, or by neither. */
+enum class Maturity { MATURE, YOUNG, NEW }
+
 /**
  * Adds one chunk of [notes] to [into]: the word as target, and each distinct other word of the context once per note.
- * Phrases as words are dropped. [mature] picks the columns.
+ * Phrases as words are dropped. [maturity] picks the columns.
  */
 suspend fun addNotes(
     into: MutableMap<String, WordRecord>,
     notes: List<NoteInfo>,
-    mature: Boolean,
+    maturity: Maturity,
     chosen: Map<String, FieldMatch>,
     keys: WordKeys,
 ) {
@@ -57,17 +60,28 @@ suspend fun addNotes(
         val match = matchFor(note.modelName, note.fields.keys, chosen)
         val word = match.word?.takeIf { it.isNotEmpty() }?.let { cleanField(note.fields.getValue(it)) }
         val target = word?.takeIf { w -> w.isNotEmpty() && w.none { it.isWhitespace() } }?.let { keys.key(it) }
-        if (target != null) into.merge(target, tgt(mature)) { a, b -> add(a, b) }
+        if (target != null) into.merge(target, tgt(maturity)) { a, b -> add(a, b) }
         val context = match.context?.takeIf { it.isNotEmpty() }?.let { cleanField(note.fields.getValue(it)) } ?: continue
         for (k in keys.keys(context).toSet()) {
-            if (k != target) into.merge(k, ctx(mature)) { a, b -> add(a, b) }
+            if (k != target) into.merge(k, ctx(maturity)) { a, b -> add(a, b) }
         }
     }
 }
 
-private fun tgt(mature: Boolean) = if (mature) WordRecord(matureTgt = 1) else WordRecord(youngTgt = 1)
-private fun ctx(mature: Boolean) = if (mature) WordRecord(matureCtx = 1) else WordRecord(youngCtx = 1)
-private fun add(a: WordRecord, b: WordRecord) = a.copy(
+private fun tgt(m: Maturity) = when (m) {
+    Maturity.MATURE -> WordRecord(matureTgt = 1)
+    Maturity.YOUNG -> WordRecord(youngTgt = 1)
+    Maturity.NEW -> WordRecord(newTgt = 1)
+}
+
+private fun ctx(m: Maturity) = when (m) {
+    Maturity.MATURE -> WordRecord(matureCtx = 1)
+    Maturity.YOUNG -> WordRecord(youngCtx = 1)
+    Maturity.NEW -> WordRecord(newCtx = 1)
+}
+
+internal fun add(a: WordRecord, b: WordRecord) = a.copy(
     matureTgt = a.matureTgt + b.matureTgt, matureCtx = a.matureCtx + b.matureCtx,
     youngTgt = a.youngTgt + b.youngTgt, youngCtx = a.youngCtx + b.youngCtx,
+    newTgt = a.newTgt + b.newTgt, newCtx = a.newCtx + b.newCtx,
 )

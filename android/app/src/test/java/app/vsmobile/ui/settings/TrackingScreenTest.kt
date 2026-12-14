@@ -128,8 +128,8 @@ class TrackingScreenTest {
     @Test fun colourByDefaultsToAnkiCardsAndChangesTheLegend() {
         show()
         rule.onNodeWithText("Mature").performScrollTo().assertExists()
-        rule.onNodeWithText("Young").assertExists()
-        rule.onNodeWithText("New or not in Anki").assertExists()
+        rule.onNodeWithText("Young or new").assertExists()
+        rule.onNodeWithText("Not in Anki").assertExists()
         rule.onNodeWithText("Known").assertDoesNotExist()
         rule.onNodeWithText("Only \"Known data lifetime\" affects the colours in this mode.").assertExists()
         rule.onNodeWithTag("colour-by-SCORE").performScrollTo().performClick()
@@ -225,14 +225,14 @@ class TrackingScreenTest {
 
     @Test fun countsReadMatchedNotesAndTheYoungCountLeavesOutMature() {
         show()
-        rule.waitUntil(5_000) { rule.onAllText("Matched 6410 notes").size == 2 }
-        assertEquals(listOf("prop:ivl>=14" to null, "prop:ivl<14 is:review" to "prop:ivl>=14").toSet(), counted.toSet())
+        rule.waitUntil(5_000) { rule.onAllText("Matched 6410 notes").size == 3 }
+        assertEquals(listOf("prop:ivl>=14" to null, "prop:ivl<14 is:review" to "prop:ivl>=14", "deck:*" to "(prop:ivl>=14) or (prop:ivl<14 is:review)").toSet(), counted.toSet())
         rule.onNodeWithTag("preview-mature").performScrollTo().assertIsEnabled()
     }
 
     @Test fun countsAreNotRunPerKeystrokeButAfterASave() {
         show()
-        rule.waitUntil(5_000) { rule.onAllText("Matched 6410 notes").size == 2 }
+        rule.waitUntil(5_000) { rule.onAllText("Matched 6410 notes").size == 3 }
         val before = counted.size
         type("mature-query", "deck:a")
         changesSoFar()
@@ -245,7 +245,7 @@ class TrackingScreenTest {
     @Test fun withAnkiOffTheCountsSayNotConnectedAndPreviewIsDisabled() {
         tracker.value = TrackerState(unavailable = "Anki is turned off in Anki settings")
         show()
-        rule.waitUntil(5_000) { rule.onAllText("Anki is not connected").size == 2 }
+        rule.waitUntil(5_000) { rule.onAllText("Anki is not connected").size == 3 }
         rule.onNodeWithTag("preview-mature").performScrollTo().assertIsNotEnabled()
         rule.onNodeWithTag("preview-young").assertIsNotEnabled()
         assertEquals(emptyList<Pair<String, String?>>(), counted)
@@ -254,21 +254,21 @@ class TrackingScreenTest {
     @Test fun anUnreachableAnkiAlsoReadsNotConnected() {
         counts = { _, _ -> Result.failure(AnkiError.Unreachable(RuntimeException("refused"))) }
         show()
-        rule.waitUntil(5_000) { rule.onAllText("Anki is not connected").size == 2 }
+        rule.waitUntil(5_000) { rule.onAllText("Anki is not connected").size == 3 }
         rule.onNodeWithTag("preview-mature").performScrollTo().assertIsNotEnabled()
     }
 
     @Test fun countsReturnWhenAnkiConnects() {
         tracker.value = TrackerState(unavailable = "Anki is not connected")
         show()
-        rule.waitUntil(5_000) { rule.onAllText("Anki is not connected").size == 2 }
+        rule.waitUntil(5_000) { rule.onAllText("Anki is not connected").size == 3 }
         tracker.value = TrackerState()
-        rule.waitUntil(5_000) { rule.onAllText("Matched 6410 notes").size == 2 }
+        rule.waitUntil(5_000) { rule.onAllText("Matched 6410 notes").size == 3 }
     }
 
     @Test fun previewOpensTheQueryInTheAnkiBrowser() {
         show()
-        rule.waitUntil(5_000) { rule.onAllText("Matched 6410 notes").size == 2 }
+        rule.waitUntil(5_000) { rule.onAllText("Matched 6410 notes").size == 3 }
         rule.onNodeWithTag("preview-mature").performScrollTo().performClick()
         rule.waitUntil(5_000) { browsed.isNotEmpty() }
         assertEquals(listOf("prop:ivl>=14"), browsed)
@@ -280,7 +280,7 @@ class TrackingScreenTest {
     @Test fun aFailedPreviewShowsAMessage() {
         browse = { Result.failure(RuntimeException("no AnkiDroid")) }
         show()
-        rule.waitUntil(5_000) { rule.onAllText("Matched 6410 notes").size == 2 }
+        rule.waitUntil(5_000) { rule.onAllText("Matched 6410 notes").size == 3 }
         rule.onNodeWithTag("preview-mature").performScrollTo().performClick()
         rule.waitUntil(5_000) { messages.isNotEmpty() }
         assertEquals("Couldn't open AnkiDroid: no AnkiDroid", messages.single())
@@ -416,10 +416,10 @@ class TrackingScreenTest {
 
     @Test fun ankiDroppingAfterCountsAreShownGivesNotConnectedAndDisablesPreview() {
         show()
-        rule.waitUntil(5_000) { rule.onAllText("Matched 6410 notes").size == 2 }
+        rule.waitUntil(5_000) { rule.onAllText("Matched 6410 notes").size == 3 }
         rule.onNodeWithTag("preview-mature").performScrollTo().assertIsEnabled()
         tracker.value = TrackerState(unavailable = "Anki is not connected")
-        rule.waitUntil(5_000) { rule.onAllText("Anki is not connected").size == 2 }
+        rule.waitUntil(5_000) { rule.onAllText("Anki is not connected").size == 3 }
         rule.onNodeWithTag("preview-mature").assertIsNotEnabled()
         rule.onNodeWithTag("preview-young").assertIsNotEnabled()
     }
@@ -454,7 +454,7 @@ class TrackingScreenTest {
         counts = { _, _ -> if (calls++ < 2) Result.failure(AnkiError.Unreachable(RuntimeException("refused"))) else Result.success(6410) }
         retryMs = 50
         show()
-        rule.waitUntil(5_000) { rule.onAllText("Matched 6410 notes").size == 2 }
+        rule.waitUntil(5_000) { rule.onAllText("Matched 6410 notes").size == 3 }
     }
 
     private fun androidx.compose.ui.test.junit4.ComposeTestRule.onAllText(text: String) =

@@ -16,7 +16,7 @@ class TrackingStore(private val db: AppDatabase, private val today: () -> Long) 
     private val dao = db.trackingDao()
     private val _version = MutableStateFlow(0)
 
-    /** Bumped by [recordLookup] (when new) and [replaceAnki], not by [recordSeen]: colours change only on these. */
+    /** Bumped by [recordLookup] (when new), [replaceAnki] and [addAnki], not by [recordSeen]: colours change only on these. */
     val version: StateFlow<Int> = _version
 
     /** Counts [keys] for the cue; false (and nothing changes) when the cue was counted before. */
@@ -42,6 +42,7 @@ class TrackingStore(private val db: AppDatabase, private val today: () -> Long) 
         for (a in if (profileId == null) emptyList() else dao.ankiWords(profileId)) {
             out[a.lemma] = (out[a.lemma] ?: WordRecord()).copy(
                 matureTgt = a.matureTgt, matureCtx = a.matureCtx, youngTgt = a.youngTgt, youngCtx = a.youngCtx,
+                newTgt = a.newTgt, newCtx = a.newCtx,
             )
         }
         return out
@@ -51,11 +52,27 @@ class TrackingStore(private val db: AppDatabase, private val today: () -> Long) 
     suspend fun replaceAnki(refresh: AnkiRefresh, counts: Map<String, WordRecord>) {
         db.withTransaction {
             dao.deleteAnkiWords(refresh.profileId)
-            dao.insertAnkiWords(counts.map { (lemma, r) -> AnkiWord(refresh.profileId, lemma, r.matureTgt, r.matureCtx, r.youngTgt, r.youngCtx) })
+            dao.insertAnkiWords(counts.map { (lemma, r) -> ankiWord(refresh.profileId, lemma, r) })
             dao.putRefresh(refresh)
         }
         _version.update { it + 1 }
     }
+
+    /** Adds the words of a note that was just added to Anki; the next [replaceAnki] counts them properly. */
+    suspend fun addAnki(profileId: String, counts: Map<String, WordRecord>) {
+        if (counts.isEmpty()) return
+        db.withTransaction {
+            val old = dao.ankiWords(profileId).filter { it.lemma in counts }.associateBy { it.lemma }
+            dao.putAnkiWords(counts.map { (lemma, r) ->
+                val o = old[lemma]?.let { WordRecord(0, 0, it.matureTgt, it.matureCtx, it.youngTgt, it.youngCtx, it.newTgt, it.newCtx) }
+                ankiWord(profileId, lemma, if (o == null) r else add(o, r))
+            })
+        }
+        _version.update { it + 1 }
+    }
+
+    private fun ankiWord(profileId: String, lemma: String, r: WordRecord) =
+        AnkiWord(profileId, lemma, r.matureTgt, r.matureCtx, r.youngTgt, r.youngCtx, r.newTgt, r.newCtx)
 
     fun observeRefresh(profileId: String): Flow<AnkiRefresh?> = dao.observeRefresh(profileId)
 

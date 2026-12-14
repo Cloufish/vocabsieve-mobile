@@ -46,6 +46,13 @@ class AnkiStateTest {
     @Test fun youngContextAloneIsLearning() = assertEquals(WordState.LEARNING, ankiState(r(yc = 1)))
     @Test fun matureContextBeatsYoungContext() = assertEquals(WordState.KNOWN, ankiState(r(mc = 1, yc = 3)))
     @Test fun seenAndLookedUpOnlyIsUnknown() = assertEquals(WordState.UNKNOWN, ankiState(r(seen = 99, lookups = 9)))
+    @Test fun newNoteIsLearningNotUnknown() = assertEquals(WordState.LEARNING, ankiState(WordRecord(newTgt = 1, matureCtx = 5)))
+    @Test fun newContextAloneIsLearning() = assertEquals(WordState.LEARNING, ankiState(WordRecord(newCtx = 1)))
+    @Test fun matureContextBeatsNewContext() = assertEquals(WordState.KNOWN, ankiState(WordRecord(matureCtx = 1, newCtx = 1)))
+    @Test fun inScoreModeANewNoteIsLearningButGivesNoPoints() {
+        assertEquals(WordState.LEARNING, wordState(WordRecord(newTgt = 9), ScoreWeights(), 1))
+        assertEquals(0L, wordScore(WordRecord(newTgt = 9, newCtx = 9), ScoreWeights()))
+    }
     @Test fun noRecordIsUnknown() = assertEquals(WordState.UNKNOWN, ankiState(null))
 }
 

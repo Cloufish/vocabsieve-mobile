@@ -289,6 +289,18 @@ class OutboxTest {
         assertEquals(NoteStatus.FAILED, dao.get(id)!!.status)
     }
 
+    @Test fun aSentNoteIsReportedOnce() = run {
+        val sent = Collections.synchronizedList(mutableListOf<Pair<String?, String>>())
+        val ob = Outbox(dao, AnkiConnect(transport) { "http://x" }, File(dir, "outbox"), { ++now }, scope, { enabled }, onSent = { p, n -> sent += p to n.fields.getValue("Sentence") })
+        transport.reachable = false
+        ob.enqueue(draft("A."), AnkiPrefs(), "Deck", false, "p1")
+        ob.retryNow()
+        assertTrue(sent.isEmpty())
+        transport.reachable = true
+        ob.retryNow(); ob.retryNow()
+        assertEquals(listOf("p1" to "A."), sent.toList())
+    }
+
     /** Anki answers, but stops over one note each time. */
     @Test fun aNoteThatStopsAnkiDoesNotBlockTheOthers() = run {
         val added = Collections.synchronizedList(mutableListOf<String>())

@@ -1,6 +1,5 @@
 package app.vsmobile.ui.player
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,8 +13,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -33,10 +30,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.vsmobile.AppContainer
-import app.vsmobile.library.Chapter
-import app.vsmobile.library.TranscriptStatus
 import app.vsmobile.playback.PlayerUiState
 import app.vsmobile.playback.rememberNotificationPermissionRequester
 import app.vsmobile.ui.mining.BookDeckDialogHost
@@ -54,16 +50,23 @@ import kotlin.math.roundToInt
 private val speedPresets = listOf(0.75f, 1.0f, 1.1f, 1.2f, 1.3f, 1.5f, 1.75f, 2.0f)
 private val sleepMinutes = listOf(5, 10, 15, 30, 60)
 
+/** The player's view model in [owner], shared by the screen and the app bar. */
 @Composable
-fun PlayerScreen(bookId: String, container: AppContainer, onMessage: (String) -> Unit = {}, modifier: Modifier = Modifier) {
+fun playerViewModel(bookId: String, container: AppContainer, owner: ViewModelStoreOwner): PlayerViewModel {
     val context = LocalContext.current
-    val vm: PlayerViewModel = viewModel(
+    return viewModel(
+        viewModelStoreOwner = owner,
         key = "player:$bookId",
         factory = PlayerViewModel.Factory(
             bookId, container.playerConnection, container.libraryRepository, container.playerSettings, context.applicationContext.contentResolver,
             container.bookStateRepository, container.miningSettings, tapDictionary = { tapDictionaryOf(container) }, wordStates = container.wordStates,
         ),
     )
+}
+
+@Composable
+fun PlayerScreen(vm: PlayerViewModel, sheets: PlayerSheets, container: AppContainer, onMessage: (String) -> Unit = {}, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
     val requestNotifications = rememberNotificationPermissionRequester()
     DisposableEffect(requestNotifications) {
         container.playerConnection.onFirstPlayback = requestNotifications
@@ -77,8 +80,6 @@ fun PlayerScreen(bookId: String, container: AppContainer, onMessage: (String) ->
     val wordColours by vm.wordColours.collectAsStateWithLifecycle()
     val mining by vm.mining.collectAsStateWithLifecycle()
     val interfacePrefs by remember(container) { container.interfaceSettings.prefs }.collectAsStateWithLifecycle(InterfacePrefs())
-    var deckDialog by remember { mutableStateOf(false) }
-    var bookmarksOpen by remember { mutableStateOf(false) }
     val follow = remember { FollowState() }
     val tokenizerMode by remember(container) { container.profileStore.active.map { languageInfo(it.lang).tokenizer } }
         .collectAsStateWithLifecycle(TokenizerMode.SPACED)
@@ -95,13 +96,6 @@ fun PlayerScreen(bookId: String, container: AppContainer, onMessage: (String) ->
     val chapterIndex = if (ready) state.chapterIndex else 0
 
     Column(modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(b.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                BookMenu(onDeck = { deckDialog = true }, onBookmarks = { bookmarksOpen = true })
-            }
-            ChapterPicker(b.chapters, chapterIndex, onPick = vm::seekChapter)
-        }
         state.connectionError?.let {
             Text("Playback error: $it", color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp))
         }
@@ -145,26 +139,14 @@ fun PlayerScreen(bookId: String, container: AppContainer, onMessage: (String) ->
         )
         MiningSheet(miningVm, interfacePrefs.textScale, interfacePrefs.freqDisplay, onDismiss = vm::dismissMining, onMessage = onMessage)
     }
-    if (deckDialog) BookDeckDialogHost(b, container, onDismiss = { deckDialog = false }, onMessage = onMessage)
-    if (bookmarksOpen) {
+    if (sheets.deck) BookDeckDialogHost(b, container, onDismiss = { sheets.deck = false }, onMessage = onMessage)
+    if (sheets.bookmarks) {
         BookmarksSheet(
             vm.bookmarks,
-            onOpen = { bookmarksOpen = false; vm.mineBookmark(it, tokenizerMode) },
+            onOpen = { sheets.bookmarks = false; vm.mineBookmark(it, tokenizerMode) },
             onDelete = vm::deleteBookmark,
-            onDismiss = { bookmarksOpen = false },
+            onDismiss = { sheets.bookmarks = false },
         )
-    }
-}
-
-@Composable
-private fun BookMenu(onDeck: () -> Unit, onBookmarks: () -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        TextButton(onClick = { open = true }) { Text("\u22EE") }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            DropdownMenuItem(text = { Text("Deck for this book\u2026") }, onClick = { open = false; onDeck() })
-            DropdownMenuItem(text = { Text("Bookmarks") }, onClick = { open = false; onBookmarks() })
-        }
     }
 }
 
@@ -172,31 +154,6 @@ private fun BookMenu(onDeck: () -> Unit, onBookmarks: () -> Unit) {
 private fun StatusMessage(text: String) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Text(text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(24.dp))
-    }
-}
-
-private fun statusLabel(s: TranscriptStatus) = when (s) {
-    TranscriptStatus.READY -> "transcript"
-    TranscriptStatus.STALE -> "transcript (older than audio)"
-    TranscriptStatus.MISSING -> "no transcript"
-}
-
-@Composable
-private fun ChapterPicker(chapters: List<Chapter>, selected: Int, onPick: (Int) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        Row(Modifier.clickable { open = true }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(chapters.getOrNull(selected)?.name.orEmpty(), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f, fill = false))
-            Text(" \u25BE", style = MaterialTheme.typography.bodyMedium)
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            chapters.forEachIndexed { i, ch ->
-                DropdownMenuItem(
-                    text = { Text("${ch.name} \u2014 ${statusLabel(ch.status)}") },
-                    onClick = { open = false; onPick(i) },
-                )
-            }
-        }
     }
 }
 

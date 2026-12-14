@@ -1,0 +1,99 @@
+package app.vsmobile.ui.player
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.vsmobile.library.Chapter
+import app.vsmobile.library.TranscriptStatus
+
+/** What the app bar's menu opens on the player screen. */
+class PlayerSheets {
+    var deck by mutableStateOf(false)
+    var bookmarks by mutableStateOf(false)
+}
+
+/**
+ * The player's title: the book's title without its author ("Author - Title") and the chapter. Chapter names often repeat
+ * the title ("Der Marsianer - Track 002"); then the chapter's name says it all.
+ */
+fun playerTitle(bookTitle: String, chapterName: String): String {
+    val title = bookTitle.substringAfter(" - ").trim().ifEmpty { bookTitle }
+    return when {
+        chapterName.isBlank() -> title
+        chapterName.contains(title, ignoreCase = true) -> chapterName
+        else -> "$title – $chapterName"
+    }
+}
+
+/** The app bar's title on the player screen; tapping it lists the chapters. */
+@Composable
+fun PlayerBarTitle(vm: PlayerViewModel) {
+    val book by vm.book.collectAsStateWithLifecycle()
+    val state by vm.player.collectAsStateWithLifecycle()
+    val b = book ?: return
+    ChapterTitle(b.title, b.chapters, if (state.bookId == b.id) state.chapterIndex else 0, onPick = vm::seekChapter)
+}
+
+@Composable
+internal fun ChapterTitle(bookTitle: String, chapters: List<Chapter>, selected: Int, onPick: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Row(
+            Modifier.heightIn(min = 48.dp).clickable(onClickLabel = "Choose a chapter", role = Role.DropdownList) { open = true },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                playerTitle(bookTitle, chapters.getOrNull(selected)?.name.orEmpty()),
+                style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            Text(" \u25BE", style = MaterialTheme.typography.titleMedium)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            chapters.forEachIndexed { i, ch ->
+                DropdownMenuItem(
+                    text = { Text("${ch.name} \u2014 ${statusLabel(ch.status)}") },
+                    onClick = { open = false; onPick(i) },
+                )
+            }
+        }
+    }
+}
+
+private fun statusLabel(s: TranscriptStatus) = when (s) {
+    TranscriptStatus.READY -> "transcript"
+    TranscriptStatus.STALE -> "transcript (older than audio)"
+    TranscriptStatus.MISSING -> "no transcript"
+}
+
+/** The app bar's ⋮ menu on the player screen. */
+@Composable
+fun PlayerBarMenu(sheets: PlayerSheets) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { open = true }, Modifier.semantics { contentDescription = "Book menu" }) { Text("\u22EE") }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(text = { Text("Deck for this book\u2026") }, onClick = { open = false; sheets.deck = true })
+            DropdownMenuItem(text = { Text("Bookmarks") }, onClick = { open = false; sheets.bookmarks = true })
+        }
+    }
+}

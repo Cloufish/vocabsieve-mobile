@@ -20,10 +20,10 @@ class NoteCountsTest {
 
     private fun note(vararg f: Pair<String, String>, model: String = "M") = NoteInfo(1, mapOf(*f), model)
 
-    private fun count(vararg notes: NoteInfo, mature: Boolean = true, chosen: Map<String, FieldMatch> = emptyMap()): Map<String, WordRecord> =
+    private fun count(vararg notes: NoteInfo, maturity: Maturity = Maturity.MATURE, chosen: Map<String, FieldMatch> = emptyMap()): Map<String, WordRecord> =
         runBlocking {
             val into = HashMap<String, WordRecord>()
-            addNotes(into, notes.toList(), mature, chosen, keys)
+            addNotes(into, notes.toList(), maturity, chosen, keys)
             into
         }
 
@@ -56,7 +56,7 @@ class NoteCountsTest {
     }
 
     @Test fun youngCountsGoToYoungColumns() {
-        val r = count(note("Word" to "Haus", "Sentence" to "und"), mature = false)
+        val r = count(note("Word" to "Haus", "Sentence" to "und"), maturity = Maturity.YOUNG)
         assertEquals(1, r.getValue("haus").youngTgt)
         assertEquals(1, r.getValue("und").youngCtx)
         assertEquals(0, r.getValue("und").matureCtx)

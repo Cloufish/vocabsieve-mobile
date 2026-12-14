@@ -145,23 +145,27 @@ private fun TrackingContent(
     val lifecycleOwner = LocalLifecycleOwner.current
     var mature by remember { mutableStateOf<CountState>(CountState.Loading) }
     var young by remember { mutableStateOf<CountState>(CountState.Loading) }
+    var other by remember { mutableStateOf<CountState>(CountState.Loading) }
     // Runs when the tab opens, after a saved query changes and when Anki comes or goes; a newer run cancels an older one.
-    LaunchedEffect(cjk, notConnected, prefs.matureQuery, prefs.youngQuery) {
+    LaunchedEffect(cjk, notConnected, prefs.matureQuery, prefs.youngQuery, prefs.allQuery) {
         if (cjk) return@LaunchedEffect
         if (notConnected) {
             mature = CountState.NotConnected
             young = CountState.NotConnected
+            other = CountState.NotConnected
             return@LaunchedEffect
         }
         mature = CountState.Loading
         young = CountState.Loading
+        other = CountState.Loading
         // Not in the background: the retry only runs while the screen is started.
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
                 mature = countState(anki.count(prefs.matureQuery, null))
                 young = countState(anki.count(prefs.youngQuery, prefs.matureQuery))
+                other = countState(anki.count(prefs.allQuery, "(${prefs.matureQuery}) or (${prefs.youngQuery})"))
                 // Anki not answering: try again later, so the counts come back when it does.
-                if (mature != CountState.NotConnected && young != CountState.NotConnected) return@repeatOnLifecycle
+                if (listOf(mature, young, other).none { it == CountState.NotConnected }) return@repeatOnLifecycle
                 delay(retryFailedAfterMs)
             }
         }
@@ -223,8 +227,10 @@ private fun TrackingContent(
             onSave = { v -> save { it.copy(matureQuery = v) } }, onPreview = { preview(prefs.matureQuery) })
         QueryBlock("young", "Young notes", TrackingPrefs().youngQuery, prefs.youngQuery, young.takeUnless { cjk },
             onSave = { v -> save { it.copy(youngQuery = v) } }, onPreview = { preview("(${prefs.youngQuery}) -(${prefs.matureQuery})") })
+        QueryBlock("all", "Other notes (new cards)", TrackingPrefs().allQuery, prefs.allQuery, other.takeUnless { cjk },
+            onSave = { v -> save { it.copy(allQuery = v) } }, onPreview = { preview("(${prefs.allQuery}) -(${prefs.matureQuery}) -(${prefs.youngQuery})") })
         Text(
-            "Mature notes are left out of the young count. Add deck:… to a query to limit it to one language's deck.",
+            "Each count leaves out the notes of the ones above it, so the last one is the new cards. Words in none of these notes are blue. To use one language's deck only, add deck:… to the first two and put it in place of deck:* in the last.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         HorizontalDivider()

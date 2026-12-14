@@ -17,7 +17,7 @@ fun wordColor(state: WordState?, dark: Boolean, normal: Color): Color = when (st
 
 /** What a state is called: in Anki cards mode by the cards, in Score mode by the score. Also the legend's words. */
 fun wordStateLabel(state: WordState, anki: Boolean): String = when (state) {
-    WordState.UNKNOWN -> if (anki) "new or not in Anki" else "unknown"
-    WordState.LEARNING -> if (anki) "young" else "learning"
+    WordState.UNKNOWN -> if (anki) "not in Anki" else "unknown"
+    WordState.LEARNING -> if (anki) "young or new" else "learning"
     WordState.KNOWN -> if (anki) "mature" else "known"
 }

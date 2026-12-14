@@ -274,7 +274,7 @@ private fun TrackingCard(refresh: AnkiRefresh?, tracker: TrackerState, now: Long
         if (refresh == null) {
             Text("Not refreshed yet")
         } else {
-            Text("${refresh.matureNotes} mature · ${refresh.youngNotes} young notes")
+            Text("${refresh.matureNotes} mature · ${refresh.youngNotes} young · ${refresh.newNotes} new notes")
             InfoRow("Last refreshed", relativeAge(refresh.refreshedAt, now))
         }
         tracker.unavailable?.let { Text(it, style = MaterialTheme.typography.bodySmall) }

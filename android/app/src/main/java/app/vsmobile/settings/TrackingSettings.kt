@@ -29,6 +29,8 @@ data class TrackingPrefs(
     val colours: Boolean = true,
     val matureQuery: String = "prop:ivl>=14",
     val youngQuery: String = "prop:ivl<14 is:review",
+    /** Every note that counts as "in Anki"; those neither mature nor young are the new ones. */
+    val allQuery: String = "deck:*",
     val knownLangs: List<String> = listOf("en"),
     val lifetimeSeconds: Int = 1800,
     val threshold: Int = 100,
@@ -69,6 +71,7 @@ class TrackingSettings(private val dataStore: DataStore<Preferences>) {
             colours = p[booleanPreferencesKey(profileKey(id, "mining_track_colours"))] ?: d.colours,
             matureQuery = p[s(id, "mining_track_mature_query")]?.takeIf { it.isNotBlank() } ?: d.matureQuery,
             youngQuery = p[s(id, "mining_track_young_query")]?.takeIf { it.isNotBlank() } ?: d.youngQuery,
+            allQuery = p[s(id, "mining_track_all_query")]?.takeIf { it.isNotBlank() } ?: d.allQuery,
             knownLangs = p[s(id, "mining_track_known_langs")]?.let(::splitLangs)?.takeIf { it.isNotEmpty() } ?: d.knownLangs,
             lifetimeSeconds = p[i(id, "mining_track_lifetime")] ?: d.lifetimeSeconds,
             threshold = p[i(id, "mining_track_threshold")] ?: d.threshold,
@@ -90,6 +93,7 @@ class TrackingSettings(private val dataStore: DataStore<Preferences>) {
         p[booleanPreferencesKey(profileKey(id, "mining_track_colours"))] = v.colours
         p[s(id, "mining_track_mature_query")] = v.matureQuery
         p[s(id, "mining_track_young_query")] = v.youngQuery
+        p[s(id, "mining_track_all_query")] = v.allQuery
         p[s(id, "mining_track_known_langs")] = v.knownLangs.joinToString(",")
         p[i(id, "mining_track_lifetime")] = v.lifetimeSeconds
         p[i(id, "mining_track_threshold")] = v.threshold

@@ -126,8 +126,8 @@ class TranscriptViewTest {
 
     @Test fun ankiModeUsesTheLegendWords() {
         rule.setContent { TranscriptView(cues, 0, FollowState(), {}, { _, _, _ -> }, wordStates = states, ankiLabels = true) }
-        rule.onNodeWithText("Ich").assert(described("new or not in Anki"))
-        rule.onNodeWithText("bin").assert(described("young"))
+        rule.onNodeWithText("Ich").assert(described("not in Anki"))
+        rule.onNodeWithText("bin").assert(described("young or new"))
         rule.onNodeWithText("Er").assert(described("mature"))
     }
 

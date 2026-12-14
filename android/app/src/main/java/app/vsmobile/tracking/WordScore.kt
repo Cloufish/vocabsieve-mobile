@@ -1,6 +1,6 @@
 package app.vsmobile.tracking
 
-/** The evidence for one word: heard in transcripts, looked up, and in the user's mature or young Anki notes (as target or in context). */
+/** The evidence for one word: heard in transcripts, looked up, and in the user's mature, young or other (new) Anki notes (as target or in context). */
 data class WordRecord(
     val seen: Int = 0,
     val lookups: Int = 0,
@@ -8,6 +8,8 @@ data class WordRecord(
     val matureCtx: Int = 0,
     val youngTgt: Int = 0,
     val youngCtx: Int = 0,
+    val newTgt: Int = 0,
+    val newCtx: Int = 0,
 )
 
 /** Points per piece of evidence; the defaults are the desktop's. */
@@ -28,12 +30,12 @@ fun wordScore(r: WordRecord, w: ScoreWeights): Long =
         r.youngTgt.toLong() * w.youngTgt + r.youngCtx.toLong() * w.youngCtx
 
 /**
- * Known: score at least [threshold]. Learning: below it, with a lookup or an Anki record. Unknown: the rest,
+ * Known: score at least [threshold]. Learning: below it, with a lookup or an Anki note (a new one gives no points, but it is in Anki). Unknown: the rest,
  * including words that were only heard (one listen must not turn every word "learning").
  */
 fun wordState(r: WordRecord?, w: ScoreWeights, threshold: Int): WordState {
     if (r == null) return WordState.UNKNOWN
     if (wordScore(r, w) >= threshold) return WordState.KNOWN
-    val ankiOrLookup = r.lookups + r.matureTgt + r.matureCtx + r.youngTgt + r.youngCtx
+    val ankiOrLookup = r.lookups + r.matureTgt + r.matureCtx + r.youngTgt + r.youngCtx + r.newTgt + r.newCtx
     return if (ankiOrLookup > 0) WordState.LEARNING else WordState.UNKNOWN
 }

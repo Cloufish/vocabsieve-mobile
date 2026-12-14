@@ -37,6 +37,8 @@ interface TrackingDao {
 
     @Insert suspend fun insertAnkiWords(words: List<AnkiWord>)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putAnkiWords(words: List<AnkiWord>)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putRefresh(refresh: AnkiRefresh)
 
     @Query("SELECT * FROM anki_refresh WHERE profileId = :profileId")

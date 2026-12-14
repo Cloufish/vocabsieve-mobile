@@ -2,6 +2,7 @@ package app.vsmobile.tracking
 
 import android.util.Log
 import app.vsmobile.anki.AnkiClient
+import app.vsmobile.anki.NoteInfo
 import app.vsmobile.data.AnkiRefresh
 import app.vsmobile.settings.AnkiConnection
 import app.vsmobile.settings.AnkiSettings
@@ -54,7 +55,7 @@ internal const val KEY_RULE_VERSION = 3
 private data class Snapshot(val profile: Profile, val prefs: TrackingPrefs, val ankiEnabled: Boolean, val target: AnkiTarget) {
     /** Which Anki data these settings ask for; scores and thresholds don't change it. */
     val source: String = buildString {
-        append(profile.lang).append('\n').append(prefs.matureQuery).append('\n').append(prefs.youngQuery)
+        append(profile.lang).append('\n').append(prefs.matureQuery).append('\n').append(prefs.youngQuery).append('\n').append(prefs.allQuery)
         for ((model, f) in prefs.fields.toSortedMap()) append('\n').append(model).append('\t').append(f.word).append('\t').append(f.context)
         append("\nanki:").append(if (target.connection == AnkiConnection.ANKIDROID) "ankidroid" else target.apiUrl)
         append("\nkeys:").append(KEY_RULE_VERSION)
@@ -65,7 +66,7 @@ private data class Snapshot(val profile: Profile, val prefs: TrackingPrefs, val 
 internal fun sourceLanguage(source: String): String = source.substringBefore('\n')
 
 /**
- * Counts the words of the user's mature and young Anki notes into [TrackingStore]. Reads Anki only. A refresh keeps
+ * Counts the words of the user's mature, young and other Anki notes into [TrackingStore]. Reads Anki only. A refresh keeps
  * the counts in memory and stores them at the end in one go, so a refresh that fails leaves the old data whole.
  */
 class AnkiTracker(
@@ -263,10 +264,13 @@ class AnkiTracker(
         val matureIds = ids(anki, snap.prefs.matureQuery)
         val matureSet = matureIds.toSet()
         val youngIds = ids(anki, snap.prefs.youngQuery).filter { it !in matureSet }
+        val youngSet = youngIds.toSet()
+        val newIds = ids(anki, snap.prefs.allQuery).filter { it !in matureSet && it !in youngSet }
         val counts = HashMap<String, WordRecord>()
-        val mature = addAll(anki, counts, matureIds, true, snap.prefs.fields, keys)
-        val young = addAll(anki, counts, youngIds, false, snap.prefs.fields, keys)
-        val refresh = AnkiRefresh(snap.profile.id, clock(), mature, young, snap.source)
+        val mature = addAll(anki, counts, matureIds, Maturity.MATURE, snap.prefs.fields, keys)
+        val young = addAll(anki, counts, youngIds, Maturity.YOUNG, snap.prefs.fields, keys)
+        val new = addAll(anki, counts, newIds, Maturity.NEW, snap.prefs.fields, keys)
+        val refresh = AnkiRefresh(snap.profile.id, clock(), mature, young, snap.source, new)
         store.replaceAnki(refresh, counts)
         return refresh
     }
@@ -279,7 +283,7 @@ class AnkiTracker(
         anki: AnkiClient,
         into: MutableMap<String, WordRecord>,
         ids: List<Long>,
-        mature: Boolean,
+        maturity: Maturity,
         fields: Map<String, FieldMatch>,
         keys: WordKeys,
     ): Int {
@@ -287,9 +291,32 @@ class AnkiTracker(
         for (chunk in ids.chunked(CHUNK)) {
             val notes = anki.notesInfo(chunk).getOrThrow()
             found += notes.size
-            addNotes(into, notes, mature, fields, keys)
+            addNotes(into, notes, maturity, fields, keys)
         }
         return found
+    }
+
+    /**
+     * A note of [model] with [fields] was just added to Anki from [profileId] (null: unknown). Its words count as new at once,
+     * not only after the next refresh. Waits for a running refresh, which would overwrite them.
+     */
+    suspend fun noteAdded(profileId: String?, model: String, fields: Map<String, String>) {
+        try {
+            lock.withLock {
+                val snap = snapshot()
+                val id = snap.profile.id
+                if (profileId != null && profileId != id) return
+                // Without data of this language nothing is coloured yet, and the first refresh will find the note.
+                if (store.refresh(id)?.let { sourceLanguage(it.source) } != snap.profile.lang) return
+                val counts = HashMap<String, WordRecord>()
+                withContext(dispatcher) { addNotes(counts, listOf(NoteInfo(0, fields, model)), Maturity.NEW, snap.prefs.fields, keysFor(snap.profile.lang)) }
+                store.addAnki(id, counts)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log("Counting a new note failed", e)
+        }
     }
 
     private suspend fun dropDeletedProfiles() {

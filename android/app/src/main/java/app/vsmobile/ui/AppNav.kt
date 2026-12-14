@@ -47,7 +47,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.vsmobile.ui.library.LibraryScreen
 import app.vsmobile.ui.library.LibraryViewModel
+import app.vsmobile.ui.player.PlayerBarMenu
+import app.vsmobile.ui.player.PlayerBarTitle
 import app.vsmobile.ui.player.PlayerScreen
+import app.vsmobile.ui.player.PlayerSheets
+import app.vsmobile.ui.player.PlayerViewModel
+import app.vsmobile.ui.player.playerViewModel
 import app.vsmobile.anki.AddContentApiGateway
 import app.vsmobile.anki.AnkiProblem
 import app.vsmobile.ui.anki.AnkiAccessDialog
@@ -79,6 +84,8 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
+private const val PLAYER_ROUTE = "player/{bookId}"
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppNav(container: AppContainer) {
@@ -93,6 +100,9 @@ fun AppNav(container: AppContainer) {
     }
     // The library screen's view model, shared with the app bar for its search and refresh actions.
     val libraryVm: LibraryViewModel? = backStack?.takeIf { route == "library" }?.let { viewModel(viewModelStoreOwner = it, factory = libraryFactory) }
+    // The same for the player: its title, chapter list and menu sit in the app bar.
+    val playerVm: PlayerViewModel? = backStack?.takeIf { route == PLAYER_ROUTE }?.let { playerViewModel(it.arguments?.getString("bookId").orEmpty(), container, it) }
+    val playerSheets = remember(playerVm) { PlayerSheets() }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val ankiStatus by container.statusMonitor.status.collectAsStateWithLifecycle()
@@ -145,6 +155,8 @@ fun AppNav(container: AppContainer) {
                             onNew = { profileDialog = ProfileDialog(null, switchAfterCreate = true) },
                             onManage = { nav.navigate("settings/profiles") },
                         )
+                    } else if (playerVm != null) {
+                        PlayerBarTitle(playerVm)
                     } else Text(
                         when (route) {
                             "settings" -> "Settings"
@@ -173,6 +185,7 @@ fun AppNav(container: AppContainer) {
                         hasConfigIssues = !ankiStatus.configIssues.isNullOrEmpty() || ankiStatus.configError != null,
                         onClick = { if (route != "status") nav.navigate("status") },
                     )
+                    if (playerVm != null) PlayerBarMenu(playerSheets)
                     if (libraryVm != null) {
                         val searching = libraryVm.query.collectAsStateWithLifecycle().value != null
                         val refreshing by libraryVm.refreshing.collectAsStateWithLifecycle()
@@ -201,9 +214,9 @@ fun AppNav(container: AppContainer) {
                 val vm: LibraryViewModel = viewModel(factory = libraryFactory)
                 LibraryScreen(vm, onOpenBook = { book -> nav.navigate("player/${Uri.encode(book.id)}") }, onMessage = showMessage)
             }
-            composable("player/{bookId}", arguments = listOf(navArgument("bookId") { type = NavType.StringType })) { entry ->
+            composable(PLAYER_ROUTE, arguments = listOf(navArgument("bookId") { type = NavType.StringType })) { entry ->
                 val bookId = entry.arguments?.getString("bookId").orEmpty()
-                PlayerScreen(bookId, container, onMessage = showMessage)
+                PlayerScreen(playerViewModel(bookId, container, entry), playerSheets, container, onMessage = showMessage)
             }
             composable("settings/player") { PlayerSettingsScreen(container.playerSettings, container.miningSettings, onMessage = showMessage) }
             composable("settings") {

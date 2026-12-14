@@ -1,5 +1,6 @@
 package app.vsmobile.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 
 /** How often a lemma of [lang] was heard in finished transcript sentences. */
@@ -14,9 +15,12 @@ data class SeenCue(val lang: String, val bookId: String, val chapter: String, va
 @Entity(tableName = "lookups", primaryKeys = ["lang", "lemma", "day"])
 data class LookupRow(val lang: String, val lemma: String, val day: Long)
 
-/** How many mature and young Anki notes of a profile have [lemma] as their target word or in their context. */
+/** How many Anki notes, by maturity, of a profile have [lemma] as their target word or in their context. */
 @Entity(tableName = "anki_words", primaryKeys = ["profileId", "lemma"])
-data class AnkiWord(val profileId: String, val lemma: String, val matureTgt: Int, val matureCtx: Int, val youngTgt: Int, val youngCtx: Int)
+data class AnkiWord(val profileId: String, val lemma: String, val matureTgt: Int, val matureCtx: Int, val youngTgt: Int, val youngCtx: Int,
+    /** Notes that are neither mature nor young: new cards, mostly. */
+    @ColumnInfo(defaultValue = "0") val newTgt: Int = 0, @ColumnInfo(defaultValue = "0") val newCtx: Int = 0,
+)
 
 /** The last successful Anki refresh of a profile; [source] is the settings fingerprint it was made with. */
 @Entity(tableName = "anki_refresh")
@@ -26,4 +30,5 @@ data class AnkiRefresh(
     val matureNotes: Int,
     val youngNotes: Int,
     val source: String,
+    @ColumnInfo(defaultValue = "0") val newNotes: Int = 0,
 )
