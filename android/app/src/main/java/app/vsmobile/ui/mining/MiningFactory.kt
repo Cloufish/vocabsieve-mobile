@@ -89,12 +89,12 @@ class MiningViewModelFactory(
                 override suspend fun checkDuplicate(note: NewNote) = container.outbox.checkDuplicate(note)
             },
             bookPrefs = container.database.bookPrefsDao(),
-            deckNames = { container.ankiConnect.deckNames().getOrNull() },
+            deckNames = { container.anki.deckNames().getOrNull() },
             connection = { container.statusMonitor.status.value.conn },
             lastSentNoteId = {
                 container.database.noteDao().observeLastSent().first()?.takeIf { it.status == NoteStatus.SENT }?.ankiNoteId
             },
-            openNote = { id -> container.ankiConnect.guiBrowse("nid:$id") },
+            openNote = { id -> container.anki.guiBrowse("nid:$id") },
             clipFile = File(clips, "current.mp3"),
             appScope = container.appScope,
         )

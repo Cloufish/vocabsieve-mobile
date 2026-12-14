@@ -1,10 +1,13 @@
 package app.vsmobile.status
 
-import app.vsmobile.anki.AnkiConnect
+import app.vsmobile.anki.AnkiClient
 import app.vsmobile.anki.AnkiError
+import app.vsmobile.anki.AnkiProblem
 import app.vsmobile.anki.ConfigIssue
 import app.vsmobile.anki.checkAnkiConfig
+import app.vsmobile.settings.AnkiConnection
 import app.vsmobile.settings.AnkiSettings
+import app.vsmobile.settings.AnkiTarget
 import app.vsmobile.settings.FieldMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -27,6 +30,9 @@ import kotlinx.coroutines.sync.withLock
 
 data class AnkiStatus(
     val conn: Conn = Conn.UNKNOWN,
+    val connection: AnkiConnection = AnkiConnection.ANKIDROID,
+    /** What the user can fix, when that is why AnkiDroid can't be used. */
+    val problem: AnkiProblem? = null,
     val apiUrl: String = "",
     val apiVersion: Int? = null,
     val latencyMs: Long? = null,
@@ -40,7 +46,7 @@ data class AnkiStatus(
 )
 
 class StatusMonitor(
-    private val client: AnkiConnect,
+    private val client: AnkiClient,
     private val settings: AnkiSettings,
     private val scope: CoroutineScope,
     private val clock: () -> Long = System::currentTimeMillis,
@@ -62,14 +68,17 @@ class StatusMonitor(
 
     @Volatile private var configDirty = true
     @Volatile private var disabled = false
+    private var lastTarget: AnkiTarget? = null
 
     fun start() {
         configDirty = true
         if (pollJob?.isActive != true) pollJob = scope.launch {
             awaitReady()
-            // DataStore is read asynchronously; don't poll the default URL before the stored one is known.
-            settings.awaitApiUrl()
-            settings.prefs.map { it.enabled }.distinctUntilChanged().collectLatest { enabled ->
+            settings.prefs.map { it.enabled to it.target }.distinctUntilChanged().collectLatest { (enabled, target) ->
+                // The client reads the target from settings' cache, which trails the prefs flow by a hair: wait until it
+                // holds the one of this emission (a newer emission cancels this).
+                settings.awaitTarget(target)
+                forgetOtherTarget(target)
                 if (!enabled) {
                     markDisabled()
                 } else {
@@ -92,15 +101,10 @@ class StatusMonitor(
             awaitReady()
             try {
                 settings.prefs
-                    .map { ConfigKey(it.apiUrl, it.deck, it.noteType, it.fields) }
+                    .map { ConfigKey(it.deck, it.noteType, it.fields) }
                     .distinctUntilChanged()
                     .drop(1)
-                    .collectLatest { key ->
-                        // The client reads the URL from settings' cache, which trails the prefs flow by a hair:
-                        // wait until it holds the URL of the emission we react to (a newer emission cancels this).
-                        settings.awaitApiUrl(key.apiUrl)
-                        recheckRecordingErrors()
-                    }
+                    .collectLatest { recheckRecordingErrors() }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -109,7 +113,7 @@ class StatusMonitor(
         }
     }
 
-    private data class ConfigKey(val apiUrl: String, val deck: String, val noteType: String, val fields: FieldMap)
+    private data class ConfigKey(val deck: String, val noteType: String, val fields: FieldMap)
 
     private suspend fun recheckRecordingErrors() {
         try {
@@ -132,15 +136,23 @@ class StatusMonitor(
         configJob = null
     }
 
+    /** What the last checks said about another Anki says nothing about this one. */
+    private suspend fun forgetOtherTarget(target: AnkiTarget) = checkLock.withLock {
+        val old = lastTarget
+        lastTarget = target
+        if (old != null && old != target) _status.value = AnkiStatus()
+        _status.update { it.copy(connection = target.connection, apiUrl = target.apiUrl) }
+    }
+
     private suspend fun markDisabled() = checkLock.withLock {
         disabled = true
-        _status.update { it.copy(conn = Conn.DISABLED, latencyMs = null, lastError = null) }
+        _status.update { it.copy(conn = Conn.DISABLED, latencyMs = null, lastError = null, problem = null) }
     }
 
     /** One version check, plus a config check when connected and one is due. */
     suspend fun checkNow() = checkLock.withLock {
         if (disabled) return@withLock
-        val url = settings.apiUrlNow()
+        val target = settings.awaitTarget()
         val before = _status.value.conn
         val started = System.nanoTime()
         val result = try {
@@ -161,7 +173,9 @@ class StatusMonitor(
         _status.update { s ->
             s.copy(
                 conn = conn,
-                apiUrl = url,
+                connection = target.connection,
+                problem = (err as? AnkiError.Unreachable)?.problem,
+                apiUrl = target.apiUrl,
                 apiVersion = result.getOrNull(),
                 latencyMs = if (err == null) latency else null,
                 lastSeenMs = if (err == null) now else s.lastSeenMs,
@@ -203,6 +217,7 @@ class StatusMonitor(
         _status.update { s ->
             s.copy(
                 conn = Conn.ERROR,
+                problem = null,
                 latencyMs = null,
                 lastError = e.message ?: e.javaClass.simpleName,
                 history = s.history.add(Check(clock(), Conn.ERROR, null)),

@@ -74,7 +74,7 @@ object NoteBuilder {
         put(f.pronunciation, draft.pronunciationHtml)
         put(f.image, "")
 
-        // Without a dedicated audio field AnkiConnect appends [sound:…] to the Sentence field.
+        // Without a dedicated audio field, [sound:…] is appended to the Sentence field.
         val audioField = f.sentenceAudio.ifEmpty { f.sentence }
         val audio = if (audioFilename != null && audioBase64 != null && audioField.isNotEmpty()) {
             listOf(MediaAttachment(audioFilename, audioBase64, listOf(audioField)))

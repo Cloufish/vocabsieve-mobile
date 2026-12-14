@@ -49,6 +49,9 @@ import app.vsmobile.ui.library.LibraryScreen
 import app.vsmobile.ui.library.LibraryViewModel
 import app.vsmobile.ui.player.PlayerScreen
 import app.vsmobile.anki.AddContentApiGateway
+import app.vsmobile.anki.AnkiProblem
+import app.vsmobile.ui.anki.AnkiAccessDialog
+import app.vsmobile.ui.anki.rememberAnkiDroidAccess
 import app.vsmobile.ui.settings.AnkiSettingsScreen
 import app.vsmobile.ui.settings.GeneralScreen
 import app.vsmobile.ui.settings.InterfaceScreen
@@ -103,6 +106,16 @@ fun AppNav(container: AppContainer) {
     val importMessage by container.importManager.message.collectAsStateWithLifecycle()
     LaunchedEffect(importMessage) {
         importMessage?.let { showMessage(it); container.importManager.clearMessage(it) }
+    }
+    val allowAccess = rememberAnkiDroidAccess { granted ->
+        if (granted) scope.launch { container.statusMonitor.checkNow() } else showMessage("VocabSieve still has no access to AnkiDroid")
+    }
+    val accessAsked by container.ankiSettings.accessAsked.collectAsStateWithLifecycle(true)
+    if (ankiStatus.problem == AnkiProblem.NO_ACCESS && !accessAsked) {
+        AnkiAccessDialog(
+            onAllow = { scope.launch { container.ankiSettings.setAccessAsked() }; allowAccess() },
+            onLater = { scope.launch { container.ankiSettings.setAccessAsked() } },
+        )
     }
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
@@ -223,9 +236,9 @@ fun AppNav(container: AppContainer) {
                 val anki = remember {
                     TrackingAnki(
                         count = container.ankiTracker::count,
-                        modelNames = container.ankiConnect::modelNames,
-                        modelFieldNames = container.ankiConnect::modelFieldNames,
-                        guiBrowse = container.ankiConnect::guiBrowse,
+                        modelNames = container.anki::modelNames,
+                        modelFieldNames = container.anki::modelFieldNames,
+                        guiBrowse = container.anki::guiBrowse,
                     )
                 }
                 TrackingScreen(container.trackingSettings, activeProfile, container.ankiTracker.state, anki, container.appScope, onMessage = showMessage)
@@ -273,10 +286,11 @@ fun AppNav(container: AppContainer) {
                 val gateway = remember(context) { AddContentApiGateway(context) }
                 AnkiSettingsScreen(
                     settings = container.ankiSettings,
-                    client = container.ankiConnect,
+                    client = container.anki,
                     gateway = gateway,
                     appScope = container.appScope,
                     onRecheckConfig = { container.statusMonitor.recheckConfig() },
+                    onAccessGranted = { container.statusMonitor.checkNow() },
                     onMessage = showMessage,
                 )
             }
@@ -311,9 +325,10 @@ fun AppNav(container: AppContainer) {
                     refresh = trackingRefresh,
                     tracker = trackerState,
                     onRefreshTracking = { container.appScope.launch { container.ankiTracker.refreshNow() } },
+                    onAllowAccess = allowAccess,
                     onOpenInAnki = { nid ->
                         scope.launch {
-                            container.ankiConnect.guiBrowse("nid:$nid").onFailure { showMessage("Couldn't open AnkiDroid: ${it.message}") }
+                            container.anki.guiBrowse("nid:$nid").onFailure { showMessage("Couldn't open AnkiDroid: ${it.message}") }
                         }
                     },
                 )

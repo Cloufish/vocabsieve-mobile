@@ -1,8 +1,12 @@
 package app.vsmobile.status
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import app.vsmobile.anki.AnkiClient
 import app.vsmobile.anki.AnkiConnect
+import app.vsmobile.anki.AnkiError
+import app.vsmobile.anki.AnkiProblem
 import app.vsmobile.anki.Transport
+import app.vsmobile.settings.AnkiConnection
 import app.vsmobile.settings.AnkiSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -44,7 +48,7 @@ class StatusMonitorTest {
 
     @After fun tearDown() { files.forEach { it.delete() } }
 
-    private class Rig(val t: ScriptedTransport, val settings: AnkiSettings, val monitor: StatusMonitor)
+    private class Rig(val t: ScriptedTransport, val client: AnkiClient, val settings: AnkiSettings, val monitor: StatusMonitor)
 
     private fun TestScope.rig(): Rig {
         val file = File.createTempFile("mon", ".preferences_pb").also { it.delete(); files += it }
@@ -57,8 +61,9 @@ class StatusMonitorTest {
             replies["modelNames"] = { """{"result":["m"],"error":null}""" }
             replies["modelFieldNames"] = { """{"result":["Sentence"],"error":null}""" }
         }
-        val monitor = StatusMonitor(AnkiConnect(t, settings::apiUrlNow), settings, backgroundScope, { currentTime })
-        return Rig(t, settings, monitor)
+        val client = AnkiConnect(t, settings::apiUrlNow)
+        val monitor = StatusMonitor(client, settings, backgroundScope, { currentTime })
+        return Rig(t, client, settings, monitor)
     }
 
     @Test fun connectedUpdatesStatus() = runTest {
@@ -217,5 +222,37 @@ class StatusMonitorTest {
         r.monitor.start()
         advanceTimeBy(5_001)
         assertEquals(3, r.t.count("version"))
+    }
+
+    @Test fun switchingTheConnectionForgetsTheOldChecks() = runTest {
+        val r = rig()
+        r.settings.setConnection(AnkiConnection.ANKICONNECT)
+        r.monitor.start()
+        advanceTimeBy(1)
+        assertEquals(AnkiConnection.ANKICONNECT, r.monitor.status.value.connection)
+        r.t.replies["version"] = { throw ConnectException("refused") }
+        r.settings.setConnection(AnkiConnection.ANKIDROID)
+        advanceTimeBy(1)
+        val s = r.monitor.status.value
+        assertEquals(AnkiConnection.ANKIDROID, s.connection)
+        assertEquals(Conn.UNREACHABLE, s.conn)
+        assertEquals(1, s.history.checks.size)
+        assertNull(s.lastSeenMs)
+        assertNull(s.configIssues)
+    }
+
+    @Test fun theProblemIsShownAndClearedOnceSolved() = runTest {
+        val r = rig()
+        var allowed = false
+        val client = object : AnkiClient by r.client {
+            override suspend fun version() = if (allowed) r.client.version() else Result.failure(AnkiError.Unreachable(ConnectException("no access"), AnkiProblem.NO_ACCESS))
+        }
+        val monitor = StatusMonitor(client, r.settings, backgroundScope, { currentTime })
+        monitor.checkNow()
+        assertEquals(AnkiProblem.NO_ACCESS, monitor.status.value.problem)
+        allowed = true
+        monitor.checkNow()
+        assertNull(monitor.status.value.problem)
+        assertEquals(Conn.CONNECTED, monitor.status.value.conn)
     }
 }

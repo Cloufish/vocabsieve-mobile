@@ -21,8 +21,12 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 
+/** Why AnkiDroid can't be used, when it is something the user can fix. */
+enum class AnkiProblem { NOT_INSTALLED, NO_ACCESS, NOT_SET_UP }
+
 sealed class AnkiError(message: String) : Exception(message) {
-    class Unreachable(cause: Throwable) : AnkiError(cause.message ?: cause.javaClass.simpleName) {
+    /** Anki can't be used right now; trying again later may work. [problem] is what the user can fix, when known. */
+    class Unreachable(cause: Throwable, val problem: AnkiProblem? = null) : AnkiError(cause.message ?: cause.javaClass.simpleName) {
         init {
             initCause(cause)
         }
@@ -47,28 +51,29 @@ data class NewNote(
     val allowDuplicate: Boolean = false,
 )
 
-class AnkiConnect(private val transport: Transport, private val url: () -> String) {
+/** Anki through the HTTP interface of AnkiConnect (the desktop add-on) or AnkiConnect Android. */
+class AnkiConnect(private val transport: Transport, private val url: () -> String) : AnkiClient {
 
-    suspend fun version(): Result<Int> =
+    override suspend fun version(): Result<Int> =
         call("version", timeoutMs = VERSION_TIMEOUT_MS) { it.jsonPrimitive.int() }
 
-    suspend fun deckNames(): Result<List<String>> =
+    override suspend fun deckNames(): Result<List<String>> =
         call("deckNames") { el -> el.jsonArray.map { it.jsonPrimitive.content } }
 
-    suspend fun modelNames(): Result<List<String>> =
+    override suspend fun modelNames(): Result<List<String>> =
         call("modelNames") { el -> el.jsonArray.map { it.jsonPrimitive.content } }
 
-    suspend fun modelFieldNames(model: String): Result<List<String>> =
+    override suspend fun modelFieldNames(model: String): Result<List<String>> =
         call("modelFieldNames", { put("modelName", model) }) { el ->
             el.jsonArray.map { it.jsonPrimitive.content }
         }
 
-    suspend fun findNotes(query: String): Result<List<Long>> =
+    override suspend fun findNotes(query: String): Result<List<Long>> =
         call("findNotes", { put("query", query) }) { el ->
             el.jsonArray.map { it.jsonPrimitive.long() }
         }
 
-    suspend fun notesInfo(ids: List<Long>): Result<List<NoteInfo>> =
+    override suspend fun notesInfo(ids: List<Long>): Result<List<NoteInfo>> =
         call("notesInfo", { putJsonArray("notes") { ids.forEach { add(JsonPrimitive(it)) } } }) { el ->
             // Deleted notes come back as {} (desktop AnkiConnect) or are left out (AnkiConnect Android): skip both.
             el.jsonArray.mapNotNull { n ->
@@ -83,7 +88,7 @@ class AnkiConnect(private val transport: Transport, private val url: () -> Strin
             }
         }
 
-    suspend fun canAddNotes(notes: List<NewNote>): Result<List<Boolean>> =
+    override suspend fun canAddNotes(notes: List<NewNote>): Result<List<Boolean>> =
         call("canAddNotes", {
             putJsonArray("notes") { notes.forEach { add(noteJson(it)) } }
         }) { el ->
@@ -92,7 +97,7 @@ class AnkiConnect(private val transport: Transport, private val url: () -> Strin
             }
         }
 
-    suspend fun addNote(note: NewNote): Result<Long> =
+    override suspend fun addNote(note: NewNote): Result<Long> =
         call("addNote", { put("note", noteJson(note)) }, timeoutMs = WRITE_TIMEOUT_MS) {
             it.jsonPrimitive.long()
         }
@@ -103,7 +108,7 @@ class AnkiConnect(private val transport: Transport, private val url: () -> Strin
             put("data", base64)
         }, timeoutMs = WRITE_TIMEOUT_MS) { it.jsonPrimitive.content }
 
-    suspend fun guiBrowse(query: String): Result<Unit> =
+    override suspend fun guiBrowse(query: String): Result<Unit> =
         call("guiBrowse", { put("query", query) }) { }
 
     private fun noteJson(n: NewNote): JsonObject = buildJsonObject {

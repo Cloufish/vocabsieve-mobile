@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
+import app.vsmobile.anki.ANKIDROID_PACKAGE
 
 /** Intents that help the user repair the Anki connection. */
 class FixIt(private val context: Context) {
@@ -16,8 +17,17 @@ class FixIt(private val context: Context) {
         false
     }
 
-    fun openAnkiConnect(): Boolean {
-        val intent = context.packageManager.getLaunchIntentForPackage(ANKICONNECT_PACKAGE) ?: return false
+    fun openAnkiConnect(): Boolean = open(ANKICONNECT_PACKAGE)
+
+    fun openAnkiDroid(): Boolean = open(ANKIDROID_PACKAGE)
+
+    /** Opens AnkiDroid's page in the app store, or on the web when there is no store. */
+    fun getAnkiDroid(): Boolean =
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$ANKIDROID_PACKAGE"))) ||
+            launch(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$ANKIDROID_PACKAGE")))
+
+    private fun open(pkg: String): Boolean {
+        val intent = context.packageManager.getLaunchIntentForPackage(pkg) ?: return false
         return launch(intent)
     }
 
@@ -40,6 +50,5 @@ class FixIt(private val context: Context) {
 
     companion object {
         const val ANKICONNECT_PACKAGE = "com.kamwithk.ankiconnectandroid"
-        const val ANKIDROID_PACKAGE = "com.ichi2.anki"
     }
 }

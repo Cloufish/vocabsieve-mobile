@@ -13,6 +13,9 @@ The order of milestones, as the user set it on 2026-12-13.
 | A6 | Remaining settings tabs (General, Processing, Network, Interface, Misc, Player additions), Forvo pronunciation, frequency lists, built-in fr/es/it/ru word forms | done |
 | A7 | Tracking-based word colouring and the Tracking tab | done |
 | A7b | Library: collections from folders, favourites listed first | done |
+| — | Direct connection to AnkiDroid (0.9); AnkiConnect becomes optional | done |
+
+The direct connection came after A7b at the user's request: Google Play Protect removed AnkiConnect Android 1.15 from the phone. Design: spec §6.7.
 
 ## Requirements recorded for A7b (user request, 2026-12-14)
 

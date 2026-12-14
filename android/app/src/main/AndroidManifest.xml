@@ -39,6 +39,16 @@
                 <action android:name="androidx.media3.session.MediaSessionService" />
             </intent-filter>
         </service>
+        <!-- Hands mined audio and pictures to AnkiDroid, one file at a time. -->
+        <provider
+            android:name=".anki.AnkiMediaProvider"
+            android:authorities="${applicationId}.ankimedia"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/anki_media_paths" />
+        </provider>
     </application>
 
 </manifest>

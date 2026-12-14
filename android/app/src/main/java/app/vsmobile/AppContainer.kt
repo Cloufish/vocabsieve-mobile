@@ -26,8 +26,12 @@ import app.vsmobile.data.BookStateRepository
 import app.vsmobile.library.LibraryRepository
 import app.vsmobile.mining.Outbox
 import app.vsmobile.playback.PlayerConnection
+import app.vsmobile.anki.AnkiClient
 import app.vsmobile.anki.AnkiConnect
+import app.vsmobile.anki.AnkiDroidClient
 import app.vsmobile.anki.HttpTransport
+import app.vsmobile.anki.SwitchingAnkiClient
+import app.vsmobile.settings.AnkiConnection
 import app.vsmobile.dict.DictionaryLookup
 import app.vsmobile.dict.HttpUrlGet
 import app.vsmobile.dict.LingvaSource
@@ -93,8 +97,17 @@ class AppContainer(context: Context) {
         }
     }
     val ankiSettings = AnkiSettings(dataStore).also { it.track(appScope) }
-    val ankiConnect = AnkiConnect(HttpTransport(), ankiSettings::apiUrlNow)
-    val statusMonitor = StatusMonitor(ankiConnect, ankiSettings, appScope, awaitReady = ready::await)
+    private val ankiDroid = AnkiDroidClient(appContext)
+    private val ankiConnect = AnkiConnect(HttpTransport(), ankiSettings::apiUrlNow)
+
+    /** Anki, through the connection chosen in the settings. */
+    val anki: AnkiClient = SwitchingAnkiClient {
+        when (ankiSettings.awaitTarget().connection) {
+            AnkiConnection.ANKIDROID -> ankiDroid
+            AnkiConnection.ANKICONNECT -> ankiConnect
+        }
+    }
+    val statusMonitor = StatusMonitor(anki, ankiSettings, appScope, awaitReady = ready::await)
     val miningSettings = MiningSettings(dataStore).also { it.track(appScope) }
     val processingSettings = ProcessingSettings(dataStore)
     val lemmatizers: LemmatizerRegistry = LemmatizerRegistry(openAsset = { appContext.assets.open(it) })
@@ -130,11 +143,11 @@ class AppContainer(context: Context) {
     suspend fun wordKeysFor(lang: String): WordKeys = WordKeys(languageInfo(lang), lemmatizers.forLanguage(lang))
     val wordStates = WordStates(trackingStore, trackingSettings, ankiSettings, profileStore, ::wordKeysFor, cognates)
     val ankiTracker = AnkiTracker(
-        ankiConnect, trackingStore, trackingSettings, ankiSettings, profileStore, statusMonitor.status,
+        anki, trackingStore, trackingSettings, ankiSettings, profileStore, statusMonitor.status,
         keysFor = ::wordKeysFor, scope = appScope, awaitReady = ready::await,
     )
     val outbox = Outbox(
-        database.noteDao(), ankiConnect, File(appContext.filesDir, "outbox"), System::currentTimeMillis, appScope, { ankiSettings.prefs.first().enabled },
+        database.noteDao(), anki, File(appContext.filesDir, "outbox"), System::currentTimeMillis, appScope, { ankiSettings.prefs.first().enabled },
         globalDeck = ankiSettings::deckFor,
         awaitReady = ready::await,
     )

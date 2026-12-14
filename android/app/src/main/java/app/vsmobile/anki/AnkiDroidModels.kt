@@ -49,7 +49,7 @@ interface AnkiDroidGateway {
 fun createDefaultNoteType(gw: AnkiDroidGateway, deck: String): DefaultModelResult {
     if (!gw.isInstalled()) return DefaultModelResult.AnkiDroidMissing
     if (!gw.hasPermission()) return DefaultModelResult.PermissionNeeded
-    val models = gw.modelNames() ?: return DefaultModelResult.Failed("Couldn't read note types from AnkiDroid")
+    val models = gw.modelNames() ?: return DefaultModelResult.Failed("Couldn't read note types from AnkiDroid. Open AnkiDroid once, then try again")
     val decks = gw.deckNames() ?: return DefaultModelResult.Failed("Couldn't read decks from AnkiDroid")
     val deckMissing = deck.isNotBlank() && deck !in decks.values
     if (DefaultNoteType.NAME in models.values) {

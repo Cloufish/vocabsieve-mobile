@@ -15,7 +15,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import org.junit.Assert.assertEquals
 import androidx.test.core.app.ApplicationProvider
+import app.vsmobile.anki.AnkiProblem
 import app.vsmobile.anki.ConfigIssue
+import app.vsmobile.settings.AnkiConnection
 import app.vsmobile.status.AnkiStatus
 import app.vsmobile.status.Conn
 import app.vsmobile.status.FixIt
@@ -34,7 +36,7 @@ class StatusScreenTest {
     }
 
     @Test fun showsConnected() {
-        show(AnkiStatus(conn = Conn.CONNECTED, apiVersion = 6, latencyMs = 12, apiUrl = "http://127.0.0.1:8765"))
+        show(AnkiStatus(conn = Conn.CONNECTED, connection = AnkiConnection.ANKICONNECT, apiVersion = 6, latencyMs = 12, apiUrl = "http://127.0.0.1:8765"))
         rule.onNodeWithText("Connected").assertExists()
         rule.onNodeWithText("http://127.0.0.1:8765").assertExists()
         rule.onNodeWithText("12 ms").assertExists()
@@ -60,13 +62,32 @@ class StatusScreenTest {
     }
 
     @Test fun unreachableShowsChecklist() {
-        show(AnkiStatus(conn = Conn.UNREACHABLE))
+        show(AnkiStatus(conn = Conn.UNREACHABLE, connection = AnkiConnection.ANKICONNECT))
         rule.onNode(hasText("Start service", substring = true)).assertExists()
     }
 
     @Test fun connectedHasNoChecklist() {
         show(AnkiStatus(conn = Conn.CONNECTED))
         rule.onAllNodesWithText("Start service", substring = true).assertCountEquals(0)
+    }
+
+    @Test fun directConnectionNeverMentionsAnkiConnect() {
+        show(AnkiStatus(conn = Conn.UNREACHABLE))
+        rule.onAllNodesWithText("AnkiConnect", substring = true).assertCountEquals(0)
+        rule.onAllNodesWithText("API URL").assertCountEquals(0)
+        rule.onNodeWithText("Open AnkiDroid once", substring = true).assertExists()
+    }
+
+    @Test fun noAccessOffersToAllowIt() {
+        var asked = 0
+        rule.setContent {
+            StatusScreen(
+                AnkiStatus(conn = Conn.UNREACHABLE, problem = AnkiProblem.NO_ACCESS), TranscriptCounts(0, 0, 0), onRetry = {}, onRecheckConfig = {},
+                fixIt = FixIt(ApplicationProvider.getApplicationContext()), onAllowAccess = { asked++ },
+            )
+        }
+        rule.onNodeWithText("Allow access to AnkiDroid").performScrollTo().performClick()
+        assertEquals(1, asked)
     }
 
     @Test fun showsOutboxAndLastNote() {

@@ -1,7 +1,7 @@
 package app.vsmobile.tracking
 
 import android.util.Log
-import app.vsmobile.anki.AnkiConnect
+import app.vsmobile.anki.AnkiClient
 import app.vsmobile.data.AnkiRefresh
 import app.vsmobile.settings.AnkiSettings
 import app.vsmobile.settings.FieldMatch
@@ -66,7 +66,7 @@ internal fun sourceLanguage(source: String): String = source.substringBefore('\n
  * the counts in memory and stores them at the end in one go, so a refresh that fails leaves the old data whole.
  */
 class AnkiTracker(
-    private val client: AnkiConnect,
+    private val client: AnkiClient,
     private val store: TrackingStore,
     private val settings: TrackingSettings,
     private val ankiSettings: AnkiSettings,
@@ -130,7 +130,7 @@ class AnkiTracker(
     /** DataStore is read asynchronously: don't act on defaults before the stored settings and API URL are known. */
     private suspend fun awaitStartup() {
         awaitReady()
-        ankiSettings.awaitApiUrl()
+        ankiSettings.awaitTarget()
     }
 
     private suspend fun checkAndRefresh() {

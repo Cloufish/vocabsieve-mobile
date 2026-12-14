@@ -2,6 +2,7 @@ package app.vsmobile.ui.settings
 
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -48,6 +49,7 @@ class AnkiSettingsScreenTest {
     @Before fun setUp() {
         file = File.createTempFile("anki-screen", ".preferences_pb").also { it.delete() }
         settings = AnkiSettings(PreferenceDataStoreFactory.create(produceFile = { file }))
+        settings.track(CoroutineScope(Dispatchers.Default))
     }
 
     @After fun tearDown() { file.delete() }
@@ -63,7 +65,7 @@ class AnkiSettingsScreenTest {
     @Test fun unreachableShowsStoredValuesAndNotice() {
         runBlocking { settings.setDeck("My::Stored Deck") }
         show(client { throw ConnectException("refused") })
-        rule.waitUntil(5_000) { rule.onAllNodesWithText(LISTS_UNAVAILABLE).fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(5_000) { rule.onAllNodesWithText(LISTS_UNAVAILABLE, substring = true).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("My::Stored Deck").assertExists()
         rule.onNodeWithText("vocabsieve-notes").assertExists()
     }
@@ -83,13 +85,23 @@ class AnkiSettingsScreenTest {
         rule.waitUntil(5_000) { rule.onAllNodesWithText(DISABLED_LABEL).fetchSemanticsNodes().size == 1 }
     }
 
+    @Test fun theUrlIsShownOnlyForAnkiConnect() {
+        show(client { throw ConnectException("refused") })
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("Connection").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("api-url").assertDoesNotExist()
+        rule.onNodeWithText("AnkiConnect").performScrollTo().performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("api-url").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("AnkiDroid").performScrollTo().performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("api-url").fetchSemanticsNodes().isEmpty() }
+    }
+
     @Test fun unsavedTagsAreFlushedWhenScreenLeaves() {
         var visible by mutableStateOf(true)
         val c = client { throw ConnectException("refused") }
         rule.setContent {
             if (visible) AnkiSettingsScreen(settings, c, NoGateway, CoroutineScope(Dispatchers.Default), onRecheckConfig = {}, onMessage = {})
         }
-        rule.waitUntil(5_000) { rule.onAllNodesWithText(LISTS_UNAVAILABLE).fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(5_000) { rule.onAllNodesWithText(LISTS_UNAVAILABLE, substring = true).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("tags").performScrollTo().performTextReplacement("flushed-tag")
         visible = false
         rule.waitForIdle()

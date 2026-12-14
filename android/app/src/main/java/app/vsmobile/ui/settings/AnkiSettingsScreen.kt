@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -20,6 +22,7 @@ import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,17 +42,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.vsmobile.anki.AnkiConnect
+import app.vsmobile.anki.ANKIDROID_PERMISSION
+import app.vsmobile.anki.AnkiClient
 import app.vsmobile.anki.AnkiDroidGateway
+import app.vsmobile.anki.AnkiError
+import app.vsmobile.anki.AnkiProblem
 import app.vsmobile.anki.DefaultModelResult
 import app.vsmobile.anki.DefaultNoteType
 import app.vsmobile.anki.createDefaultNoteType
+import app.vsmobile.settings.AnkiConnection
 import app.vsmobile.settings.AnkiSettings
 import app.vsmobile.settings.FieldMap
 import app.vsmobile.settings.normalizeApiUrl
+import app.vsmobile.ui.anki.rememberAnkiDroidAccess
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -57,22 +66,21 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal const val DISABLED_LABEL = "<disabled>"
-internal const val LISTS_UNAVAILABLE = "Can't reach AnkiConnect — lists unavailable"
+internal const val LISTS_UNAVAILABLE = "The lists below are unavailable: "
 private const val SAVE_DEBOUNCE_MS = 500L
-private const val ANKIDROID_PERMISSION = "com.ichi2.anki.permission.READ_WRITE_DATABASE"
 
-/** Decks, note types and the selected note type's fields, as reported by AnkiConnect. */
+/** Decks, note types and the selected note type's fields, as reported by Anki. */
 private data class AnkiLists(
     val decks: List<String> = emptyList(),
     val models: List<String> = emptyList(),
     val fields: List<String> = emptyList(),
-    val reachable: Boolean = true,
+    val error: Throwable? = null,
 )
 
-private suspend fun loadLists(client: AnkiConnect, noteType: String): AnkiLists {
+private suspend fun loadLists(client: AnkiClient, noteType: String): AnkiLists {
     val decks = client.deckNames()
     val models = client.modelNames()
-    if (decks.isFailure || models.isFailure) return AnkiLists(reachable = false)
+    (decks.exceptionOrNull() ?: models.exceptionOrNull())?.let { return AnkiLists(error = it) }
     // A missing note type is a config problem the Status page reports, not an unreachable server.
     val fields = client.modelFieldNames(noteType).getOrDefault(emptyList())
     return AnkiLists(decks.getOrThrow(), models.getOrThrow(), fields)
@@ -81,10 +89,11 @@ private suspend fun loadLists(client: AnkiConnect, noteType: String): AnkiLists 
 @Composable
 fun AnkiSettingsScreen(
     settings: AnkiSettings,
-    client: AnkiConnect,
+    client: AnkiClient,
     gateway: AnkiDroidGateway,
     appScope: CoroutineScope,
     onRecheckConfig: suspend () -> Unit,
+    onAccessGranted: suspend () -> Unit = {},
     onMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -92,7 +101,19 @@ fun AnkiSettingsScreen(
     val prefs = loaded ?: return
     val scope = rememberCoroutineScope()
     var refresh by remember { mutableIntStateOf(0) }
-    val lists by produceState(AnkiLists(), prefs.apiUrl, prefs.noteType, refresh) { value = loadLists(client, prefs.noteType) }
+    val lists by produceState(AnkiLists(), prefs.target, prefs.noteType, refresh) {
+        settings.awaitTarget(prefs.target) // the client follows settings' cache, which trails the prefs flow by a hair
+        value = loadLists(client, prefs.noteType)
+    }
+    val direct = prefs.connection == AnkiConnection.ANKIDROID
+    val allowAccess = rememberAnkiDroidAccess { granted ->
+        if (granted) {
+            refresh++
+            scope.launch { onAccessGranted() }
+        } else {
+            onMessage("VocabSieve still has no access to AnkiDroid")
+        }
+    }
 
     // Local text state, saved debounced on change and flushed on dispose. Not keyed on prefs: the debounced save
     // normalises the URL, and re-seeding mid-typing would clobber the user's input.
@@ -175,7 +196,9 @@ fun AnkiSettingsScreen(
             )
         }
 
-        OutlinedTextField(
+        ConnectionChoice(prefs.connection) { c -> scope.launch { settings.setConnection(c) } }
+
+        if (!direct) OutlinedTextField(
             value = apiUrl,
             onValueChange = { apiUrl = it },
             label = { Text("AnkiConnect API") },
@@ -185,8 +208,9 @@ fun AnkiSettingsScreen(
             modifier = Modifier.fillMaxWidth().testTag("api-url"),
         )
 
-        if (!lists.reachable) {
-            Text(LISTS_UNAVAILABLE, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        lists.error?.let { e ->
+            Text(LISTS_UNAVAILABLE + (e.message ?: e.javaClass.simpleName), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            if ((e as? AnkiError.Unreachable)?.problem == AnkiProblem.NO_ACCESS) Button(onClick = allowAccess) { Text("Allow access to AnkiDroid") }
         }
 
         DropdownField(
@@ -233,6 +257,29 @@ fun AnkiSettingsScreen(
                 client.guiBrowse("deck:\"${prefs.deck}\"").onFailure { onMessage("Couldn't open AnkiDroid: ${it.message}") }
             }
         }) { Text("Preview in AnkiDroid") }
+    }
+}
+
+@Composable
+private fun ConnectionChoice(selected: AnkiConnection, onSelect: (AnkiConnection) -> Unit) {
+    Column(Modifier.selectableGroup()) {
+        Text("Connection", style = MaterialTheme.typography.titleMedium)
+        ConnectionOption(AnkiConnection.ANKIDROID, "AnkiDroid", "Direct. No other app needed.", selected, onSelect)
+        ConnectionOption(AnkiConnection.ANKICONNECT, "AnkiConnect", "Through the AnkiConnect Android app, or Anki on a computer.", selected, onSelect)
+    }
+}
+
+@Composable
+private fun ConnectionOption(option: AnkiConnection, name: String, hint: String, selected: AnkiConnection, onSelect: (AnkiConnection) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().selectable(selected = option == selected, role = Role.RadioButton) { onSelect(option) }.padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = option == selected, onClick = null)
+        Column(Modifier.padding(start = 12.dp)) {
+            Text(name)
+            Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 

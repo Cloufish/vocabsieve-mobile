@@ -34,7 +34,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import app.vsmobile.anki.ANKIDROID_PACKAGE
+import app.vsmobile.anki.AnkiProblem
 import app.vsmobile.data.AnkiRefresh
+import app.vsmobile.settings.AnkiConnection
 import app.vsmobile.status.AnkiStatus
 import app.vsmobile.status.Check
 import app.vsmobile.status.Conn
@@ -43,11 +46,16 @@ import app.vsmobile.status.TranscriptCounts
 import app.vsmobile.tracking.TrackerState
 import kotlinx.coroutines.delay
 
-private val checklist = listOf(
+private val ankiConnectChecklist = listOf(
     "Is AnkiConnect Android installed and its service started (open it and tap \"Start service\")?",
     "Is AnkiDroid installed and opened at least once?",
     "Is battery optimisation off for AnkiDroid and AnkiConnect Android?",
     "Does the API URL in Anki settings match (default http://127.0.0.1:8765)?",
+)
+
+private val ankiDroidChecklist = listOf(
+    "Open AnkiDroid once and wait until it has finished syncing.",
+    "Does your phone put AnkiDroid to sleep? Take it off the list of sleeping or restricted apps in the battery settings.",
 )
 
 fun relativeAge(thenMs: Long?, nowMs: Long): String {
@@ -74,6 +82,7 @@ fun StatusScreen(
     tracker: TrackerState = TrackerState(),
     onRefreshTracking: () -> Unit = {},
     onOpenInAnki: (Long) -> Unit = {},
+    onAllowAccess: () -> Unit = {},
 ) {
     // Ticks once a second so "last seen" stays current; stops when the screen leaves composition.
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -89,7 +98,7 @@ fun StatusScreen(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        AnkiConnectCard(status, now, onRetry)
+        ConnectionCard(status, now, onRetry, onAllowAccess, fixIt) { fixMessage = it }
         ConfigCard(status, onRecheckConfig)
         OutboxCard(outbox, onRetryOutbox)
         LastNoteCard(lastNote, now, onOpenInAnki)
@@ -99,10 +108,15 @@ fun StatusScreen(
         }
             SectionCard("Fix-it") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (status.conn == Conn.UNREACHABLE) {
-                        checklist.forEach { Text("• $it", style = MaterialTheme.typography.bodyMedium) }
+                    val direct = status.connection == AnkiConnection.ANKIDROID
+                    if (status.conn == Conn.UNREACHABLE && status.problem == null) {
+                        (if (direct) ankiDroidChecklist else ankiConnectChecklist).forEach { Text("• $it", style = MaterialTheme.typography.bodyMedium) }
                     }
-                    OutlinedButton(
+                    if (direct) OutlinedButton(
+                        onClick = { fixMessage = if (fixIt.openAnkiDroid()) null else "AnkiDroid is not installed" },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Open AnkiDroid") }
+                    else OutlinedButton(
                         onClick = { fixMessage = if (fixIt.openAnkiConnect()) null else "AnkiConnect Android is not installed" },
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("Open AnkiConnect Android") }
@@ -110,14 +124,14 @@ fun StatusScreen(
                         onClick = { fixMessage = null; fixIt.batteryOptimisationForSelf() },
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("Battery optimisation: this app") }
-                    OutlinedButton(
+                    if (!direct) OutlinedButton(
                         onClick = {
                             fixMessage = if (fixIt.appDetails(FixIt.ANKICONNECT_PACKAGE)) null else "AnkiConnect Android is not installed"
                         },
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("Battery optimisation: AnkiConnect Android") }
                     OutlinedButton(
-                        onClick = { fixMessage = if (fixIt.appDetails(FixIt.ANKIDROID_PACKAGE)) null else "AnkiDroid is not installed" },
+                        onClick = { fixMessage = if (fixIt.appDetails(ANKIDROID_PACKAGE)) null else "AnkiDroid is not installed" },
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("Battery optimisation: AnkiDroid") }
                     fixMessage?.let { Text(it, color = StatusRed) }
@@ -153,8 +167,16 @@ private fun InfoRow(label: String, value: String, tag: String? = null) {
 }
 
 @Composable
-private fun AnkiConnectCard(status: AnkiStatus, now: Long, onRetry: () -> Unit) {
-    SectionCard("AnkiConnect") {
+private fun ConnectionCard(
+    status: AnkiStatus,
+    now: Long,
+    onRetry: () -> Unit,
+    onAllowAccess: () -> Unit,
+    fixIt: FixIt,
+    onFixMessage: (String?) -> Unit,
+) {
+    val direct = status.connection == AnkiConnection.ANKIDROID
+    SectionCard(if (direct) "AnkiDroid" else "AnkiConnect") {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(12.dp).clip(CircleShape).background(connColor(status.conn)))
             Text(
@@ -164,11 +186,21 @@ private fun AnkiConnectCard(status: AnkiStatus, now: Long, onRetry: () -> Unit) 
             )
         }
         if (status.conn == Conn.DISABLED) Text("Disabled — notes are kept locally", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        InfoRow("API URL", status.apiUrl.ifEmpty { "—" })
+        if (!direct) InfoRow("API URL", status.apiUrl.ifEmpty { "—" })
         InfoRow("API version", status.apiVersion?.toString() ?: "—", tag = "version-row")
         InfoRow("Latency", status.latencyMs?.let { "$it ms" } ?: "—")
         InfoRow("Last seen", relativeAge(status.lastSeenMs, now))
         status.lastError?.let { Text(it, color = StatusRed, style = MaterialTheme.typography.bodySmall) }
+        when (status.problem) {
+            AnkiProblem.NO_ACCESS -> Button(onClick = onAllowAccess) { Text("Allow access to AnkiDroid") }
+            AnkiProblem.NOT_INSTALLED -> Button(
+                onClick = { onFixMessage(if (fixIt.getAnkiDroid()) null else "Couldn't open the app store") },
+            ) { Text("Get AnkiDroid") }
+            AnkiProblem.NOT_SET_UP -> Button(
+                onClick = { onFixMessage(if (fixIt.openAnkiDroid()) null else "AnkiDroid is not installed") },
+            ) { Text("Open AnkiDroid") }
+            null -> {}
+        }
         HistoryStrip(status.history.checks)
         Text(
             if (status.history.checks.isEmpty()) "— uptime (last 30 min)"

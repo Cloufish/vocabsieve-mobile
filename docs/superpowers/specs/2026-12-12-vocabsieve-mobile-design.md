@@ -13,7 +13,7 @@ Their setup today:
 - Audiobooks and podcasts are local **.mp3** files, synced to the phone with **Syncthing**.
 - They make an **`X.srt` transcript for each `X.mp3` with their own tool** on their PC, and it syncs next to the mp3. **Each subtitle cue is roughly one whole sentence** (user's answer). This project doesn't build any transcription.
 - Syncthing runs on the phone too (Syncthing for Android or Syncthing-Fork).
-- Anki on the phone is AnkiDroid, reached through **AnkiConnect Android** (https://github.com/KamWithK/AnkiconnectAndroid).
+- Anki on the phone is AnkiDroid, reached **directly** through its content provider since 0.9 (§6.7). AnkiConnect (Android or desktop) stays as an option: Google Play Protect removes AnkiConnect Android from phones.
 - Their desktop VocabSieve configuration (the main window plus 8 config tabs) is transcribed in §7.1. Those values are the app's defaults.
 - The app is distributed as a **personal, sideloaded APK**, not through Google Play *(designer's call)*, so Play policy restrictions don't apply.
 
@@ -22,7 +22,7 @@ Their setup today:
 1. **Player** for local mp3 audiobooks and podcasts in the user's Syncthing folders.
 2. **Live transcript from `X.srt`** that scrolls in sync with playback, with the current sentence highlighted and every word tappable.
 3. **Mining:** tap a word to see its lemma, dictionary lookups (two groups), frequency and pronunciation. Then add an Anki note with the **full sentence**, the word, definitions, and an **audio clip of that sentence cut from the mp3**.
-4. **AnkiConnect Android integration** for decks, note types, fields, adding notes, media, and tracking queries.
+4. **Anki integration** (AnkiDroid directly, or AnkiConnect) for decks, note types, fields, adding notes, media, and tracking queries.
 5. **Status page** in the style of Syncthing that shows live connection health to **AnkiConnect**.
 6. **Every setting in the 8 desktop configuration tabs** (General, Sources, Processing, Anki, Network, Tracking, Interface, Misc). The ones that make no sense on a phone are adapted (§7).
 
@@ -143,7 +143,19 @@ A dedicated screen, styled after Syncthing's: a list of cards with coloured stat
 
 ### 6.6 "Use default note type" button
 
-AnkiConnect Android can't `createModel`. So this button creates `vocabsieve-notes` through **AnkiDroid's own API** (`com.ichi2.anki.api.AddContentApi`, permission `com.ichi2.anki.permission.READ_WRITE_DATABASE`). It has the fields Sentence, Word, Definition, Definition#2, Pronunciation, Image and Sentence audio, plus a sensible card template. The deck is created the same way if it's missing. Adding notes, queries and media still go through AnkiConnect Android, as the user asked.
+AnkiConnect Android can't `createModel`. So this button creates `vocabsieve-notes` through **AnkiDroid's own API** (`com.ichi2.anki.api.AddContentApi`, permission `com.ichi2.anki.permission.READ_WRITE_DATABASE`). It has the fields Sentence, Word, Definition, Definition#2, Pronunciation, Image and Sentence audio, plus a sensible card template. The deck is created the same way if it's missing. Until 0.8 adding notes, queries and media went through AnkiConnect Android; see §6.7 for what replaced it.
+
+### 6.7 Connection to Anki (0.9)
+
+Settings → Anki → Connection: **AnkiDroid** (default) or **AnkiConnect** (with its URL). Both sit behind `AnkiClient`; `SwitchingAnkiClient` picks one per call. An install that never chose keeps AnkiConnect only if its URL is another computer.
+
+`AnkiDroidClient` uses AnkiDroid's content provider (permission `com.ichi2.anki.permission.READ_WRITE_DATABASE`), checked against AnkiDroid 2.25.3:
+- No service and no battery setting: Android starts AnkiDroid when it is asked, also after a force-stop.
+- **A null cursor means "no match" or "AnkiDroid failed"** (errors that can't be parcelled are swallowed). `findNotes` therefore probes the collection before it reports "nothing found"; an empty answer would erase the word colours.
+- New cards land in the note type's default deck and are then moved. A failed move is an error but never a resend, because the note exists.
+- Media goes through a FileProvider with a one-file grant. AnkiDroid adds a random suffix to the name and derives the extension from the type (`.ogg` becomes `.oga`), so the returned name goes into the field.
+- The card browser opens through `anki://x-callback-url/browser?search=`; it keeps the deck last used in the browser, which the link can't change.
+- Missing app, missing access and an unopened collection are told apart (`AnkiProblem`), each with its own button on the Status page. Notes wait in the outbox meanwhile.
 
 ## 7. Settings (all desktop tabs, adapted for mobile)
 

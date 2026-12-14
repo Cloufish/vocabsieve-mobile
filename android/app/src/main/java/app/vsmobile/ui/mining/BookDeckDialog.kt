@@ -81,7 +81,7 @@ fun BookDeckDialogHost(book: Book, container: AppContainer, onDismiss: () -> Uni
         } catch (e: Exception) {
             null
         }
-        loaded = Triple(global, override, container.ankiConnect.deckNames().getOrNull())
+        loaded = Triple(global, override, container.anki.deckNames().getOrNull())
     }
     val (global, override, names) = loaded ?: return
     fun save(deck: String?) {

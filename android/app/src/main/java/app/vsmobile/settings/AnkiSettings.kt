@@ -16,6 +16,12 @@ import kotlinx.coroutines.launch
 
 const val DEFAULT_API_URL = "http://127.0.0.1:8765"
 
+/** How the app reaches Anki. */
+enum class AnkiConnection { ANKIDROID, ANKICONNECT }
+
+/** The connection and, for AnkiConnect, its URL: together they name one Anki collection. */
+data class AnkiTarget(val connection: AnkiConnection, val apiUrl: String)
+
 /** Field mapping per role; an empty string means the role is disabled. */
 data class FieldMap(
     val sentence: String = "Sentence",
@@ -40,12 +46,25 @@ data class FieldMap(
 
 data class AnkiPrefs(
     val enabled: Boolean = true,
+    val connection: AnkiConnection = AnkiConnection.ANKIDROID,
     val apiUrl: String = DEFAULT_API_URL,
     val deck: String = "Language Learning::German::GERMAN Sentence Mining::Books::Der Marsianer",
     val tags: String = "vocabsieve",
     val noteType: String = "vocabsieve-notes",
     val fields: FieldMap = FieldMap(),
-)
+) {
+    val target get() = AnkiTarget(connection, apiUrl)
+}
+
+/**
+ * The connection of an install that never chose one. Up to 0.8 AnkiConnect was the only one; on the phone itself it only
+ * passed everything on to AnkiDroid, so AnkiDroid takes over. A URL of another computer stays with AnkiConnect.
+ */
+internal fun defaultConnection(apiUrl: String): AnkiConnection {
+    val host = runCatching { java.net.URI(apiUrl).host }.getOrNull()?.lowercase()?.trim('[', ']')
+    val onPhone = host == null || host == "localhost" || host == "::1" || host.startsWith("127.")
+    return if (onPhone) AnkiConnection.ANKIDROID else AnkiConnection.ANKICONNECT
+}
 
 /** Trim, add `http://` when there is no scheme, drop trailing slashes; blank gives the default. */
 fun normalizeApiUrl(raw: String): String {
@@ -60,6 +79,8 @@ class AnkiSettings(private val dataStore: DataStore<Preferences>) {
     // Shared by all profiles.
     private val enabledKey = booleanPreferencesKey("anki_enabled")
     private val apiUrlKey = stringPreferencesKey("anki_api_url")
+    private val connectionKey = stringPreferencesKey("anki_connection")
+    private val accessAskedKey = booleanPreferencesKey("anki_access_asked")
 
     // Per profile: [id] is the active profile of the snapshot being read or edited (null in legacy mode).
     private fun deckKey(id: String?) = stringPreferencesKey(profileKey(id, "anki_deck"))
@@ -67,16 +88,18 @@ class AnkiSettings(private val dataStore: DataStore<Preferences>) {
     private fun noteTypeKey(id: String?) = stringPreferencesKey(profileKey(id, "anki_note_type"))
     private fun fieldKey(id: String?, role: String) = stringPreferencesKey(profileKey(id, "anki_field_$role"))
 
-    private val cachedUrl = MutableStateFlow<String?>(null)
+    private val cachedTarget = MutableStateFlow<AnkiTarget?>(null)
     @Volatile private var cachedEnabled: Boolean? = null
 
     val prefs: Flow<AnkiPrefs> = dataStore.data.map { p ->
         val d = AnkiPrefs()
         val id = activeId(p)
+        val apiUrl = p[apiUrlKey] ?: d.apiUrl
         fun field(role: String, default: String) = p[fieldKey(id, role)] ?: default
         AnkiPrefs(
             enabled = p[enabledKey] ?: d.enabled,
-            apiUrl = p[apiUrlKey] ?: d.apiUrl,
+            connection = AnkiConnection.entries.firstOrNull { it.name == p[connectionKey] } ?: defaultConnection(apiUrl),
+            apiUrl = apiUrl,
             deck = p[deckKey(id)] ?: d.deck,
             tags = p[tagsKey(id)] ?: d.tags,
             noteType = p[noteTypeKey(id)] ?: d.noteType,
@@ -103,34 +126,39 @@ class AnkiSettings(private val dataStore: DataStore<Preferences>) {
     }
 
     /** Latest API URL seen by [track]; the default until the first emission. */
-    fun apiUrlNow(): String = cachedUrl.value ?: DEFAULT_API_URL
+    fun apiUrlNow(): String = cachedTarget.value?.apiUrl ?: DEFAULT_API_URL
 
     /** Latest enabled flag seen by [track]; true (the default) until the first emission. */
     fun enabledNow(): Boolean = cachedEnabled ?: AnkiPrefs().enabled
 
-    /** Suspends until the [track] cache holds exactly [expected]; callers cancel it if a newer URL supersedes. */
-    suspend fun awaitApiUrl(expected: String) { cachedUrl.first { it == expected } }
+    /** Suspends until the [track] cache holds exactly [expected]; callers cancel it if a newer target supersedes. */
+    suspend fun awaitTarget(expected: AnkiTarget) { cachedTarget.first { it == expected } }
 
-    /** Suspends until [track] has seen the stored prefs, then returns the API URL. */
-    suspend fun awaitApiUrl(): String = cachedUrl.filterNotNull().first()
+    /** Suspends until [track] has seen the stored prefs, then returns the latest target. */
+    suspend fun awaitTarget(): AnkiTarget = cachedTarget.filterNotNull().first()
+
+    /** Whether the app has asked once, on its own, for access to AnkiDroid. */
+    val accessAsked: Flow<Boolean> = dataStore.data.map { it[accessAskedKey] ?: false }
+    suspend fun setAccessAsked() { dataStore.edit { it[accessAskedKey] = true } }
 
     fun track(scope: CoroutineScope) {
         scope.launch {
             try {
                 prefs.collect {
                     cachedEnabled = it.enabled
-                    cachedUrl.value = it.apiUrl
+                    cachedTarget.value = it.target
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                // Keep the last value; never leave awaitApiUrl() waiting forever.
-                if (cachedUrl.value == null) cachedUrl.value = DEFAULT_API_URL
+                // Keep the last value; never leave awaitTarget() waiting forever.
+                if (cachedTarget.value == null) cachedTarget.value = AnkiPrefs().target
             }
         }
     }
 
     suspend fun setEnabled(b: Boolean) { dataStore.edit { it[enabledKey] = b } }
+    suspend fun setConnection(c: AnkiConnection) { dataStore.edit { it[connectionKey] = c.name } }
     suspend fun setApiUrl(raw: String) { dataStore.edit { it[apiUrlKey] = normalizeApiUrl(raw) } }
     suspend fun setDeck(s: String) { dataStore.edit { it[deckKey(activeId(it))] = s } }
     suspend fun setTags(s: String) { dataStore.edit { it[tagsKey(activeId(it))] = s } }

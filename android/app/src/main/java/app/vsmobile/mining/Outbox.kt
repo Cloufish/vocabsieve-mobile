@@ -1,6 +1,6 @@
 package app.vsmobile.mining
 
-import app.vsmobile.anki.AnkiConnect
+import app.vsmobile.anki.AnkiClient
 import app.vsmobile.anki.AnkiError
 import app.vsmobile.anki.MediaAttachment
 import app.vsmobile.anki.NewNote
@@ -38,7 +38,7 @@ private const val MAYBE_SENT = "May already be in Anki — an earlier send got n
  */
 class Outbox(
     private val dao: NoteDao,
-    private val client: AnkiConnect,
+    private val client: AnkiClient,
     private val files: File,
     private val clock: () -> Long,
     private val scope: CoroutineScope,
@@ -246,7 +246,7 @@ class Outbox(
 /** Anki's deck list, asked for at most once per drain (on the first row that needs it). */
 private class DeckNames {
     private var result: Result<List<String>>? = null
-    suspend fun get(client: AnkiConnect): Result<List<String>> = result ?: client.deckNames().also {
+    suspend fun get(client: AnkiClient): Result<List<String>> = result ?: client.deckNames().also {
         // An unreachable answer ends the drain, so only successes and other failures are worth keeping.
         result = it
     }

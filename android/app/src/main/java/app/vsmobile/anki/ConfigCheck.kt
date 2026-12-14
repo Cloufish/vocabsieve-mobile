@@ -28,8 +28,8 @@ fun configIssues(
     return issues
 }
 
-/** Fails only if AnkiConnect itself fails; configuration problems are returned as issues. */
-suspend fun checkAnkiConfig(client: AnkiConnect, prefs: AnkiPrefs): Result<List<ConfigIssue>> {
+/** Fails only if Anki can't be asked; configuration problems are returned as issues. */
+suspend fun checkAnkiConfig(client: AnkiClient, prefs: AnkiPrefs): Result<List<ConfigIssue>> {
     val decks = client.deckNames().getOrElse { return Result.failure(it) }
     val models = client.modelNames().getOrElse { return Result.failure(it) }
     val fields = if (prefs.noteType in models) {

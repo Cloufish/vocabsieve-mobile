@@ -44,6 +44,16 @@ class AnkiSettingsTest {
         assertEquals("Sentence audio" to "Audio", settings.prefs.first().fields.mapped().last())
     }
 
+    @Test fun ankiDroidIsTheDefaultUnlessTheUrlIsAnotherComputer() = runTest {
+        assertEquals(AnkiConnection.ANKIDROID, settings.prefs.first().connection)
+        settings.setApiUrl("http://localhost:8765")
+        assertEquals(AnkiConnection.ANKIDROID, settings.prefs.first().connection)
+        settings.setApiUrl("192.168.1.5:8765")
+        assertEquals(AnkiConnection.ANKICONNECT, settings.prefs.first().connection)
+        settings.setConnection(AnkiConnection.ANKIDROID)
+        assertEquals(AnkiConnection.ANKIDROID, settings.prefs.first().connection)
+    }
+
     @Test fun disabledFieldPersistsAsEmpty() = runTest {
         settings.setFields(FieldMap(definition2 = ""))
         assertEquals("", settings.prefs.first().fields.definition2)
