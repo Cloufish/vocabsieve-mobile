@@ -9,6 +9,7 @@ import app.vsmobile.anki.NewNote
 import app.vsmobile.data.NoteStatus
 import app.vsmobile.lang.languageInfo
 import app.vsmobile.lang.normalizeWord
+import app.vsmobile.lang.plainLemma
 import app.vsmobile.mining.cutClip
 import app.vsmobile.settings.AnkiPrefs
 import android.util.Log
@@ -44,7 +45,7 @@ class MiningViewModelFactory(
             },
             plainLemma = { profile, word ->
                 val w = normalizeWord(word).ifEmpty { word }
-                profile.lemmatizer?.lemmas(w)?.firstOrNull()
+                profile.lemmatizer?.plainLemma(w)
             },
             freqRank = { profile, list, word, lemmatize ->
                 val w = normalizeWord(word).ifEmpty { word }

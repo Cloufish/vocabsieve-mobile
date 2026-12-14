@@ -122,3 +122,13 @@ class Lemmatizer(private val load: () -> InputStream) {
         const val BAR = '|'.code.toByte()
     }
 }
+
+/**
+ * [word] itself when it is capitalised and the table lists it as a lemma ("Haus", "Tag"), so that it is offered
+ * before the verb it also looks like ("hausen"). Null otherwise; lowercase words are not touched.
+ */
+suspend fun Lemmatizer.capitalisedLemma(word: String): String? =
+    word.takeIf { it.isNotEmpty() && it[0].isUpperCase() && isLemma(it) }
+
+/** The lemma the mining sheet offers for [word]: a capitalised lemma stays as it is, else the first lemma. */
+suspend fun Lemmatizer.plainLemma(word: String): String? = capitalisedLemma(word) ?: lemmas(word).firstOrNull()

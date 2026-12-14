@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import app.vsmobile.lang.LemmatizerRegistry
 import app.vsmobile.lang.languageInfo
+import app.vsmobile.lang.plainLemma
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -82,6 +83,16 @@ class WordKeysTest {
     @Test fun frenchLemmaChoice() = check("fr", "maison" to "maison", "maisons" to "maison", "est" to "être")
 
     @Test fun russianLemmaChoice() = check("ru", "дом" to "дом", "дома" to "дом")
+
+
+    @Test fun plainLemmaKeepsACapitalisedLemma() = runBlocking {
+        val l = registry.forLanguage("de")!!
+        assertEquals("Haus", l.plainLemma("Haus"))
+        assertEquals("Tag", l.plainLemma("Tag"))
+        assertEquals("Frage", l.plainLemma("Frage"))
+        assertEquals("wissen", l.plainLemma("weiß"))
+        assertEquals("laufen", l.plainLemma("läuft"))
+    }
 
     @Test fun isLemmaIsCaseSensitive() = runBlocking {
         val l = registry.forLanguage("de")!!

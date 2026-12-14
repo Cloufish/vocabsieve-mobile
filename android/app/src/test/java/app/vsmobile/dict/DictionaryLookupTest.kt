@@ -53,6 +53,21 @@ class DictionaryLookupTest {
         assertEquals(LookupResult.NotFound("S"), r.single())
     }
 
+    @Test fun aCapitalisedLemmaIsLookedUpBeforeItsVerbLikeForm() = runBlocking {
+        val l = Lemmatizer {
+            val out = ByteArrayOutputStream()
+            GZIPOutputStream(out).use { it.write("haus\thausen|Haus\nläuft\tlaufen\n".toByteArray()) }
+            ByteArrayInputStream(out.toByteArray())
+        }
+        val s = FakeSource("S", emptySet())
+        val d = DictionaryLookup({ mapOf("S" to s) })
+        d.lookupGroup(listOf("S"), "Haus", listOf("Das", "Haus"), LemmaPolicy.LEMMA_FIRST, DE, "en", l)
+        assertEquals(listOf("Haus", "hausen", "haus"), s.terms)
+        s.terms.clear()
+        d.lookupGroup(listOf("S"), "haus", listOf("das", "haus"), LemmaPolicy.LEMMA_FIRST, DE, "en", l)
+        assertEquals("hausen", s.terms.first())
+    }
+
     @Test fun separableCandidateComesFirst() = runBlocking {
         val s = FakeSource("S", setOf("anlaufen"))
         DictionaryLookup({ mapOf("S" to s) })

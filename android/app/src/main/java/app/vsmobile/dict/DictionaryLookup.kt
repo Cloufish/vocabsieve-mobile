@@ -3,6 +3,7 @@ package app.vsmobile.dict
 import app.vsmobile.lang.LanguageInfo
 import app.vsmobile.lang.LemmaPolicy
 import app.vsmobile.lang.Lemmatizer
+import app.vsmobile.lang.capitalisedLemma
 import app.vsmobile.lang.SeparableVerbs
 import app.vsmobile.lang.elisionRest
 import app.vsmobile.lang.lookupForms
@@ -38,13 +39,15 @@ class DictionaryLookup(
         val normalized = normalizeWord(word)
         val useLemmas = useLemma && lemmatizer != null
         val rest = elisionRest(normalized, language)?.let(::normalizeWord)?.takeIf { it.isNotEmpty() }
+        // A capitalised word that is a lemma itself ("Haus") goes before its verb-like forms ("hausen").
+        val own = lemmatizer?.takeIf { useLemma }?.let { selfLemma(it, normalized) }
         // Forms depend on the policy, so they are built once per distinct policy, before the sources run concurrently.
         val formsByPolicy = HashMap<LemmaPolicy, List<String>>()
         val separableByPolicy = HashMap<LemmaPolicy, List<String>>()
         for (p in names.map(policyFor).distinct()) {
             // An elided token ("l'homme") is rarely an entry itself: its remainder goes first, the whole token stays as fallback.
             formsByPolicy[p] = if (normalized.isEmpty()) emptyList()
-            else (rest?.let { formTerms(it, p, useLemmas, lemmasOf) }.orEmpty() + formTerms(normalized, p, useLemmas, lemmasOf)).distinct()
+            else (listOfNotNull(own) + rest?.let { formTerms(it, p, useLemmas, lemmasOf) }.orEmpty() + formTerms(normalized, p, useLemmas, lemmasOf)).distinct()
             separableByPolicy[p] =
                 if (normalized.isEmpty() || !useLemma || p == LemmaPolicy.ORIGINAL_ONLY || !language.hasSeparableVerbs) emptyList()
                 else SeparableVerbs.candidates(normalized, sentenceTokens, lemmasOf)
@@ -54,9 +57,17 @@ class DictionaryLookup(
             async {
                 val source = available[name] ?: return@async LookupResult.NotInstalled(name)
                 val forms = formsByPolicy.getValue(p)
-                lookupFirst(source, if (source.usesSeparableCandidates) (separableByPolicy.getValue(p) + forms).distinct() else forms, lang)
+                lookupFirst(source, if (source.usesSeparableCandidates) (listOfNotNull(own) + separableByPolicy.getValue(p) + forms).distinct() else forms, lang)
             }
         }.awaitAll()
+    }
+
+    private suspend fun selfLemma(lemmatizer: Lemmatizer, w: String): String? = try {
+        lemmatizer.capitalisedLemma(w)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
     }
 
     private suspend fun lemmasOf(lemmatizer: Lemmatizer?, w: String): List<String> =
