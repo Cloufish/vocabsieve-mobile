@@ -43,6 +43,7 @@ import app.vsmobile.ui.mining.MiningViewModel
 import app.vsmobile.ui.mining.MiningViewModelFactory
 import app.vsmobile.lang.TokenizerMode
 import app.vsmobile.lang.languageInfo
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlin.math.roundToInt
@@ -80,6 +81,9 @@ fun PlayerScreen(vm: PlayerViewModel, sheets: PlayerSheets, container: AppContai
     val wordColours by vm.wordColours.collectAsStateWithLifecycle()
     val mining by vm.mining.collectAsStateWithLifecycle()
     val interfacePrefs by remember(container) { container.interfaceSettings.prefs }.collectAsStateWithLifecycle(InterfacePrefs())
+    val readerFont by remember(container) { container.playerSettings.prefs.map { it.readerFont }.distinctUntilChanged() }.collectAsStateWithLifecycle("DEFAULT")
+    val fontVersion by container.fonts.version.collectAsStateWithLifecycle()
+    val fontFamily = remember(readerFont, fontVersion) { container.fonts.family(app.vsmobile.ui.theme.ReaderFont.of(readerFont)) }
     val follow = remember { FollowState() }
     val tokenizerMode by remember(container) { container.profileStore.active.map { languageInfo(it.lang).tokenizer } }
         .collectAsStateWithLifecycle(TokenizerMode.SPACED)
@@ -113,6 +117,8 @@ fun PlayerScreen(vm: PlayerViewModel, sheets: PlayerSheets, container: AppContai
                 is TranscriptUi.Ready -> Column(Modifier.fillMaxSize()) {
                     if (t.stale) AssistChip(onClick = {}, enabled = false, label = { Text("Transcript older than audio") }, modifier = Modifier.padding(horizontal = 16.dp))
                     ScaledText(interfacePrefs.textScale) {
+                        val typography = MaterialTheme.typography
+                        MaterialTheme(typography = typography.copy(bodyLarge = typography.bodyLarge.copy(fontFamily = fontFamily))) {
                         TranscriptView(
                             cues = t.cues,
                             currentIndex = currentIndex,
@@ -125,6 +131,7 @@ fun PlayerScreen(vm: PlayerViewModel, sheets: PlayerSheets, container: AppContai
                             ankiLabels = wordColours?.anki ?: true,
                             modifier = Modifier.weight(1f),
                         )
+                        }
                     }
                 }
             }

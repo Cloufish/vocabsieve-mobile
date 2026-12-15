@@ -74,6 +74,7 @@ fun LocalResourcesScreen(vm: LocalResourcesViewModel, languageName: String, modi
 
     val conjugationRules by vm.conjugationRules.collectAsStateWithLifecycle(initialValue = null)
     val conjugationMessage by vm.conjugationMessage.collectAsStateWithLifecycle()
+    val downloads by vm.downloads.collectAsStateWithLifecycle()
     val conjugationPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch { vm.importConjugations(pickedFile(context, uri)) }
     }
@@ -90,6 +91,8 @@ fun LocalResourcesScreen(vm: LocalResourcesViewModel, languageName: String, modi
                 TextButton(onClick = { vm.manager.cancel(job.id) }) { Text("Cancel") }
             }
         }
+
+        DownloadSection(downloads, languageName, vm::launchFindDownloads, vm::launchDownload)
 
         HorizontalDivider()
         Text("Installed dictionaries", style = MaterialTheme.typography.titleMedium)
@@ -189,4 +192,43 @@ fun LocalResourcesScreen(vm: LocalResourcesViewModel, languageName: String, modi
             dismissButton = { TextButton(onClick = vm::cancelDelete) { Text("Cancel") } },
         )
     }
+}
+
+/** Free dictionaries for the active language: found on request, downloaded one at a time, then imported as usual. */
+@Composable
+private fun DownloadSection(
+    state: DownloadsState,
+    languageName: String,
+    onFind: () -> Unit,
+    onDownload: (app.vsmobile.dict.download.DownloadableDict) -> Unit,
+) {
+    HorizontalDivider()
+    Text("Download dictionaries", style = MaterialTheme.typography.titleMedium)
+    Text("Free dictionaries from Wiktionary and FreeDict. A download opens the import dialog when it is done.", style = MaterialTheme.typography.bodySmall)
+    if (state.offered == null || state.searching) {
+        OutlinedButton(onClick = onFind, enabled = !state.searching, modifier = Modifier.testTag("find-downloads")) {
+            Text(if (state.searching) "Looking…" else "Find dictionaries for $languageName")
+        }
+    }
+    state.downloading?.let { d ->
+        Text("Downloading ${d.title}…", style = MaterialTheme.typography.bodySmall)
+        val p = state.progress
+        if (p != null && p > 0f) androidx.compose.material3.LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth())
+        else androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+    }
+    state.message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+    state.offered?.forEach { d ->
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(d.title)
+                Text(listOfNotNull(d.sizeBytes?.let { formatSize(it) }, d.note.ifEmpty { null }).joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+            }
+            TextButton(onClick = { onDownload(d) }, enabled = state.downloading == null, modifier = Modifier.testTag("download-${d.fileName}")) { Text("Download") }
+        }
+    }
+}
+
+internal fun formatSize(bytes: Long): String = when {
+    bytes >= 1024 * 1024 -> "%.1f MB".format(java.util.Locale.ROOT, bytes / (1024.0 * 1024))
+    else -> "${(bytes + 1023) / 1024} KB"
 }

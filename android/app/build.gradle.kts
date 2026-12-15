@@ -83,6 +83,7 @@ dependencies {
     implementation(libs.androidx.documentfile)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.xz)
     implementation(libs.ankidroid.api)
 
     testImplementation(libs.junit)

@@ -114,6 +114,7 @@ class AppContainer(context: Context) {
     val miningSettings = MiningSettings(dataStore).also { it.track(appScope) }
     val processingSettings = ProcessingSettings(dataStore)
     val conjugations = Conjugations(File(appContext.filesDir, "conjugations"))
+    val fonts = app.vsmobile.ui.theme.FontStore(File(appContext.filesDir, "fonts"))
     val lemmatizers: LemmatizerRegistry = LemmatizerRegistry(openAsset = { appContext.assets.open(it) })
 
     init {
@@ -132,6 +133,8 @@ class AppContainer(context: Context) {
     )
     val dictionaryLookup = DictionaryLookup(dictionaryRegistry::sources, conjugations::rules)
     private val httpStream = HttpUrlStream()
+    val dictionaryCatalog by lazy { app.vsmobile.dict.download.DictionaryCatalog(httpStream) }
+    val dictionaryDownloader by lazy { app.vsmobile.dict.download.DictionaryDownloader(httpStream, File(appContext.cacheDir, "dict-downloads")) }
     val frequencyLists = FrequencyLists(database, httpStream)
     val pronunciationLookup = PronunciationLookup(
         listOf(ForvoSource(miningSettings::forvoKeyNow, miningSettings::forvoFormatNow, httpGet), WiktionaryAudioSource(httpGet)),

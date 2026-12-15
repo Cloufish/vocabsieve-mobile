@@ -92,6 +92,19 @@ class LocalResourcesViewModelTest {
         try { withTimeout(10_000) { while (!cond()) delay(20) } } catch (e: Exception) { throw AssertionError("timeout: $what") }
     }
 
+    @Test fun aDownloadedDictionaryOpensTheImportDialog() = runBlocking<Unit> {
+        val d = app.vsmobile.dict.download.DownloadableDict("W", "wty", "https://x/wty-de-en.zip", "wty-de-en.zip", 4)
+        val http = object : app.vsmobile.freq.HttpStream {
+            override suspend fun open(url: String, timeoutMs: Int) = app.vsmobile.freq.StreamResponse(200, java.io.ByteArrayInputStream(byteArrayOf(1, 2, 3, 4)))
+        }
+        val dir = java.nio.file.Files.createTempDirectory("dl").toFile()
+        val v = LocalResourcesViewModel(vm.manager, db.dictDao(), BUILT_IN_NAMES, downloader = app.vsmobile.dict.download.DictionaryDownloader(http, dir))
+        v.download(d)
+        assertEquals("yomitan", v.dialog.value!!.rows.single().plan.format)
+        assertEquals(null, v.downloads.value.downloading)
+        dir.deleteRecursively()
+    }
+
     @Test fun builtInNameIsRefused() {
         open("Google Translate")
         runBlocking { vm.confirm() }

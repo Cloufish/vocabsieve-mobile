@@ -1,5 +1,7 @@
 package app.vsmobile.ui.settings
 
+import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.selection.selectable
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
@@ -34,7 +36,13 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 @Composable
-fun PlayerSettingsScreen(settings: PlayerSettings, miningSettings: MiningSettings, onMessage: (String) -> Unit, modifier: Modifier = Modifier) {
+fun PlayerSettingsScreen(
+    settings: PlayerSettings,
+    miningSettings: MiningSettings,
+    onMessage: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    fonts: app.vsmobile.ui.theme.FontStore? = null,
+) {
     val prefs by settings.prefs.collectAsStateWithLifecycle(initialValue = PlayerPrefs(emptyList()))
     val mining by miningSettings.prefs.collectAsStateWithLifecycle(initialValue = MiningPrefs())
     val scope = rememberCoroutineScope()
@@ -128,5 +136,61 @@ fun PlayerSettingsScreen(settings: PlayerSettings, miningSettings: MiningSetting
             steps = 19,
         )
         Text("Extra audio kept before and after a mined sentence.", style = MaterialTheme.typography.bodySmall)
+
+        if (fonts != null) FontSection(prefs.readerFont, fonts, onSelect = { f -> scope.launch { settings.setReaderFont(f.name) } }, onMessage = onMessage)
     }
 }
+
+/** "Transcript font": pick one; a named font needs the user's own file, the closest system font stands in until then. */
+@Composable
+private fun FontSection(
+    selected: String,
+    fonts: app.vsmobile.ui.theme.FontStore,
+    onSelect: (app.vsmobile.ui.theme.ReaderFont) -> Unit,
+    onMessage: (String) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val version by fonts.version.collectAsStateWithLifecycle()
+    var pending by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    val filePicker = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        val font = pending?.let { app.vsmobile.ui.theme.ReaderFont.of(it) }
+        pending = null
+        if (uri != null && font != null) scope.launch {
+            fonts.import(font) { context.contentResolver.openInputStream(uri) ?: throw java.io.IOException("Couldn't open the file") }
+                .onSuccess { onSelect(font); onMessage("${font.label} added") }
+                .onFailure { onMessage(it.message ?: "Couldn't add the font") }
+        }
+    }
+    androidx.compose.material3.HorizontalDivider()
+    Text("Transcript font", style = MaterialTheme.typography.titleMedium)
+    Text(
+        "These fonts are sold by their makers, so add your own .ttf or .otf file for each. Until then a similar system font is used.",
+        style = MaterialTheme.typography.bodySmall,
+    )
+    androidx.compose.runtime.key(version) {
+        app.vsmobile.ui.theme.ReaderFont.entries.forEach { f ->
+            val has = fonts.has(f)
+            Row(
+                Modifier.fillMaxWidth().selectable(selected = selected == f.name, onClick = { onSelect(f) }).testTag("font-${f.name}"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                androidx.compose.material3.RadioButton(selected = selected == f.name, onClick = { onSelect(f) })
+                Column(Modifier.weight(1f)) {
+                    Text(f.label, fontFamily = fonts.family(f))
+                    val detail = when {
+                        f == app.vsmobile.ui.theme.ReaderFont.DEFAULT -> null
+                        has -> "${f.style} · your file"
+                        else -> "${f.style} · system stand-in"
+                    }
+                    detail?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                }
+                if (f != app.vsmobile.ui.theme.ReaderFont.DEFAULT) {
+                    if (has) TextButton(onClick = { fonts.delete(f) }) { Text("Remove file") }
+                    else TextButton(onClick = { pending = f.name; filePicker.launch(arrayOf("font/*", "application/x-font-ttf", "application/x-font-otf", "application/octet-stream", "*/*")) }) { Text("Add file…") }
+                }
+            }
+        }
+    }
+}
+

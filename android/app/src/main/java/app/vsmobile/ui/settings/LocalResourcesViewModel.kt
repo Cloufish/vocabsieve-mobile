@@ -1,5 +1,8 @@
 package app.vsmobile.ui.settings
 
+import app.vsmobile.dict.download.DictionaryCatalog
+import app.vsmobile.dict.download.DictionaryDownloader
+import app.vsmobile.dict.download.DownloadableDict
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -37,6 +40,15 @@ private val WHITESPACE = Regex("\\s+")
 /** A file the user picked; [open] returns a fresh stream each call. */
 class PickedFile(val name: String, val open: () -> InputStream)
 
+/** The "Download dictionaries" section: what is offered, and the download running, if any. */
+data class DownloadsState(
+    val searching: Boolean = false,
+    val offered: List<DownloadableDict>? = null,
+    val downloading: DownloadableDict? = null,
+    val progress: Float? = null,
+    val message: String? = null,
+)
+
 data class DialogRow(val plan: ImportPlan, val name: String, val error: String? = null, val hint: String? = null)
 
 data class ImportDialogState(
@@ -62,7 +74,45 @@ class LocalResourcesViewModel(
     /** Frequency imports and downloads run here (like dictionary imports) so leaving the screen does not cancel them. */
     private val conjugations: Conjugations? = null,
     private val appScope: kotlinx.coroutines.CoroutineScope? = null,
+    private val catalog: DictionaryCatalog? = null,
+    private val downloader: DictionaryDownloader? = null,
+    /** The active profile's "translate to" language; dictionaries are offered for that pair. */
+    private val translateTo: suspend () -> String = { "en" },
 ) : ViewModel() {
+    private val _downloads = MutableStateFlow(DownloadsState())
+    val downloads: StateFlow<DownloadsState> = _downloads.asStateFlow()
+
+    /** Looks up the dictionaries offered for the active language pair. */
+    suspend fun findDownloads() {
+        val c = catalog ?: return
+        if (_downloads.value.searching) return
+        _downloads.update { it.copy(searching = true, message = null) }
+        val r = c.find(activeLang(), translateTo())
+        _downloads.update {
+            it.copy(
+                searching = false,
+                offered = r.dicts,
+                message = (r.errors + listOfNotNull("No dictionaries to download for this language".takeIf { r.dicts.isEmpty() && r.errors.isEmpty() })).joinToString("\n").ifEmpty { null },
+            )
+        }
+    }
+
+    /** Downloads [d] and opens the usual import dialog for what it holds. One download at a time. */
+    suspend fun download(d: DownloadableDict) {
+        val dl = downloader ?: return
+        if (_downloads.value.downloading != null) return
+        _downloads.update { it.copy(downloading = d, progress = 0f, message = null) }
+        val r = dl.fetch(d) { done, total -> if (total != null && total > 0) _downloads.update { s -> s.copy(progress = (done.toFloat() / total).coerceIn(0f, 1f)) } }
+        _downloads.update { it.copy(downloading = null, progress = null) }
+        r.fold(
+            { files -> onPicked(files.map { f -> PickedFile(f.name) { f.inputStream() } }) },
+            { e -> _downloads.update { s -> s.copy(message = "${d.title}: ${e.message ?: e.javaClass.simpleName}") } },
+        )
+    }
+
+    fun launchFindDownloads() { viewModelScope.launch { findDownloads() } }
+    fun launchDownload(d: DownloadableDict) { (appScope ?: viewModelScope).launch { download(d) } }
+
     val installed = dao.observeComplete()
 
     /** True while freed space is being given back to the file system. */
@@ -232,9 +282,12 @@ class LocalResourcesViewModel(
         private val onFreqDeleted: suspend (String) -> Unit = {},
         private val appScope: kotlinx.coroutines.CoroutineScope? = null,
         private val conjugations: Conjugations? = null,
+        private val catalog: DictionaryCatalog? = null,
+        private val downloader: DictionaryDownloader? = null,
+        private val translateTo: suspend () -> String = { "en" },
         private val groupNames: suspend () -> Pair<List<String>, List<String>>,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T = LocalResourcesViewModel(manager, dao, groupNames = groupNames, frequencyLists = frequencyLists, activeLang = activeLang, onFreqDeleted = onFreqDeleted, conjugations = conjugations, appScope = appScope) as T
+        override fun <T : ViewModel> create(modelClass: Class<T>): T = LocalResourcesViewModel(manager, dao, groupNames = groupNames, frequencyLists = frequencyLists, activeLang = activeLang, onFreqDeleted = onFreqDeleted, conjugations = conjugations, appScope = appScope, catalog = catalog, downloader = downloader, translateTo = translateTo) as T
     }
 }

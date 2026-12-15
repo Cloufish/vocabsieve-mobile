@@ -218,7 +218,7 @@ fun AppNav(container: AppContainer) {
                 val bookId = entry.arguments?.getString("bookId").orEmpty()
                 PlayerScreen(playerViewModel(bookId, container, entry), playerSheets, container, onMessage = showMessage)
             }
-            composable("settings/player") { PlayerSettingsScreen(container.playerSettings, container.miningSettings, onMessage = showMessage) }
+            composable("settings/player") { PlayerSettingsScreen(container.playerSettings, container.miningSettings, onMessage = showMessage, fonts = container.fonts) }
             composable("settings") {
                 SettingsHome(
                     onOpenProfiles = { nav.navigate("settings/profiles") },
@@ -288,6 +288,9 @@ fun AppNav(container: AppContainer) {
                         activeLang = { container.profileStore.active.first().lang },
                         appScope = container.appScope,
                         conjugations = container.conjugations,
+                        catalog = container.dictionaryCatalog,
+                        downloader = container.dictionaryDownloader,
+                        translateTo = { container.profileStore.active.first().translateTo },
                         onFreqDeleted = { name -> if (container.miningSettings.prefs.first().freqList == name) container.miningSettings.setFreqList(null) },
                     ) {
                         container.miningSettings.prefs.first().let { it.group1 to it.group2 }
