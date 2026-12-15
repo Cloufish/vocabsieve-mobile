@@ -249,6 +249,13 @@ fun AnkiSettingsScreen(
         MappingDropdown("Word", f.word, options) { saveFields(f.copy(word = it)) }
         MappingDropdown("Definition", f.definition, options) { saveFields(f.copy(definition = it)) }
         MappingDropdown("Definition#2", f.definition2, options) { saveFields(f.copy(definition2 = it)) }
+        MappingDropdown("Sentence audio (clip from the book)", f.sentenceAudio, options, tag = "map-Sentence audio") { saveFields(f.copy(sentenceAudio = it)) }
+        Text(
+            if (f.sentenceAudio.isEmpty()) "Off: the clip is added to the end of the Sentence field." else "The clip goes into ${f.sentenceAudio}.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("sentence-audio-hint"),
+        )
         MappingDropdown("Word audio (Forvo, Wiktionary)", f.pronunciation, options, tag = "map-Pronunciation") { saveFields(f.copy(pronunciation = it)) }
         if (noPronSource && f.pronunciation.isNotEmpty()) {
             Text(
@@ -259,13 +266,6 @@ fun AnkiSettingsScreen(
             )
             OutlinedButton(onClick = onOpenSources) { Text("Open Sources") }
         }
-        MappingDropdown("Sentence audio (clip from the book)", f.sentenceAudio, options, tag = "map-Sentence audio") { saveFields(f.copy(sentenceAudio = it)) }
-        Text(
-            if (f.sentenceAudio.isEmpty()) "Off: the clip is added to the end of the Sentence field." else "The clip goes into ${f.sentenceAudio}.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.testTag("sentence-audio-hint"),
-        )
 
         Button(onClick = {
             scope.launch {
