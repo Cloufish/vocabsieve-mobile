@@ -35,7 +35,7 @@ class DictionaryDownloadTest {
     private class FakeHttp(val pages: Map<String, ByteArray>, val fail: Set<String> = emptySet()) : HttpStream {
         val asked = mutableListOf<String>()
         override suspend fun open(url: String, timeoutMs: Int): StreamResponse {
-            asked += url
+            synchronized(asked) { asked += url } // find() asks in parallel
             if (fail.any { url.startsWith(it) }) throw IOException("offline")
             val body = pages[url] ?: return StreamResponse(404, ByteArrayInputStream(ByteArray(0)))
             return StreamResponse(200, ByteArrayInputStream(body))

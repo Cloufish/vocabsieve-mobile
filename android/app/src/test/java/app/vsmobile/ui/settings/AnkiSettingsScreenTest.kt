@@ -97,6 +97,14 @@ class AnkiSettingsScreenTest {
         assertTrue(opened)
     }
 
+    @Test fun theSentenceAudioHintSaysWhereTheClipGoes() {
+        runBlocking { settings.setFields(FieldMap(sentence = "Sentence", sentenceAudio = "")) }
+        show(client { throw ConnectException("refused") })
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("Off: the clip is added to the end of the Sentence field.").fetchSemanticsNodes().isNotEmpty() }
+        runBlocking { settings.setFields(FieldMap(sentence = "Sentence", sentenceAudio = "Pronunciation")) }
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("The clip goes into Pronunciation.").fetchSemanticsNodes().isNotEmpty() }
+    }
+
     @Test fun noFlagWhenASourceIsOn() {
         runBlocking { settings.setFields(FieldMap(pronunciation = "Pronunciation2")) }
         show(client { throw ConnectException("refused") })

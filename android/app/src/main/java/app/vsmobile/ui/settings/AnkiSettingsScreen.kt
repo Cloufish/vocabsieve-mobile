@@ -249,7 +249,7 @@ fun AnkiSettingsScreen(
         MappingDropdown("Word", f.word, options) { saveFields(f.copy(word = it)) }
         MappingDropdown("Definition", f.definition, options) { saveFields(f.copy(definition = it)) }
         MappingDropdown("Definition#2", f.definition2, options) { saveFields(f.copy(definition2 = it)) }
-        MappingDropdown("Pronunciation", f.pronunciation, options) { saveFields(f.copy(pronunciation = it)) }
+        MappingDropdown("Word audio (Forvo, Wiktionary)", f.pronunciation, options, tag = "map-Pronunciation") { saveFields(f.copy(pronunciation = it)) }
         if (noPronSource && f.pronunciation.isNotEmpty()) {
             Text(
                 "No pronunciation source is on, so this field stays empty. Turn on Forvo or Wiktionary audio in Sources.",
@@ -259,7 +259,13 @@ fun AnkiSettingsScreen(
             )
             OutlinedButton(onClick = onOpenSources) { Text("Open Sources") }
         }
-        MappingDropdown("Sentence audio", f.sentenceAudio, options) { saveFields(f.copy(sentenceAudio = it)) }
+        MappingDropdown("Sentence audio (clip from the book)", f.sentenceAudio, options, tag = "map-Sentence audio") { saveFields(f.copy(sentenceAudio = it)) }
+        Text(
+            if (f.sentenceAudio.isEmpty()) "Off: the clip is added to the end of the Sentence field." else "The clip goes into ${f.sentenceAudio}.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("sentence-audio-hint"),
+        )
 
         Button(onClick = {
             scope.launch {
@@ -294,14 +300,14 @@ private fun ConnectionOption(option: AnkiConnection, name: String, hint: String,
 
 /** A role-to-field dropdown; the empty (disabled) mapping is shown and stored as [DISABLED_LABEL] / "". */
 @Composable
-private fun MappingDropdown(role: String, current: String, options: List<String>, onChange: (String) -> Unit) {
+private fun MappingDropdown(role: String, current: String, options: List<String>, tag: String = "map-$role", onChange: (String) -> Unit) {
     DropdownField(
         label = role,
         value = current.ifEmpty { DISABLED_LABEL },
         options = options,
         onValueChange = {},
         onCommit = { onChange(if (it == DISABLED_LABEL) "" else it) },
-        tag = "map-$role",
+        tag = tag,
     )
 }
 
