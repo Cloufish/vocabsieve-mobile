@@ -244,14 +244,14 @@ class MiningViewModelTest {
     @Test fun nudgeStartRecutsWithTheTrim() = runTest {
         val vm = vm()
         advanceUntilIdle()
-        assertEquals(750L to 2250L, cuts.last()) // cue 1000..2000 with 250 ms padding
+        assertEquals(900L to 2100L, cuts.last()) // cue 1000..2000 with 100 ms padding
         vm.nudgeStart(-500)
         advanceUntilIdle()
         assertEquals(-500L, vm.state.value.trimStartMs)
-        assertEquals(250L to 2250L, cuts.last())
+        assertEquals(400L to 2100L, cuts.last())
         vm.nudgeEnd(500)
         advanceUntilIdle()
-        assertEquals(250L to 2750L, cuts.last())
+        assertEquals(400L to 2600L, cuts.last())
         assertNotNull(vm.state.value.file)
     }
 
@@ -380,7 +380,7 @@ class MiningViewModelTest {
         cutGate!!.countDown()
         awaitReal { cuts.size >= 2 }
         awaitReal { vm.state.value.trimStartMs == -500L && vm.state.value.file != null }
-        assertEquals(250L to 2250L, cuts.last())
+        assertEquals(400L to 2100L, cuts.last())
     }
 
     @Test fun clearWaitsForARunningCutBeforeDeletingTheClip() = runTest {
@@ -469,7 +469,7 @@ class MiningViewModelTest {
         val moment = request.copy(sentence = "", selection = "", cueStartMs = 0, cueEndMs = 5_000, unverified = true)
         val vm = vm(req = moment)
         advanceUntilIdle()
-        assertEquals(0L to 5_250L, cuts.last()) // start clamped at 0
+        assertEquals(0L to 5_100L, cuts.last()) // start clamped at 0
         assertNotNull(vm.state.value.file)
         vm.setSentence("Hallo")
         vm.addNote(force = true)
@@ -584,6 +584,8 @@ class MiningViewModelTest {
         vm.addNote()
         assertNull(enqueued.single().draft.pronunciationFile)
         assertEquals(0, downloads)
+        val close = vm.events.first() as MiningEvent.Close
+        assertTrue(close.text, close.text!!.contains("Pronunciation not attached: it was still being looked up"))
     }
 
     @Test fun aRecordingForAnotherWordIsNeverAttached() = runTest {

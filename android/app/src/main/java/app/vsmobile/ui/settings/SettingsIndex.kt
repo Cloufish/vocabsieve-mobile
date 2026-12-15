@@ -1,0 +1,82 @@
+package app.vsmobile.ui.settings
+
+/** The settings screens a search result can open. */
+enum class SettingsPage(val title: String) {
+    PROFILES("Profiles"),
+    GENERAL("General"),
+    SOURCES("Sources"),
+    PROCESSING("Processing"),
+    ANKI("Anki"),
+    NETWORK("Network"),
+    TRACKING("Tracking"),
+    INTERFACE("Interface"),
+    MISC("Misc"),
+    PLAYER("Player"),
+    LOCAL_RESOURCES("Manage local resources"),
+}
+
+/** One setting: its label as the screen shows it, and extra words people may search for. */
+data class SettingsEntry(val label: String, val page: SettingsPage, val keywords: String = "")
+
+private fun e(label: String, page: SettingsPage, keywords: String = "") = SettingsEntry(label, page, keywords)
+
+val SETTINGS_INDEX: List<SettingsEntry> = listOf(
+    e("Profiles", SettingsPage.PROFILES, "language add delete switch rename"),
+    e("Target language", SettingsPage.GENERAL, "profile language"),
+    e("Bold selected word", SettingsPage.GENERAL, "sentence highlight"),
+    e("Translate to", SettingsPage.GENERAL, "translation language google"),
+    e("Web lookup", SettingsPage.GENERAL, "url pattern browser"),
+    e("Forvo audio format", SettingsPage.GENERAL, "mp3 ogg pronunciation"),
+    e("Frequency list", SettingsPage.GENERAL, "rank frequency"),
+    e("Lemmatize before looking up frequency", SettingsPage.GENERAL, "lemma frequency"),
+    e("Dictionary groups", SettingsPage.SOURCES, "group 1 group 2 dictionaries order"),
+    e("Pronunciation sources", SettingsPage.SOURCES, "forvo wiktionary audio pronunciation"),
+    e("Forvo API key", SettingsPage.SOURCES, "pronunciation key"),
+    e("Lemmatization", SettingsPage.SOURCES, "lemma policy original"),
+    e("Word preprocessing rules", SettingsPage.PROCESSING, "regex pattern replacement"),
+    e("Dictionary processing", SettingsPage.PROCESSING, "skip top lines collapse newlines html"),
+    e("Enable sending notes to Anki", SettingsPage.ANKI, "anki on off"),
+    e("Connection", SettingsPage.ANKI, "ankidroid ankiconnect api url"),
+    e("Deck", SettingsPage.ANKI, "anki deck"),
+    e("Note type", SettingsPage.ANKI, "model anki"),
+    e("Default tags", SettingsPage.ANKI, "tags anki"),
+    e("Field mapping", SettingsPage.ANKI, "fields sentence word definition pronunciation sentence audio"),
+    e("Lingva URL", SettingsPage.NETWORK, "google translate server translation"),
+    e("Colour words in the transcript", SettingsPage.TRACKING, "color highlight known"),
+    e("Colour words by", SettingsPage.TRACKING, "color anki score"),
+    e("Anki tracking", SettingsPage.TRACKING, "mature young new query match fields"),
+    e("Word scoring", SettingsPage.TRACKING, "points known learning"),
+    e("Theme", SettingsPage.INTERFACE, "dark light"),
+    e("Material You colours", SettingsPage.INTERFACE, "dynamic color"),
+    e("Accent", SettingsPage.INTERFACE, "colour color"),
+    e("Text size", SettingsPage.INTERFACE, "font transcript"),
+    e("Allow editing definitions", SettingsPage.INTERFACE, "edit definition"),
+    e("Frequency display", SettingsPage.INTERFACE, "rank stars"),
+    e("Capitalize first letter", SettingsPage.MISC, "sentence"),
+    e("Reset settings", SettingsPage.MISC, "defaults"),
+    e("Delete all user data", SettingsPage.MISC, "erase wipe"),
+    e("Library folders", SettingsPage.PLAYER, "audiobooks add remove library"),
+    e("Pause after tapping a word", SettingsPage.PLAYER, "playback"),
+    e("Download missing covers", SettingsPage.PLAYER, "cover image"),
+    e("Headset \"next\" button mines the current sentence", SettingsPage.PLAYER, "bluetooth headphones"),
+    e("Clip padding", SettingsPage.PLAYER, "audio clip sentence audio extra"),
+    e("Skip interval", SettingsPage.PLAYER, "rewind forward seek seconds"),
+    e("Default speed", SettingsPage.PLAYER, "playback rate tempo"),
+    e("\"Mine this moment\" length", SettingsPage.PLAYER, "last seconds"),
+    e("Dictionaries", SettingsPage.LOCAL_RESOURCES, "import delete dictionary"),
+    e("Frequency lists", SettingsPage.LOCAL_RESOURCES, "import frequency"),
+    e("Conjugations", SettingsPage.LOCAL_RESOURCES, "conjugations.json migaku import"),
+)
+
+/** Entries whose label, page or keywords contain every word of [query], ignoring case; labels that start with it first. */
+fun searchSettings(query: String, index: List<SettingsEntry> = SETTINGS_INDEX): List<SettingsEntry> {
+    val words = query.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    if (words.isEmpty()) return emptyList()
+    val q = query.trim().lowercase()
+    return index
+        .filter { entry ->
+            val text = "${entry.label} ${entry.page.title} ${entry.keywords}".lowercase()
+            words.all { it in text }
+        }
+        .sortedBy { if (it.label.lowercase().startsWith(q)) 0 else if (q in it.label.lowercase()) 1 else 2 }
+}

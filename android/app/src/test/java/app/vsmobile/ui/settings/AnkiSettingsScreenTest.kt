@@ -23,6 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -83,6 +84,24 @@ class AnkiSettingsScreenTest {
         rule.onAllNodesWithText(DISABLED_LABEL).assertCountEquals(0)
         rule.onNodeWithTag("map-Definition#2").performScrollTo().performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithText(DISABLED_LABEL).fetchSemanticsNodes().size == 1 }
+    }
+
+    @Test fun aMappedPronunciationWithNoSourceIsFlagged() {
+        runBlocking { settings.setFields(FieldMap(pronunciation = "Pronunciation2")) }
+        var opened = false
+        rule.setContent {
+            AnkiSettingsScreen(settings, client { throw ConnectException("refused") }, NoGateway, CoroutineScope(Dispatchers.Default), onRecheckConfig = {}, noPronSource = true, onOpenSources = { opened = true }, onMessage = {})
+        }
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("no-pron-source").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("Open Sources").performScrollTo().performClick()
+        assertTrue(opened)
+    }
+
+    @Test fun noFlagWhenASourceIsOn() {
+        runBlocking { settings.setFields(FieldMap(pronunciation = "Pronunciation2")) }
+        show(client { throw ConnectException("refused") })
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("Field mapping").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("no-pron-source").assertDoesNotExist()
     }
 
     @Test fun theUrlIsShownOnlyForAnkiConnect() {

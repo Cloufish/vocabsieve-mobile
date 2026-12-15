@@ -110,7 +110,7 @@ This is the phone version of the desktop main window:
 - **Tags** field, pre-filled with the default tags. The book title is appended as a tag *(builder's call)*.
 - Buttons: **Add note**, **View last note** (opens it in AnkiDroid via `guiBrowse`), and a clear (🗑) button.
 
-**Audio clip:** cut from the mp3 using the sentence's `[start, end]` timestamps, plus configurable padding (default 0.25 s each side). Cutting on mp3 frame boundaries without re-encoding is acceptable. It's saved as mp3 and sent as base64 `data` in `addNote`'s `audio` array, with the configured Sentence-audio field. **This needs a new setting, "Field name for Sentence audio"**, because the desktop has no such field. If no field is mapped, the clip is appended to the Sentence field as `[sound:…]` *(builder's call)*.
+**Audio clip:** cut from the mp3 using the sentence's `[start, end]` timestamps, plus configurable padding (default 0.1 s each side). Cutting on mp3 frame boundaries without re-encoding is acceptable. It's saved as mp3 and sent as base64 `data` in `addNote`'s `audio` array, with the configured Sentence-audio field. **This needs a new setting, "Field name for Sentence audio"**, because the desktop has no such field. If no field is mapped, the clip is appended to the Sentence field as `[sound:…]` *(builder's call)*.
 
 **Note creation:**
 - Fields are mapped per the Anki tab.

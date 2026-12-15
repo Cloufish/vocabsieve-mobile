@@ -573,6 +573,9 @@ class MiningViewModel(
         var pronNote: String? = null
         val pron = s.pron.selected?.let { s.pron.items.getOrNull(it) }
             ?.takeIf { anki.fields.pronunciation.isNotEmpty() && !s.pron.loading && s.pron.word == s.word }
+        if (s.pron.enabled && anki.fields.pronunciation.isNotEmpty() && (s.pron.loading || s.pron.word != s.word)) {
+            pronNote = "Pronunciation not attached: it was still being looked up"
+        }
         val pronFile = if (pron == null) null else try {
             deps.downloadPron(pron)
         } catch (e: CancellationException) {

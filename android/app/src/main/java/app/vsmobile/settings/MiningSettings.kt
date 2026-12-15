@@ -23,7 +23,7 @@ data class MiningPrefs(
     val lingvaUrl: String = "https://lingva.lunar.icu",
     val boldWord: Boolean = true,
     val capitalizeFirst: Boolean = false,
-    val clipPaddingMs: Int = 250,
+    val clipPaddingMs: Int = 100,
     val lastNSeconds: Int = 10,
     val headsetNextMines: Boolean = false,
     val webLookupPattern: String = "https://en.wiktionary.org/wiki/@@@@#German",

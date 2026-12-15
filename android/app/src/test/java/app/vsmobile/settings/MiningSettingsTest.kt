@@ -30,7 +30,7 @@ class MiningSettingsTest {
         assertEquals(listOf("duden", "Vicon_Ger_to_Eng_Dictionary", "Duden German Dictionary", "German - English"), p.group1)
         assertEquals(listOf("Google Translate"), p.group2)
         assertEquals(LemmaPolicy.LEMMA_FIRST, p.lemmaPolicy)
-        assertEquals(250, p.clipPaddingMs)
+        assertEquals(100, p.clipPaddingMs)
     }
 
     @Test fun frequencySettingsDefaultAndRoundTripPerProfile() = runTest {
@@ -87,12 +87,12 @@ class MiningSettingsTest {
         val fr = profiles.create("French", "fr")
         profiles.switchTo(fr.id)
         assertEquals("https://lingva.lunar.icu", settings.prefs.first().lingvaUrl)
-        settings.setClipPaddingMs(100)
+        settings.setClipPaddingMs(300)
         settings.updateGroups { g1, g2 -> g2 to g1 }
         assertEquals(listOf("Google Translate"), settings.prefs.first().group1)
         profiles.switchTo("1")
         val p = settings.prefs.first()
-        assertEquals(250, p.clipPaddingMs)
+        assertEquals(100, p.clipPaddingMs)
         assertEquals(MiningPrefs().group1, p.group1)
         assertEquals("https://de.example", p.lingvaUrl)
     }

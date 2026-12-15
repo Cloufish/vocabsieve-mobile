@@ -93,6 +93,8 @@ fun AnkiSettingsScreen(
     appScope: CoroutineScope,
     onRecheckConfig: suspend () -> Unit,
     onAccessGranted: suspend () -> Unit = {},
+    noPronSource: Boolean = false,
+    onOpenSources: () -> Unit = {},
     onMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -248,6 +250,15 @@ fun AnkiSettingsScreen(
         MappingDropdown("Definition", f.definition, options) { saveFields(f.copy(definition = it)) }
         MappingDropdown("Definition#2", f.definition2, options) { saveFields(f.copy(definition2 = it)) }
         MappingDropdown("Pronunciation", f.pronunciation, options) { saveFields(f.copy(pronunciation = it)) }
+        if (noPronSource && f.pronunciation.isNotEmpty()) {
+            Text(
+                "No pronunciation source is on, so this field stays empty. Turn on Forvo or Wiktionary audio in Sources.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.tertiary,
+                modifier = Modifier.testTag("no-pron-source"),
+            )
+            OutlinedButton(onClick = onOpenSources) { Text("Open Sources") }
+        }
         MappingDropdown("Sentence audio", f.sentenceAudio, options) { saveFields(f.copy(sentenceAudio = it)) }
 
         Button(onClick = {

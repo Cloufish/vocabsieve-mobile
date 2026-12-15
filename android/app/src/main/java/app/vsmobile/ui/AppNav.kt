@@ -298,6 +298,7 @@ fun AppNav(container: AppContainer) {
             composable("settings/anki") {
                 val context = LocalContext.current
                 val gateway = remember(context) { AddContentApiGateway(context) }
+                val mining by container.miningSettings.prefs.collectAsStateWithLifecycle(initialValue = null)
                 AnkiSettingsScreen(
                     settings = container.ankiSettings,
                     client = container.anki,
@@ -305,6 +306,8 @@ fun AppNav(container: AppContainer) {
                     appScope = container.appScope,
                     onRecheckConfig = { container.statusMonitor.recheckConfig() },
                     onAccessGranted = { container.statusMonitor.checkNow() },
+                    noPronSource = mining?.pronSources?.isEmpty() == true,
+                    onOpenSources = { nav.navigate("settings/sources") },
                     onMessage = showMessage,
                 )
             }
