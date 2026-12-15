@@ -90,6 +90,8 @@ fun LibraryScreen(
     viewModel: LibraryViewModel,
     onOpenBook: (Book) -> Unit,
     onMessage: (String) -> Unit,
+    /** The tab shown when the library opens: books in progress, unless a test asks otherwise. */
+    initialTab: LibraryTab = LibraryTab.STARTED,
     modifier: Modifier = Modifier,
 ) {
     val books by viewModel.books.collectAsStateWithLifecycle()
@@ -102,7 +104,7 @@ fun LibraryScreen(
     val open by viewModel.openCollection.collectAsStateWithLifecycle()
     val downloadCovers by viewModel.downloadCovers.collectAsStateWithLifecycle()
     val query by viewModel.query.collectAsStateWithLifecycle()
-    var tab by rememberSaveable { mutableStateOf(LibraryTab.ALL) }
+    var tab by rememberSaveable { mutableStateOf(initialTab) }
     // The row list is computed once per change of its own inputs, so typing in the search stays smooth.
     val allCollections = remember(books) { collectionsOf(books) }
     val searched = remember(books, query) { searchBooks(books, query) }
