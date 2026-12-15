@@ -274,10 +274,20 @@ class MiningViewModelTest {
         val vm = vm()
         advanceUntilIdle()
         vm.setDef1("to run")
-        vm.setDef2("run")
         vm.addNote()
         advanceUntilIdle()
         assertEquals("to run", enqueued.single().draft.definition1)
+    }
+
+    @Test fun oneGroupWithADefinitionIsEnough() = runTest {
+        headword = null // group 1 finds nothing
+        val vm = vm()
+        advanceUntilIdle()
+        vm.setDef2("run") // as if group 2 (Google Translate) had answered
+        vm.addNote()
+        advanceUntilIdle()
+        assertEquals("", enqueued.single().draft.definition1)
+        assertEquals("run", enqueued.single().draft.definition2)
     }
 
     @Test fun addingBeforeTheLookupFinishesWaitsForTheDefinitions() = runTest {

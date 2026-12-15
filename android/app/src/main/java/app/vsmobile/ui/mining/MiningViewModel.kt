@@ -575,13 +575,14 @@ class MiningViewModel(
         val word = s.word.trim().ifEmpty { normalizedSelection }
         val definition1 = definitionOf(s.group1.getOrNull(s.group1Index), s.def1Edit).second
         val definition2 = if (s.prefs.group2Enabled) definitionOf(s.group2.getOrNull(s.group2Index), s.def2Edit).second else ""
-        // A card without its definition is no use: a mapped definition field must get one (group 2 only when it is on).
-        val missing = buildList {
-            if (anki.fields.definition.isNotEmpty() && definition1.isBlank()) add(anki.fields.definition)
-            if (s.prefs.group2Enabled && anki.fields.definition2.isNotEmpty() && definition2.isBlank()) add(anki.fields.definition2)
+        // A card with no definition at all is no use: refused when every mapped definition field (Definition#2 only
+        // with group 2 on) would stay empty. One of them is enough.
+        val defFields = buildList {
+            if (anki.fields.definition.isNotEmpty()) add(anki.fields.definition to definition1)
+            if (s.prefs.group2Enabled && anki.fields.definition2.isNotEmpty()) add(anki.fields.definition2 to definition2)
         }
-        if (missing.isNotEmpty()) {
-            _events.trySend(MiningEvent.Message(noDefinitionMessage(word, missing)))
+        if (defFields.isNotEmpty() && defFields.all { it.second.isBlank() }) {
+            _events.trySend(MiningEvent.Message(noDefinitionMessage(word, defFields.map { it.first })))
             return
         }
         // A recording that can't be fetched never blocks the note: it is added without it and the reason is told.
