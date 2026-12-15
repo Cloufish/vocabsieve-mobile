@@ -19,6 +19,7 @@ import app.vsmobile.library.Book
 import app.vsmobile.mining.ClipResult
 import app.vsmobile.mining.NoteBuilder
 import app.vsmobile.mining.NoteDraft
+import app.vsmobile.mining.sameWordQuery
 import app.vsmobile.mining.UNVERIFIED_TAG
 import app.vsmobile.mining.clipWindow
 import app.vsmobile.mining.resolveDeck
@@ -143,8 +144,8 @@ data class MiningUiState(
 sealed interface MiningEvent {
     /** Show in the snackbar; the sheet stays open. */
     data class Message(val text: String) : MiningEvent
-    /** Close the sheet, optionally telling the user why. */
-    data class Close(val text: String?) : MiningEvent
+    /** Close the sheet, optionally telling the user why; [browseQuery] finds the added note in Anki ("View in Anki"). */
+    data class Close(val text: String?, val browseQuery: String? = null) : MiningEvent
 }
 
 /** The anki side of the sheet, as the sheet needs it (the real one is [app.vsmobile.mining.Outbox]). */
@@ -627,7 +628,9 @@ class MiningViewModel(
             unreachable -> "Queued \"$word\" — Anki unreachable"
             else -> "Added \"$word\""
         }
-        _events.trySend(MiningEvent.Close(if (pronNote != null) "$text — $pronNote" else text))
+        // Sent or about to be sent: the note can be looked up by its word. Not while Anki is off or unreachable.
+        val browse = if (conn == Conn.CONNECTED && !unreachable && anki.fields.word.isNotEmpty()) sameWordQuery(anki.noteType, anki.fields.word, word) else null
+        _events.trySend(MiningEvent.Close(if (pronNote != null) "$text — $pronNote" else text, browse))
     }
 }
 

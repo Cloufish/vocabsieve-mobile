@@ -267,7 +267,8 @@ class MiningViewModelTest {
         assertEquals("to <i>run</i>", e.draft.definition1)
         assertEquals(vm.state.value.file, e.draft.clipFile)
         assertFalse(e.allowDuplicate)
-        assertEquals(MiningEvent.Close("Added \"laufen\""), vm.events.first())
+        // Added while connected: the event carries the search that finds the note, for "View in Anki".
+        assertEquals(MiningEvent.Close("Added \"laufen\"", "\"note:${AnkiPrefs().noteType}\" \"Word:laufen\""), vm.events.first())
     }
 
     @Test fun editedDefinitionIsEscapedWithLineBreaks() = runTest {

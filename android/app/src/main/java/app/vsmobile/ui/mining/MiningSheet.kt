@@ -87,7 +87,15 @@ private fun MiningViewModel.actions(openWeb: () -> Unit, openDeck: () -> Unit) =
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MiningSheet(vm: MiningViewModel, textScale: Float, freqDisplay: FreqDisplay, onDismiss: () -> Unit, onMessage: (String) -> Unit) {
+fun MiningSheet(
+    vm: MiningViewModel,
+    textScale: Float,
+    freqDisplay: FreqDisplay,
+    onDismiss: () -> Unit,
+    onMessage: (String) -> Unit,
+    /** A note was added: the message, and the Anki search that finds it (for a "View in Anki" button). */
+    onAdded: (text: String, browseQuery: String) -> Unit = { t, _ -> onMessage(t) },
+) {
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var deckDialog by remember { mutableStateOf(false) }
@@ -102,7 +110,8 @@ fun MiningSheet(vm: MiningViewModel, textScale: Float, freqDisplay: FreqDisplay,
             when (e) {
                 is MiningEvent.Message -> inSheet(e.text)
                 is MiningEvent.Close -> {
-                    e.text?.let(onMessage)
+                    val q = e.browseQuery
+                    if (e.text != null && q != null) onAdded(e.text, q) else e.text?.let(onMessage)
                     onDismiss()
                 }
             }

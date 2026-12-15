@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -111,6 +113,13 @@ fun AppNav(container: AppContainer) {
     // The new/edit profile dialog, open from the library's profile menu or the Profiles screen.
     var profileDialog by remember { mutableStateOf<ProfileDialog?>(null) }
     val showMessage: (String) -> Unit = { msg -> scope.launch { snackbar.showSnackbar(msg) } }
+    // A note was added: the message with a "View in Anki" button that opens the Anki browser on it.
+    val showAdded: (String, String) -> Unit = { msg, query ->
+        scope.launch {
+            val r = snackbar.showSnackbar(msg, actionLabel = VIEW_IN_ANKI, duration = SnackbarDuration.Long)
+            if (r == SnackbarResult.ActionPerformed) container.anki.guiBrowse(query).onFailure { showMessage("Couldn't open AnkiDroid: ${it.message}") }
+        }
+    }
     val profileFailed: (Throwable) -> Unit = { e -> showMessage("Couldn't save the profile: ${e.message}") }
     // Imports finish in the app scope, on any screen: the outcome is shown here, whichever screen is up.
     val importMessage by container.importManager.message.collectAsStateWithLifecycle()
@@ -216,7 +225,7 @@ fun AppNav(container: AppContainer) {
             }
             composable(PLAYER_ROUTE, arguments = listOf(navArgument("bookId") { type = NavType.StringType })) { entry ->
                 val bookId = entry.arguments?.getString("bookId").orEmpty()
-                PlayerScreen(playerViewModel(bookId, container, entry), playerSheets, container, onMessage = showMessage)
+                PlayerScreen(playerViewModel(bookId, container, entry), playerSheets, container, onMessage = showMessage, onAdded = showAdded)
             }
             composable("settings/player") { PlayerSettingsScreen(container.playerSettings, container.miningSettings, onMessage = showMessage, fonts = container.fonts) }
             composable("settings") {
@@ -380,3 +389,5 @@ fun AppNav(container: AppContainer) {
 
 /** The open profile dialog: [editing] is null for a new profile, which [switchAfterCreate] makes active once saved. */
 private class ProfileDialog(val editing: Profile?, val switchAfterCreate: Boolean)
+
+const val VIEW_IN_ANKI = "View in Anki"

@@ -67,7 +67,15 @@ fun playerViewModel(bookId: String, container: AppContainer, owner: ViewModelSto
 }
 
 @Composable
-fun PlayerScreen(vm: PlayerViewModel, sheets: PlayerSheets, container: AppContainer, onMessage: (String) -> Unit = {}, modifier: Modifier = Modifier) {
+fun PlayerScreen(
+    vm: PlayerViewModel,
+    sheets: PlayerSheets,
+    container: AppContainer,
+    onMessage: (String) -> Unit = {},
+    modifier: Modifier = Modifier,
+    /** A note was added: the message and the Anki search that finds it. */
+    onAdded: (text: String, browseQuery: String) -> Unit = { t, _ -> onMessage(t) },
+) {
     val context = LocalContext.current
     val requestNotifications = rememberNotificationPermissionRequester()
     DisposableEffect(requestNotifications) {
@@ -145,7 +153,7 @@ fun PlayerScreen(vm: PlayerViewModel, sheets: PlayerSheets, container: AppContai
             key = "mining:${session.serial}",
             factory = MiningViewModelFactory(session.request, container, context),
         )
-        MiningSheet(miningVm, interfacePrefs.textScale, interfacePrefs.freqDisplay, onDismiss = vm::dismissMining, onMessage = onMessage)
+        MiningSheet(miningVm, interfacePrefs.textScale, interfacePrefs.freqDisplay, onDismiss = vm::dismissMining, onMessage = onMessage, onAdded = onAdded)
     }
     if (sheets.deck) BookDeckDialogHost(b, container, onDismiss = { sheets.deck = false }, onMessage = onMessage)
     if (sheets.bookmarks) {
