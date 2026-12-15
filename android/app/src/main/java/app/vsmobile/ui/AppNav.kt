@@ -252,6 +252,7 @@ fun AppNav(container: AppContainer) {
                         modelNames = container.anki::modelNames,
                         modelFieldNames = container.anki::modelFieldNames,
                         guiBrowse = container.anki::guiBrowse,
+                        deckNames = container.anki::deckNames,
                     )
                 }
                 TrackingScreen(container.trackingSettings, activeProfile, container.ankiTracker.state, anki, container.appScope, onMessage = showMessage)

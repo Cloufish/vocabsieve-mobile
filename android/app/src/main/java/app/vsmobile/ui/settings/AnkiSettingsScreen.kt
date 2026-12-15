@@ -311,7 +311,7 @@ private fun MappingDropdown(role: String, current: String, options: List<String>
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DropdownField(
+internal fun DropdownField(
     label: String,
     value: String,
     options: List<String>,

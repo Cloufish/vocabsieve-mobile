@@ -55,7 +55,7 @@ internal const val KEY_RULE_VERSION = 3
 private data class Snapshot(val profile: Profile, val prefs: TrackingPrefs, val ankiEnabled: Boolean, val target: AnkiTarget) {
     /** Which Anki data these settings ask for; scores and thresholds don't change it. */
     val source: String = buildString {
-        append(profile.lang).append('\n').append(prefs.matureQuery).append('\n').append(prefs.youngQuery).append('\n').append(prefs.allQuery)
+        append(profile.lang).append('\n').append(prefs.matureSearch).append('\n').append(prefs.youngSearch).append('\n').append(prefs.allSearch)
         for ((model, f) in prefs.fields.toSortedMap()) append('\n').append(model).append('\t').append(f.word).append('\t').append(f.context)
         append("\nanki:").append(if (target.connection == AnkiConnection.ANKIDROID) "ankidroid" else target.apiUrl)
         append("\nkeys:").append(KEY_RULE_VERSION)
@@ -261,11 +261,11 @@ class AnkiTracker(
         val keys = keysFor(snap.profile.lang)
         val anki = client.pinned()
         check(ankiSettings.awaitTarget() == snap.target) { "The Anki connection changed" }
-        val matureIds = ids(anki, snap.prefs.matureQuery)
+        val matureIds = ids(anki, snap.prefs.matureSearch)
         val matureSet = matureIds.toSet()
-        val youngIds = ids(anki, snap.prefs.youngQuery).filter { it !in matureSet }
+        val youngIds = ids(anki, snap.prefs.youngSearch).filter { it !in matureSet }
         val youngSet = youngIds.toSet()
-        val newIds = ids(anki, snap.prefs.allQuery).filter { it !in matureSet && it !in youngSet }
+        val newIds = ids(anki, snap.prefs.allSearch).filter { it !in matureSet && it !in youngSet }
         val counts = HashMap<String, WordRecord>()
         val mature = addAll(anki, counts, matureIds, Maturity.MATURE, snap.prefs.fields, keys)
         val young = addAll(anki, counts, youngIds, Maturity.YOUNG, snap.prefs.fields, keys)
