@@ -1,5 +1,7 @@
 package app.vsmobile.ui.mining
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.runtime.saveable.rememberSaveable
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
@@ -119,7 +121,18 @@ fun MiningSheet(vm: MiningViewModel, textScale: Float, freqDisplay: FreqDisplay,
         }
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    // A small card first (word, definition, sentence, +); "Edit" opens the full sheet.
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    if (!expanded) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+            ScaledText(textScale) {
+                Box {
+                    MiningPopupContent(state, vm.request, vm.actions(openWeb, openDeck = { deckDialog = true }), onExpand = { expanded = true })
+                    SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+                }
+            }
+        }
+    } else ModalBottomSheet(onDismissRequest = onDismiss) {
         ScaledText(textScale) {
             Box {
                 MiningSheetContent(state, vm.request, vm.actions(openWeb, openDeck = { deckDialog = true }), freqDisplay)
@@ -207,10 +220,7 @@ fun MiningSheetContent(
         )
 
         if (state.duplicateWarning) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Possible duplicate — add anyway?", color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f))
-                TextButton(onClick = { actions.onAdd(true) }) { Text("Add anyway") }
-            }
+            Text(DUPLICATE_MESSAGE, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("duplicate"))
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Button(onClick = { actions.onAdd(false) }, enabled = !state.adding && state.sentence.isNotBlank(), modifier = Modifier.testTag("add-note")) { Text("Add note") }
@@ -329,5 +339,49 @@ internal fun boldSelection(sentence: String, selection: String): AnnotatedString
         append(sentence.substring(0, at))
         withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(sentence.substring(at, at + selection.length)) }
         append(sentence.substring(at + selection.length))
+    }
+}
+
+/** Shown when Anki already has the note; duplicates are never added. */
+const val DUPLICATE_MESSAGE = "Already in Anki — not added"
+
+/** The small card: word, the first definition, the sentence, and a + that adds the note as it is. */
+@Composable
+fun MiningPopupContent(state: MiningUiState, request: MiningRequest, actions: MiningActions, onExpand: () -> Unit) {
+    androidx.compose.material3.Card(Modifier.fillMaxWidth().testTag("mining-popup")) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    state.word.ifBlank { request.selection },
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.weight(1f).testTag("popup-word"),
+                )
+                TextButton(onClick = onExpand, modifier = Modifier.testTag("popup-edit")) { Text("Edit") }
+                androidx.compose.material3.FilledIconButton(
+                    onClick = { actions.onAdd(false) },
+                    enabled = !state.adding && state.sentence.isNotBlank() && !state.duplicateWarning,
+                    modifier = Modifier.testTag("popup-add"),
+                ) { Text("+", style = MaterialTheme.typography.titleLarge) }
+            }
+            val result = state.group1.getOrNull(state.group1Index)
+            Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
+                if (result == null) {
+                    Text(if (state.group1Loading) "Looking up…" else "No definition", style = MaterialTheme.typography.bodyMedium)
+                } else {
+                    val (text, html) = definitionOf(result, state.def1Edit)
+                    Text(
+                        if (html.isEmpty()) AnnotatedString(text) else AnnotatedString.fromHtml(html),
+                        style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("popup-def"),
+                    )
+                    Text(result.source, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Text(
+                boldSelection(state.sentence, request.selection),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("popup-sentence"),
+            )
+            if (state.duplicateWarning) Text(DUPLICATE_MESSAGE, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        }
     }
 }

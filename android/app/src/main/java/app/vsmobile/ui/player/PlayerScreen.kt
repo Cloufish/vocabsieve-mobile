@@ -1,5 +1,6 @@
 package app.vsmobile.ui.player
 
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -195,6 +196,8 @@ private fun Controls(state: PlayerUiState, loaded: Boolean, hasNext: Boolean, vm
             TextButton(onClick = { showSpeed = true }) { Text(formatSpeed(state.speed)) }
             TextButton(onClick = { showSleep = true }) { Text(sleepLabel(state)) }
             TextButton(onClick = vm::bookmark) { Text("Bookmark") }
+            val loop by vm.loop.collectAsStateWithLifecycle()
+            TextButton(onClick = vm::toggleLoop, enabled = loaded, modifier = Modifier.testTag("loop")) { Text(if (loop != null) "Repeating \u21BB" else "Repeat") }
         }
     }
     if (showSpeed) SpeedDialog(state.speed, onPick = vm::setSpeed, onDismiss = { showSpeed = false })

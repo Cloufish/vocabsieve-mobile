@@ -53,6 +53,9 @@ private class FakeAnki : Transport {
     @Volatile var decks: List<String>? = listOf("Deck", "Global")
     val deckNamesCalls = AtomicInteger()
     @Volatile var canAddError: String? = null
+    /** Ids findNotes answers with; the queries asked are kept. */
+    @Volatile var found: List<Long> = emptyList()
+    val queries: MutableList<String> = Collections.synchronizedList(mutableListOf())
 
     /** Called for each addNote with the sentence; return an error message to answer with an API error. */
     @Volatile var apiError: (String) -> String? = { null }
@@ -74,6 +77,7 @@ private class FakeAnki : Transport {
                 if (err != null) """{"result":null,"error":"$err"}""" else """{"result":${nextId.incrementAndGet()},"error":null}"""
             }
             "deckNames" -> { deckNamesCalls.incrementAndGet(); """{"result":[${decks!!.joinToString(",") { "\"$it\"" }}],"error":null}""" }
+            "findNotes" -> { queries += req["params"]!!.jsonObject["query"]!!.jsonPrimitive.content; """{"result":${found},"error":null}""" }
             "canAddNotes" -> canAddError?.let { """{"result":null,"error":"$it"}""" } ?: """{"result":[$canAdd],"error":null}"""
             else -> error(action)
         }
@@ -347,6 +351,20 @@ class OutboxTest {
         assertEquals("collection is not available", dao.get(a)!!.lastError)
         assertEquals(NoteStatus.SENT, dao.get(b)!!.status)
         assertEquals(1, transport.addBodies.size)
+    }
+
+    @Test fun aNoteForAWordAnkiAlreadyHasIsADuplicate() = run {
+        val ob = outbox()
+        val note = NoteBuilder.build(draft(clip = false), AnkiPrefs(), "Deck", null, null, null, null)
+        assertEquals(true, ob.checkDuplicate(note, "Word"))
+        transport.found = listOf(7L)
+        assertEquals(false, ob.checkDuplicate(note, "Word"))
+        assertTrue(transport.queries.last().startsWith("\"note:"))
+        assertTrue(transport.queries.last().contains("\"Word:"))
+    }
+
+    @Test fun sameWordQueryEscapesWildcardsAndQuotes() {
+        assertEquals("\"note:My \\\"type\\\"\" \"Word:a\\*b\\_c\"", sameWordQuery("My \"type\"", "Word", "a*b_c"))
     }
 
     @Test fun checkDuplicateMapsCanAddNotes() = run {

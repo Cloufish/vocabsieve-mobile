@@ -151,7 +151,7 @@ sealed interface MiningEvent {
 interface MiningOutbox {
     /** [profileId] is the session's profile; the outbox falls back to its deck when Anki lacks [deck]. */
     suspend fun enqueue(draft: NoteDraft, anki: AnkiPrefs, deck: String, allowDuplicate: Boolean, profileId: String?): Long
-    suspend fun checkDuplicate(note: app.vsmobile.anki.NewNote): Boolean?
+    suspend fun checkDuplicate(note: app.vsmobile.anki.NewNote, wordField: String = ""): Boolean?
 }
 
 /** The active profile's language setup, resolved once per sheet session so Group 1, Group 2 and the headword never mix profiles. */
@@ -608,7 +608,7 @@ class MiningViewModel(
         if (!force && conn != Conn.DISABLED) {
             val note = NoteBuilder.build(draft, anki, deck, null, null, null, null)
             val dup = try {
-                deps.outbox.checkDuplicate(note)
+                deps.outbox.checkDuplicate(note, anki.fields.word)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

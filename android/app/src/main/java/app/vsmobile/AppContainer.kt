@@ -24,6 +24,7 @@ import app.vsmobile.dict.local.DictionaryImporter
 import app.vsmobile.dict.local.DictionaryRegistry
 import app.vsmobile.dict.local.ImportManager
 import app.vsmobile.data.BookStateRepository
+import app.vsmobile.library.LibraryCache
 import app.vsmobile.library.LibraryRepository
 import app.vsmobile.mining.Outbox
 import app.vsmobile.playback.PlayerConnection
@@ -123,7 +124,7 @@ class AppContainer(context: Context) {
     }
 
     val httpGet = HttpUrlGet()
-    val libraryRepository = LibraryRepository(appContext, playerSettings, ready::await)
+    val libraryRepository = LibraryRepository(appContext, playerSettings, ready::await, LibraryCache(File(appContext.filesDir, "library-cache.json")))
     val database = Room.databaseBuilder(appContext, AppDatabase::class.java, "vsmobile.db")
         .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
         .build()

@@ -121,7 +121,7 @@ class MiningViewModelTest {
                     enqueued += Enqueued(draft, deck, allowDuplicate, profileId)
                     return 1
                 }
-                override suspend fun checkDuplicate(note: NewNote) = duplicate
+                override suspend fun checkDuplicate(note: NewNote, wordField: String) = duplicate
             },
             bookPrefs = bookPrefs,
             deckNames = { listOf("Global", "Other") },
@@ -760,7 +760,7 @@ class MiningViewModelFixesTest {
                     enqueued += draft
                     return 1
                 }
-                override suspend fun checkDuplicate(note: NewNote) = true
+                override suspend fun checkDuplicate(note: NewNote, wordField: String) = true
             },
             bookPrefs = object : BookPrefsDao {
                 override suspend fun get(bookId: String): BookPrefs? = null

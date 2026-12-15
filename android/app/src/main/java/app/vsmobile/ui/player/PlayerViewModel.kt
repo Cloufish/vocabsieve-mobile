@@ -159,6 +159,28 @@ class PlayerViewModel(
         t.cues.getOrNull(index)?.let { connection.seekTo(it.startMs) }
     }
 
+    private val _loop = MutableStateFlow<app.vsmobile.transcript.Cue?>(null)
+    /** The sentence played over and over, null when not looping. */
+    val loop: StateFlow<app.vsmobile.transcript.Cue?> = _loop
+    private var loopJob: kotlinx.coroutines.Job? = null
+
+    /** Repeats the sentence under the playback position until toggled off or the listener moves away. */
+    fun toggleLoop() {
+        loopJob?.cancel()
+        if (_loop.value != null) { _loop.value = null; return }
+        val cue = (transcript.value as? TranscriptUi.Ready)?.cues?.getOrNull(currentIndex.value) ?: return
+        _loop.value = cue
+        loopJob = viewModelScope.launch {
+            connection.state.collect { s ->
+                when (val step = loopStep(cue, s.positionMs)) {
+                    is LoopStep.Seek -> connection.seekTo(step.ms)
+                    LoopStep.Stop -> { _loop.value = null; loopJob?.cancel() }
+                    LoopStep.Stay -> Unit
+                }
+            }
+        }
+    }
+
     fun bookmark() {
         val cue = (transcript.value as? TranscriptUi.Ready)?.cues?.getOrNull(currentIndex.value)
         connection.bookmark(cue?.text)
