@@ -29,6 +29,7 @@ import app.vsmobile.pron.Pronunciation
 import app.vsmobile.settings.AnkiPrefs
 import app.vsmobile.settings.MiningPrefs
 import app.vsmobile.status.Conn
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -566,10 +567,23 @@ class MiningViewModel(
     }
 
     private suspend fun add(force: Boolean) {
+        // "+" tapped before the dictionaries answered: wait for them (not forever) so the definitions are on the note.
+        withTimeoutOrNull(LOOKUP_WAIT_MS) { lookupJob?.join() }
         cutJob?.join()
         val s = _state.value
         val anki = deps.ankiPrefs()
         val word = s.word.trim().ifEmpty { normalizedSelection }
+        val definition1 = definitionOf(s.group1.getOrNull(s.group1Index), s.def1Edit).second
+        val definition2 = if (s.prefs.group2Enabled) definitionOf(s.group2.getOrNull(s.group2Index), s.def2Edit).second else ""
+        // A card without its definition is no use: a mapped definition field must get one (group 2 only when it is on).
+        val missing = buildList {
+            if (anki.fields.definition.isNotEmpty() && definition1.isBlank()) add(anki.fields.definition)
+            if (s.prefs.group2Enabled && anki.fields.definition2.isNotEmpty() && definition2.isBlank()) add(anki.fields.definition2)
+        }
+        if (missing.isNotEmpty()) {
+            _events.trySend(MiningEvent.Message(noDefinitionMessage(word, missing)))
+            return
+        }
         // A recording that can't be fetched never blocks the note: it is added without it and the reason is told.
         var pronNote: String? = null
         val pron = s.pron.selected?.let { s.pron.items.getOrNull(it) }
@@ -590,8 +604,8 @@ class MiningViewModel(
             bookTitle = request.book.title,
             sentence = NoteBuilder.formatSentence(s.sentence, request.selection, s.prefs.boldWord, s.prefs.capitalizeFirst, request.selectionStart),
             word = word,
-            definition1 = definitionOf(s.group1.getOrNull(s.group1Index), s.def1Edit).second,
-            definition2 = if (s.prefs.group2Enabled) definitionOf(s.group2.getOrNull(s.group2Index), s.def2Edit).second else "",
+            definition1 = definition1,
+            definition2 = definition2,
             clipFile = s.file,
             imageFile = null,
             tags = (
@@ -633,6 +647,13 @@ class MiningViewModel(
         _events.trySend(MiningEvent.Close(if (pronNote != null) "$text — $pronNote" else text, browse))
     }
 }
+
+/** How long "+" waits for dictionary lookups still running before adding without them. */
+const val LOOKUP_WAIT_MS = 15_000L
+
+/** Why "+" added nothing: [fields] are the mapped definition fields that would stay empty. */
+fun noDefinitionMessage(word: String, fields: List<String>): String =
+    "Not added: no definition found for \"$word\" (${fields.joinToString(", ")}). Try another dictionary or type one in Edit."
 
 const val DECK_MISSING_MESSAGE = "Deck not found in Anki — using global deck until it exists"
 

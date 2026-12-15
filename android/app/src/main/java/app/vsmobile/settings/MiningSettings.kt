@@ -20,7 +20,8 @@ data class MiningPrefs(
     val group2: List<String> = listOf("Google Translate"),
     val group2Enabled: Boolean = true,
     val lemmaPolicy: LemmaPolicy = LemmaPolicy.LEMMA_FIRST,
-    val lingvaUrl: String = "https://lingva.lunar.icu",
+    /** A Lingva server for Google Translate lookups; "" asks Google directly (no public Lingva server works now). */
+    val lingvaUrl: String = "",
     val boldWord: Boolean = true,
     val capitalizeFirst: Boolean = false,
     val clipPaddingMs: Int = 100,
@@ -74,7 +75,8 @@ class MiningSettings(private val dataStore: DataStore<Preferences>) {
             group2 = p[group2Key(id)]?.let(::splitList) ?: d.group2,
             group2Enabled = p[group2EnabledKey(id)] ?: d.group2Enabled,
             lemmaPolicy = p[lemmaPolicyKey(id)]?.let { n -> LemmaPolicy.entries.firstOrNull { it.name == n } } ?: d.lemmaPolicy,
-            lingvaUrl = p[lingvaUrlKey(id)] ?: d.lingvaUrl,
+            // The old default server is gone: an install that still has it stored asks Google directly.
+            lingvaUrl = p[lingvaUrlKey(id)]?.takeUnless { it == DEAD_LINGVA_URL } ?: d.lingvaUrl,
             boldWord = p[boldWordKey(id)] ?: d.boldWord,
             capitalizeFirst = p[capitalizeFirstKey(id)] ?: d.capitalizeFirst,
             clipPaddingMs = p[clipPaddingKey(id)] ?: d.clipPaddingMs,
@@ -134,7 +136,7 @@ class MiningSettings(private val dataStore: DataStore<Preferences>) {
     }
     suspend fun setGroup2Enabled(b: Boolean) = set(::group2EnabledKey, b)
     suspend fun setLemmaPolicy(p: LemmaPolicy) = set(::lemmaPolicyKey, p.name)
-    suspend fun setLingvaUrl(s: String) = set(::lingvaUrlKey, s.trim().trimEnd('/').ifEmpty { MiningPrefs().lingvaUrl })
+    suspend fun setLingvaUrl(s: String) = set(::lingvaUrlKey, s.trim().trimEnd('/'))
     suspend fun setBoldWord(b: Boolean) = set(::boldWordKey, b)
     suspend fun setCapitalizeFirst(b: Boolean) = set(::capitalizeFirstKey, b)
     suspend fun setClipPaddingMs(n: Int) = set(::clipPaddingKey, n)
@@ -151,3 +153,6 @@ class MiningSettings(private val dataStore: DataStore<Preferences>) {
 
     private fun splitList(s: String): List<String> = s.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
 }
+
+/** The default Lingva server until 0.9.9; it no longer answers. */
+internal const val DEAD_LINGVA_URL = "https://lingva.lunar.icu"

@@ -40,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
@@ -322,6 +323,8 @@ private fun DefinitionPanel(
             Text(
                 if (html.isEmpty()) AnnotatedString(text) else AnnotatedString.fromHtml(html),
                 style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("$tag-text"),
+                // No definition (not found, not installed, unavailable): red, since "+" will refuse to add.
+                color = if (html.isEmpty() && edit == null) MaterialTheme.colorScheme.error else Color.Unspecified,
             )
             if (allowEdit) TextButton(onClick = { editing = true }) { Text("Edit") }
         }
@@ -375,12 +378,17 @@ fun MiningPopupContent(state: MiningUiState, request: MiningRequest, actions: Mi
             val result = state.group1.getOrNull(state.group1Index)
             Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
                 if (result == null) {
-                    Text(if (state.group1Loading) "Looking up…" else "No definition", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        if (state.group1Loading) "Looking up…" else "No definition",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (state.group1Loading) Color.Unspecified else MaterialTheme.colorScheme.error,
+                    )
                 } else {
                     val (text, html) = definitionOf(result, state.def1Edit)
                     Text(
                         if (html.isEmpty()) AnnotatedString(text) else AnnotatedString.fromHtml(html),
                         style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("popup-def"),
+                        color = if (html.isEmpty() && state.def1Edit == null) MaterialTheme.colorScheme.error else Color.Unspecified,
                     )
                     Text(result.source, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }

@@ -65,10 +65,15 @@ class MiningSettingsTest {
         assertEquals(false, p.boldWord)
     }
 
-    @Test fun blankLingvaUrlStoresDefault() = runTest {
+    @Test fun theOldDeadDefaultServerReadsAsGoogleDirectly() = runTest {
+        settings.setLingvaUrl(DEAD_LINGVA_URL)
+        assertEquals("", settings.prefs.first().lingvaUrl)
+    }
+
+    @Test fun blankLingvaUrlMeansGoogleDirectly() = runTest {
         settings.setLingvaUrl("https://x.example")
         settings.setLingvaUrl("  /")
-        assertEquals("https://lingva.lunar.icu", settings.prefs.first().lingvaUrl)
+        assertEquals("", settings.prefs.first().lingvaUrl)
     }
 
     @Test fun updateGroupsIsAtomic() = runTest {
@@ -86,7 +91,7 @@ class MiningSettingsTest {
         assertEquals("https://de.example", settings.prefs.first().lingvaUrl)
         val fr = profiles.create("French", "fr")
         profiles.switchTo(fr.id)
-        assertEquals("https://lingva.lunar.icu", settings.prefs.first().lingvaUrl)
+        assertEquals("", settings.prefs.first().lingvaUrl)
         settings.setClipPaddingMs(300)
         settings.updateGroups { g1, g2 -> g2 to g1 }
         assertEquals(listOf("Google Translate"), settings.prefs.first().group1)
