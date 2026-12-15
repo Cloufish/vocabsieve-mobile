@@ -375,22 +375,11 @@ fun MiningPopupContent(state: MiningUiState, request: MiningRequest, actions: Mi
                     modifier = Modifier.testTag("popup-add"),
                 ) { Text("+", style = MaterialTheme.typography.titleLarge) }
             }
-            val result = state.group1.getOrNull(state.group1Index)
-            Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
-                if (result == null) {
-                    Text(
-                        if (state.group1Loading) "Looking up…" else "No definition",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (state.group1Loading) Color.Unspecified else MaterialTheme.colorScheme.error,
-                    )
-                } else {
-                    val (text, html) = definitionOf(result, state.def1Edit)
-                    Text(
-                        if (html.isEmpty()) AnnotatedString(text) else AnnotatedString.fromHtml(html),
-                        style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("popup-def"),
-                        color = if (html.isEmpty() && state.def1Edit == null) MaterialTheme.colorScheme.error else Color.Unspecified,
-                    )
-                    Text(result.source, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                PopupDefinition(state.group1.getOrNull(state.group1Index), state.def1Edit, state.group1Loading, "popup-def")
+                // Group 2 (often a translation) goes on the card too, so it is shown as well.
+                if (state.prefs.group2Enabled) {
+                    PopupDefinition(state.group2.getOrNull(state.group2Index), state.def2Edit, state.group2Loading, "popup-def2")
                 }
             }
             Text(
@@ -400,5 +389,28 @@ fun MiningPopupContent(state: MiningUiState, request: MiningRequest, actions: Mi
             )
             if (state.duplicateWarning) Text(DUPLICATE_MESSAGE, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         }
+    }
+}
+
+/** One group's definition in the popup: red when there is none, since "+" then refuses to add. */
+@Composable
+private fun PopupDefinition(result: LookupResult?, edit: String?, loading: Boolean, tag: String) {
+    if (result == null) {
+        Text(
+            if (loading) "Looking up…" else "No definition",
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (loading) Color.Unspecified else MaterialTheme.colorScheme.error,
+            modifier = Modifier.testTag(tag),
+        )
+        return
+    }
+    Column {
+        val (text, html) = definitionOf(result, edit)
+        Text(
+            if (html.isEmpty()) AnnotatedString(text) else AnnotatedString.fromHtml(html),
+            style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag(tag),
+            color = if (html.isEmpty() && edit == null) MaterialTheme.colorScheme.error else Color.Unspecified,
+        )
+        Text(result.source, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

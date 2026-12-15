@@ -114,6 +114,19 @@ class MiningSheetTest {
         assertTrue(expanded)
     }
 
+    @Test fun thePopupShowsGroup2TooAndAFailedOneInRed() {
+        rule.setContent {
+            MiningPopupContent(
+                MiningUiState(
+                    sentence = "Er lief.", word = "laufen", group1 = found, group1Loading = false, group2Loading = false,
+                    group2 = listOf(app.vsmobile.dict.LookupResult.Unavailable("Google Translate", "HTTP 429")),
+                ),
+                request(), MiningActions(), onExpand = {},
+            )
+        }
+        rule.onNodeWithTag("popup-def2").assertTextEquals("Google Translate unavailable: HTTP 429")
+    }
+
     @Test fun thePopupCannotAddADuplicate() {
         rule.setContent {
             MiningPopupContent(MiningUiState(sentence = "Er lief.", word = "laufen", duplicateWarning = true), request(), MiningActions(), onExpand = {})
