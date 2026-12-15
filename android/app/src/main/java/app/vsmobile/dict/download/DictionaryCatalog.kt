@@ -39,7 +39,8 @@ private const val MAX_LISTING_BYTES = 8L * 1024 * 1024
 
 /** Lists free dictionaries for a language pair: Wiktionary-based Yomitan files and FreeDict StarDict files. */
 class DictionaryCatalog(private val http: HttpStream) {
-    suspend fun find(lang: String, translateTo: String): CatalogResult = coroutineScope {
+    // The listings are read as they arrive, so the whole query runs off the main thread.
+    suspend fun find(lang: String, translateTo: String): CatalogResult = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val pairs = listOf(lang to translateTo, lang to lang).distinct()
         val wty = pairs.map { (s, t) -> async { attempt(WTY_SOURCE) { parseWty(get("$WTY_TREE/$s/$t"), s, t) } } }
         val freeDict = async { attempt(FREEDICT_SOURCE) { parseFreeDict(get(FREEDICT_DB), iso3(lang), iso3(translateTo)) } }
