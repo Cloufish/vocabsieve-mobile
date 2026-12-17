@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.material3.Text
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -75,6 +76,7 @@ class MiningActions(
     val onClear: () -> Unit = {},
     val onPlayPron: (Int) -> Unit = {},
     val onNoPron: () -> Unit = {},
+    val onDeleteExisting: () -> Unit = {},
 )
 
 private fun MiningViewModel.actions(openWeb: () -> Unit, openDeck: () -> Unit) = MiningActions(
@@ -83,7 +85,7 @@ private fun MiningViewModel.actions(openWeb: () -> Unit, openDeck: () -> Unit) =
     onNudgeStart = ::nudgeStart, onNudgeEnd = ::nudgeEnd, onPlay = ::playClip,
     onTags = ::setTags, onDeck = openDeck,
     onAdd = ::addNote, onViewLast = ::viewLastNote, onClear = ::clear,
-    onPlayPron = ::playPronunciation, onNoPron = ::selectNoPronunciation,
+    onPlayPron = ::playPronunciation, onNoPron = ::selectNoPronunciation, onDeleteExisting = ::deleteExisting,
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -230,7 +232,7 @@ fun MiningSheetContent(
         )
 
         if (state.duplicateWarning) {
-            Text(DUPLICATE_MESSAGE, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("duplicate"))
+            DuplicateNotice(state.word, state.deleting, actions.onDeleteExisting, Modifier.testTag("duplicate"))
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Button(onClick = { actions.onAdd(false) }, enabled = !state.adding && state.sentence.isNotBlank(), modifier = Modifier.testTag("add-note")) { Text("Add note") }
@@ -387,7 +389,7 @@ fun MiningPopupContent(state: MiningUiState, request: MiningRequest, actions: Mi
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.testTag("popup-sentence"),
             )
-            if (state.duplicateWarning) Text(DUPLICATE_MESSAGE, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            if (state.duplicateWarning) DuplicateNotice(state.word, state.deleting, actions.onDeleteExisting)
         }
     }
 }
@@ -412,5 +414,28 @@ private fun PopupDefinition(result: LookupResult?, edit: String?, loading: Boole
             color = if (html.isEmpty() && edit == null) MaterialTheme.colorScheme.error else Color.Unspecified,
         )
         Text(result.source, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** "Already in Anki", with a way to delete that note (after a confirmation) so the word can be added afresh. */
+@Composable
+private fun DuplicateNotice(word: String, deleting: Boolean, onDelete: () -> Unit, modifier: Modifier = Modifier) {
+    var confirm by remember { mutableStateOf(false) }
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Text(DUPLICATE_MESSAGE, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+        TextButton(onClick = { confirm = true }, enabled = !deleting, modifier = Modifier.testTag("delete-existing")) { Text("Delete from Anki") }
+    }
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("Delete from Anki?") },
+            text = { Text("The Anki note for \"$word\" and its cards, with their review history, will be deleted.") },
+            confirmButton = {
+                TextButton(onClick = { confirm = false; onDelete() }, modifier = Modifier.testTag("delete-confirm")) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
+        )
     }
 }

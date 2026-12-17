@@ -132,6 +132,13 @@ class AnkiDroidClient(
         id
     }
 
+    override suspend fun deleteNotes(ids: List<Long>): Result<Unit> = call(timeoutMs = null) { p ->
+        for (id in ids) {
+            val n = p.delete(Uri.withAppendedPath(Note.CONTENT_URI, id.toString()), null, null)
+            if (n < 1) throw AnkiError.Api("AnkiDroid didn't delete note $id")
+        }
+    }
+
     override suspend fun guiBrowse(query: String): Result<Unit> = withContext(dispatcher) {
         if (!isInstalled()) return@withContext Result.failure(problem(AnkiProblem.NOT_INSTALLED))
         val uri = Uri.Builder().scheme("anki").authority("x-callback-url").appendPath("browser").appendQueryParameter("search", query).build()

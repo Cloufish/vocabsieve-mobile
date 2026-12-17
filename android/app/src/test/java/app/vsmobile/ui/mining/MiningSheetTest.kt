@@ -127,6 +127,20 @@ class MiningSheetTest {
         rule.onNodeWithTag("popup-def2").assertTextEquals("Google Translate unavailable: HTTP 429")
     }
 
+    @Test fun aDuplicateCanBeDeletedFromAnkiAfterConfirming() {
+        var deletes = 0
+        rule.setContent {
+            MiningPopupContent(
+                MiningUiState(sentence = "Er lief.", word = "laufen", group1 = found, group1Loading = false, duplicateWarning = true),
+                request(), MiningActions(onDeleteExisting = { deletes++ }), onExpand = {},
+            )
+        }
+        rule.onNodeWithTag("delete-existing").performClick()
+        assertEquals(0, deletes) // asks first
+        rule.onNodeWithTag("delete-confirm").performClick()
+        assertEquals(1, deletes)
+    }
+
     @Test fun thePopupCannotAddADuplicate() {
         rule.setContent {
             MiningPopupContent(MiningUiState(sentence = "Er lief.", word = "laufen", duplicateWarning = true), request(), MiningActions(), onExpand = {})

@@ -124,6 +124,14 @@ class Outbox(
      * True when [note] may be added, false when Anki already has it (by its first field, or a note of the same type
      * whose [wordField] holds the same word), null when Anki can't be asked.
      */
+    /** Deletes the notes of [model] whose [wordField] holds [word] (as stored, HTML-escaped); returns how many. */
+    suspend fun deleteSameWord(model: String, wordField: String, word: String): Result<Int> {
+        if (wordField.isEmpty() || word.isBlank()) return Result.success(0)
+        val ids = client.findNotes(sameWordQuery(model, wordField, word.trim())).getOrElse { return Result.failure(it) }
+        if (ids.isEmpty()) return Result.success(0)
+        return client.deleteNotes(ids).map { ids.size }
+    }
+
     suspend fun checkDuplicate(note: NewNote, wordField: String = ""): Boolean? {
         val canAdd = client.canAddNotes(listOf(note)).getOrNull()?.firstOrNull() ?: return null
         if (!canAdd) return false

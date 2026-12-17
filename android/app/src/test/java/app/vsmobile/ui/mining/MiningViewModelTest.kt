@@ -66,6 +66,8 @@ class MiningViewModelTest {
     private var enqueueFailure: Exception? = null
     private var conn = Conn.CONNECTED
     private var lookupDelayMs = 0L
+    private val deletedWords = mutableListOf<String>()
+    private var deleteResult: Result<Int> = Result.success(1)
     private var miningPrefs = MiningPrefs()
     private var processingCfg = MiningProcessing()
     private var headword: String? = "laufen"
@@ -125,6 +127,7 @@ class MiningViewModelTest {
                     return 1
                 }
                 override suspend fun checkDuplicate(note: NewNote, wordField: String) = duplicate
+                override suspend fun deleteSameWord(model: String, wordField: String, word: String): Result<Int> { deletedWords += word; return deleteResult }
             },
             bookPrefs = bookPrefs,
             deckNames = { listOf("Global", "Other") },
@@ -256,6 +259,33 @@ class MiningViewModelTest {
         advanceUntilIdle()
         assertEquals(400L to 2600L, cuts.last())
         assertNotNull(vm.state.value.file)
+    }
+
+    @Test fun deletingTheExistingNoteClearsTheDuplicateWarning() = runTest {
+        duplicate = false
+        val vm = vm()
+        advanceUntilIdle()
+        vm.addNote()
+        advanceUntilIdle()
+        assertTrue(vm.state.value.duplicateWarning)
+        vm.deleteExisting()
+        advanceUntilIdle()
+        assertEquals(listOf("laufen"), deletedWords)
+        assertFalse(vm.state.value.duplicateWarning)
+        assertEquals(MiningEvent.Message("Deleted \"laufen\" from Anki"), vm.events.first())
+    }
+
+    @Test fun aFailedDeleteKeepsTheWarningAndSaysWhy() = runTest {
+        duplicate = false
+        deleteResult = Result.failure(java.io.IOException("AnkiDroid is busy"))
+        val vm = vm()
+        advanceUntilIdle()
+        vm.addNote()
+        advanceUntilIdle()
+        vm.deleteExisting()
+        advanceUntilIdle()
+        assertTrue(vm.state.value.duplicateWarning)
+        assertEquals(MiningEvent.Message("Couldn't delete: AnkiDroid is busy"), vm.events.first())
     }
 
     @Test fun noDefinitionMeansNoNote() = runTest {

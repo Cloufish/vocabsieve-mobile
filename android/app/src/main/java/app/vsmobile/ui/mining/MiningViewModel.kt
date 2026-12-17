@@ -131,6 +131,8 @@ data class MiningUiState(
     val freqRank: Int? = null,
     val pron: PronState = PronState(),
     val duplicateWarning: Boolean = false,
+    /** A "Delete from Anki" is running. */
+    val deleting: Boolean = false,
     val adding: Boolean = false,
 ) {
     val deck: String get() = resolveDeck(globalDeck, deckOverride)
@@ -154,6 +156,8 @@ interface MiningOutbox {
     /** [profileId] is the session's profile; the outbox falls back to its deck when Anki lacks [deck]. */
     suspend fun enqueue(draft: NoteDraft, anki: AnkiPrefs, deck: String, allowDuplicate: Boolean, profileId: String?): Long
     suspend fun checkDuplicate(note: app.vsmobile.anki.NewNote, wordField: String = ""): Boolean?
+    /** Deletes the notes of [model] whose [wordField] holds [word]; how many. */
+    suspend fun deleteSameWord(model: String, wordField: String, word: String): Result<Int> = Result.success(0)
 }
 
 /** The active profile's language setup, resolved once per sheet session so Group 1, Group 2 and the headword never mix profiles. */
@@ -532,6 +536,35 @@ class MiningViewModel(
             cutJob?.cancelAndJoin()
             withContext(deps.io) { deps.clipFile.delete() }
             _events.trySend(MiningEvent.Close(null))
+        }
+    }
+
+    /** Deletes the Anki note(s) for this word (same note type, same Word field), so that it can be added again. */
+    fun deleteExisting() {
+        if (_state.value.deleting) return
+        _state.update { it.copy(deleting = true) }
+        viewModelScope.launch {
+            val anki = deps.ankiPrefs()
+            val word = _state.value.word.trim().ifEmpty { normalizedSelection }
+            val r = try {
+                deps.outbox.deleteSameWord(anki.noteType, anki.fields.word, app.vsmobile.dict.escapeHtml(word))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+            val msg = r.fold(
+                onSuccess = { n ->
+                    if (n == 0) "No note for \"$word\" found in Anki"
+                    else {
+                        _state.update { it.copy(duplicateWarning = false) }
+                        if (n == 1) "Deleted \"$word\" from Anki" else "Deleted $n notes for \"$word\" from Anki"
+                    }
+                },
+                onFailure = { "Couldn't delete: ${it.message ?: it.javaClass.simpleName}" },
+            )
+            _state.update { it.copy(deleting = false) }
+            _events.trySend(MiningEvent.Message(msg))
         }
     }
 
