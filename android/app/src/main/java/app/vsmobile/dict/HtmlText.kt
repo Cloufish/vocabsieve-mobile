@@ -16,6 +16,8 @@ private val LATIN1_LOWER = mapOf(
 
 private val NAMED: Map<String, String> = mapOf(
     "amp" to "&", "lt" to "<", "gt" to ">", "quot" to "\"", "apos" to "'", "nbsp" to " ", "szlig" to "ß", "yuml" to "ÿ",
+    // Ligatures and letters whose capital name isn't just capitalised ("AElig", not "Aelig").
+    "AElig" to "Æ", "oelig" to "œ", "OElig" to "Œ", "eth" to "ð", "ETH" to "Ð", "thorn" to "þ", "THORN" to "Þ", "Yuml" to "Ÿ",
 ) + LATIN1_LOWER.mapValues { it.value.toString() } +
     LATIN1_LOWER.entries.associate { (k, v) -> k.replaceFirstChar { it.uppercaseChar() } to v.uppercaseChar().toString() }
 

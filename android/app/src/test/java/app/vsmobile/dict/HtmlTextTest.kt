@@ -35,4 +35,8 @@ class HtmlTextTest {
     @Test fun unknownEntitiesStayAsTheyWere() {
         assertEquals("&bogus; &amp", htmlToPlain("&bogus; &amp"))
     }
+
+    @Test fun ligatureCapitalsAreDecoded() {
+        assertEquals("Æsop Œuvre œil þorn Ÿ", htmlToPlain("&AElig;sop &OElig;uvre &oelig;il &thorn;orn &Yuml;"))
+    }
 }

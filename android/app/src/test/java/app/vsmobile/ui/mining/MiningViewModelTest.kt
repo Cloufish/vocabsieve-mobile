@@ -288,6 +288,14 @@ class MiningViewModelTest {
         assertEquals(MiningEvent.Message("Couldn't delete: AnkiDroid is busy"), vm.events.first())
     }
 
+    @Test fun anEmptyGroup1FallsBackToWiktionary() = runTest {
+        miningPrefs = MiningPrefs(group1 = emptyList())
+        val vm = vm()
+        advanceUntilIdle()
+        assertEquals(GROUP1_FALLBACK_NOTICE, vm.state.value.group1Notice)
+        assertEquals(WIKTIONARY_SOURCE, vm.state.value.group1.single().source)
+    }
+
     @Test fun noDefinitionMeansNoNote() = runTest {
         headword = null // the dictionary has no entry
         val vm = vm()

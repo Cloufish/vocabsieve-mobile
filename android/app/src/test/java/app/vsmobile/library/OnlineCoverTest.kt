@@ -68,4 +68,11 @@ class OnlineCoverTest {
         http.fail = false
         assertEquals(500, onlineCover("Der Marsianer", tmp.root, "k", http)!!.length())
     }
+
+    @Test fun aBookInACollectionIsSearchedWithTheCollectionNameFirst() {
+        assertEquals(listOf("Die Tribute von Panem Band 1", "Band 1"), coverQueries("Band 1", "Die Tribute von Panem"))
+        // The title already names the series: one search.
+        assertEquals(listOf("Harry Potter 1"), coverQueries("Harry Potter 1", "Harry Potter"))
+        assertEquals(listOf("Der Marsianer"), coverQueries("Der Marsianer", null))
+    }
 }

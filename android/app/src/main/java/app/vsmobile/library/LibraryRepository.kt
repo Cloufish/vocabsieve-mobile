@@ -71,7 +71,13 @@ class LibraryRepository(
                 } else null
                 if (node != null) nodes += node else lost += root
             }
-            val found = scanLibrary(nodes)
+            val found = try {
+                scanLibrary(nodes)
+            } catch (e: Exception) {
+                // Never leave the library on its spinner: show what there is (or the empty state) and let the error out.
+                if (generation.get() == started) _loaded.value = true
+                throw e
+            }
             if (generation.get() != started) return@withContext // superseded by a clearing rescan, which scans next
             _books.value = found
             _missingRoots.value = lost

@@ -522,7 +522,7 @@ private fun Cover(book: Book, downloadCovers: Boolean) {
             ?: book.chapters.firstOrNull()?.let { ch ->
                 embeddedCover(context, Uri.parse(ch.mp3Uri), context.cacheDir, book.id)?.let(Uri::fromFile)
             }
-            ?: (if (downloadCovers) onlineCover(book.title, context.cacheDir, book.id)?.let(Uri::fromFile) else null)
+            ?: (if (downloadCovers) onlineCover(book.title, context.cacheDir, book.id, series = book.collection?.name)?.let(Uri::fromFile) else null)
             ?: return@produceState
         value = withContext(Dispatchers.IO) { loadThumbnail(context, uri, 240) }
     }

@@ -416,7 +416,8 @@ class MiningViewModel(
                 var names = prefs.group1
                 var results = lookupSafe(names, word, tokens, prefs.lemmaPolicy, useLemma)
                 var notice: String? = null
-                if (results.isNotEmpty() && results.all { it is LookupResult.NotInstalled }) {
+                // Nothing set up (no names, or none installed): Wiktionary stands in.
+                if (results.all { it is LookupResult.NotInstalled }) {
                     notice = GROUP1_FALLBACK_NOTICE
                     names = listOf(WIKTIONARY_SOURCE)
                     results = lookupSafe(names, word, tokens, prefs.lemmaPolicy, useLemma)
