@@ -221,7 +221,8 @@ fun AppNav(container: AppContainer) {
         NavHost(nav, startDestination = "library", modifier = Modifier.padding(padding)) {
             composable("library") {
                 val vm: LibraryViewModel = viewModel(factory = libraryFactory)
-                LibraryScreen(vm, onOpenBook = { book -> nav.navigate("player/${Uri.encode(book.id)}") }, onMessage = showMessage)
+                val listened by container.listeningStats.todayMs.collectAsStateWithLifecycle(0L)
+                LibraryScreen(vm, onOpenBook = { book -> nav.navigate("player/${Uri.encode(book.id)}") }, onMessage = showMessage, listenedTodayMs = listened)
             }
             composable(PLAYER_ROUTE, arguments = listOf(navArgument("bookId") { type = NavType.StringType })) { entry ->
                 val bookId = entry.arguments?.getString("bookId").orEmpty()

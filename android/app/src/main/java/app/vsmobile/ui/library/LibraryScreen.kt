@@ -92,6 +92,8 @@ fun LibraryScreen(
     onMessage: (String) -> Unit,
     /** The tab shown when the library opens: books in progress, unless a test asks otherwise. */
     initialTab: LibraryTab = LibraryTab.STARTED,
+    /** Time listened today, shown above the tabs; null hides it. */
+    listenedTodayMs: Long? = null,
     modifier: Modifier = Modifier,
 ) {
     val books by viewModel.books.collectAsStateWithLifecycle()
@@ -164,6 +166,13 @@ fun LibraryScreen(
                 onUnfavourite = { viewModel.favouriteSelected(false) },
             )
         } else if (open == null && loaded && books.isNotEmpty()) {
+            if (listenedTodayMs != null) {
+                Text(
+                    "Listened today: ${app.vsmobile.stats.formatListened(listenedTodayMs)}",
+                    style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("listened-today"),
+                )
+            }
             PrimaryScrollableTabRow(selectedTabIndex = tab.ordinal, edgePadding = 8.dp) {
                 LibraryTab.entries.forEach { t ->
                     Tab(

@@ -146,6 +146,7 @@ class AppContainer(context: Context) {
     val bookStateRepository = BookStateRepository(database)
     val trackingSettings = TrackingSettings(dataStore)
     val trackingStore = TrackingStore(database) { LocalDate.now().toEpochDay() }
+    val listeningStats = app.vsmobile.stats.ListeningStats(dataStore) { LocalDate.now().toEpochDay() }
     val cognates = Cognates { appContext.assets.open(it) }
 
     suspend fun wordKeysFor(lang: String): WordKeys = WordKeys(languageInfo(lang), lemmatizers.forLanguage(lang))
