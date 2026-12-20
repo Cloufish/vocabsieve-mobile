@@ -243,12 +243,15 @@ class LocalResourcesViewModelGroupsTest {
         val v = LocalResourcesViewModel(vm.manager, dao, BUILT_IN_NAMES, activeLang = { "fr" })
         assertEquals(listOf("French", "Installed", "Old"), v.shownDictionaries.first().map { it.name }.sorted())
         assertEquals(1, v.otherLanguageDictionaries.first())
-        v.launchSetLanguage(v.shownDictionaries.first().single { it.id == old })
+        v.launchSetLanguage(v.shownDictionaries.first().single { it.id == old }, only = true)
         withTimeout(5_000) { while (dao.getByName("Old")?.lang != "fr") delay(10) }
         val german = LocalResourcesViewModel(vm.manager, dao, BUILT_IN_NAMES, activeLang = { "de" })
         assertEquals(listOf("German", "Installed"), german.shownDictionaries.first().map { it.name }.sorted())
         assertEquals(2, german.otherLanguageDictionaries.first())
         assertEquals(listOf("French", "Installed", "Old"), app.vsmobile.dict.local.dictionaryNamesFor(dao.observeComplete().first(), "fr").sorted())
+        v.launchSetLanguage(dao.getByName("Old")!!, only = false)
+        withTimeout(5_000) { while (dao.getByName("Old")?.lang != null) delay(10) }
+        assertEquals(listOf("German", "Installed", "Old"), german.shownDictionaries.first().map { it.name }.sorted())
     }
 
     @Test fun freqListsOfOtherLanguagesAreHidden() = runBlocking<Unit> {

@@ -122,7 +122,8 @@ class LocalResourcesViewModel(
     val otherLanguageDictionaries: Flow<Int> = installed.map { all -> val l = activeLang(); all.count { it.lang != null && it.lang != l } }
 
     /** Files a dictionary of unknown language under the active profile's language. */
-    fun launchSetLanguage(d: DictionaryEntity) { viewModelScope.launch { dao.setLang(d.id, activeLang()) } }
+    /** [only]: show [d] only in profiles of the active language; otherwise in every profile. */
+    fun launchSetLanguage(d: DictionaryEntity, only: Boolean) { viewModelScope.launch { dao.setLang(d.id, if (only) activeLang() else null) } }
 
     /** True while freed space is being given back to the file system. */
     val freeingSpace: StateFlow<Boolean> get() = manager.compactor.busy

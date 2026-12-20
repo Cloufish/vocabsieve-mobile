@@ -11,9 +11,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -107,9 +110,14 @@ fun LocalResourcesScreen(vm: LocalResourcesViewModel, languageName: String, modi
                 Column(Modifier.weight(1f)) {
                     Text(d.name)
                     Text("${d.format} · ${d.entryCount} entries", style = MaterialTheme.typography.bodySmall)
-                    if (d.lang == null) Text("Shown for every language", style = MaterialTheme.typography.bodySmall)
+                    Row(
+                        Modifier.toggleable(value = d.lang != null, role = Role.Checkbox, onValueChange = { vm.launchSetLanguage(d, only = it) }).testTag("only-lang-${d.name}"),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(checked = d.lang != null, onCheckedChange = null)
+                        Text("Only $languageName", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 8.dp))
+                    }
                 }
-                if (d.lang == null) TextButton(onClick = { vm.launchSetLanguage(d) }, modifier = Modifier.testTag("set-lang-${d.name}")) { Text("Only $languageName") }
                 TextButton(onClick = { vm.requestDelete(d) }, modifier = Modifier.testTag("delete-${d.name}")) { Text("Delete") }
             }
         }
