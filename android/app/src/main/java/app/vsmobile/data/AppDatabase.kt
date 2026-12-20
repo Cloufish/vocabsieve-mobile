@@ -36,7 +36,7 @@ data class Bookmark(
     entities = [BookState::class, Bookmark::class, NoteEntity::class, BookPrefs::class, DictionaryEntity::class, DictEntryEntity::class, FreqList::class, FreqWord::class,
         SeenWord::class, SeenCue::class, LookupRow::class, AnkiWord::class, AnkiRefresh::class, Favourite::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = true,
 )
 @TypeConverters(NoteStatusConverters::class)
@@ -136,5 +136,12 @@ val MIGRATION_7_8 = object : Migration(7, 8) {
         db.execSQL("ALTER TABLE `anki_words` ADD COLUMN `newTgt` INTEGER NOT NULL DEFAULT 0")
         db.execSQL("ALTER TABLE `anki_words` ADD COLUMN `newCtx` INTEGER NOT NULL DEFAULT 0")
         db.execSQL("ALTER TABLE `anki_refresh` ADD COLUMN `newNotes` INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+/** Dictionaries remember the language they were imported for (null: unknown, from before). */
+val MIGRATION_8_9 = object : Migration(8, 9) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `dictionaries` ADD COLUMN `lang` TEXT")
     }
 }

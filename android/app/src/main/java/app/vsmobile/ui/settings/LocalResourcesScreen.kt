@@ -54,7 +54,8 @@ fun LocalResourcesScreen(vm: LocalResourcesViewModel, languageName: String, modi
     // Openers outlive the screen (imports run in the app scope), so they must not hold the Activity.
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
-    val installed by vm.installed.collectAsStateWithLifecycle(initialValue = emptyList())
+    val installed by vm.shownDictionaries.collectAsStateWithLifecycle(initialValue = emptyList())
+    val hiddenCount by vm.otherLanguageDictionaries.collectAsStateWithLifecycle(initialValue = 0)
     val jobs by vm.manager.jobs.collectAsStateWithLifecycle()
     val dialog by vm.dialog.collectAsStateWithLifecycle()
     val deletePrompt by vm.deletePrompt.collectAsStateWithLifecycle()
@@ -98,12 +99,17 @@ fun LocalResourcesScreen(vm: LocalResourcesViewModel, languageName: String, modi
         Text("Installed dictionaries", style = MaterialTheme.typography.titleMedium)
         if (freeing) Text("Freeing space\u2026", style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("freeing-space"))
         if (installed.isEmpty()) Text("None yet", style = MaterialTheme.typography.bodySmall)
+        if (hiddenCount > 0) Text(
+            if (hiddenCount == 1) "1 dictionary for another language is hidden" else "$hiddenCount dictionaries for other languages are hidden",
+            style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("hidden-dicts"))
         installed.forEach { d ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(d.name)
                     Text("${d.format} · ${d.entryCount} entries", style = MaterialTheme.typography.bodySmall)
+                    if (d.lang == null) Text("Shown for every language", style = MaterialTheme.typography.bodySmall)
                 }
+                if (d.lang == null) TextButton(onClick = { vm.launchSetLanguage(d) }, modifier = Modifier.testTag("set-lang-${d.name}")) { Text("Only $languageName") }
                 TextButton(onClick = { vm.requestDelete(d) }, modifier = Modifier.testTag("delete-${d.name}")) { Text("Delete") }
             }
         }

@@ -235,4 +235,35 @@ class LocalResourcesViewModelGroupsTest {
         runBlocking { v.confirmDelete() }
         assertEquals(listOf("VACUUM"), seen)
     }
+
+    @Test fun dictionariesOfOtherLanguagesAreHiddenAndUntaggedOnesCanBeTagged() = runBlocking<Unit> {
+        val dao = db.dictDao()
+        fun d(name: String, lang: String?) = app.vsmobile.data.DictionaryEntity(name = name, format = "Wty", entryCount = 1, importedAt = 1, complete = true, lang = lang)
+        dao.insertDictionary(d("German", "de")); dao.insertDictionary(d("French", "fr")); val old = dao.insertDictionary(d("Old", null))
+        val v = LocalResourcesViewModel(vm.manager, dao, BUILT_IN_NAMES, activeLang = { "fr" })
+        assertEquals(listOf("French", "Installed", "Old"), v.shownDictionaries.first().map { it.name }.sorted())
+        assertEquals(1, v.otherLanguageDictionaries.first())
+        v.launchSetLanguage(v.shownDictionaries.first().single { it.id == old })
+        withTimeout(5_000) { while (dao.getByName("Old")?.lang != "fr") delay(10) }
+        val german = LocalResourcesViewModel(vm.manager, dao, BUILT_IN_NAMES, activeLang = { "de" })
+        assertEquals(listOf("German", "Installed"), german.shownDictionaries.first().map { it.name }.sorted())
+        assertEquals(2, german.otherLanguageDictionaries.first())
+        assertEquals(listOf("French", "Installed", "Old"), app.vsmobile.dict.local.dictionaryNamesFor(dao.observeComplete().first(), "fr").sorted())
+    }
+
+    @Test fun freqListsOfOtherLanguagesAreHidden() = runBlocking<Unit> {
+        val fl = app.vsmobile.freq.FrequencyLists(db, object : app.vsmobile.freq.HttpStream {
+            override suspend fun open(url: String, timeoutMs: Int) = throw java.io.IOException("offline")
+        })
+        LocalResourcesViewModel(vm.manager, db.dictDao(), BUILT_IN_NAMES, frequencyLists = fl, activeLang = { "fr" })
+            .importFreq(PickedFile("fr.txt") { ByteArrayInputStream("le 5\n".toByteArray()) })
+        val german = LocalResourcesViewModel(vm.manager, db.dictDao(), BUILT_IN_NAMES, frequencyLists = fl, activeLang = { "de" })
+        assertTrue(german.freqLists.first().isEmpty())
+    }
+
+    @Test fun importsAreTaggedWithTheProfileLanguage() = runBlocking<Unit> {
+        val importer = DictionaryImporter(db, db.dictDao())
+        importer.import("Tagged", FakeParser(listOf(DictEntry("a", "b"))), app.vsmobile.dict.local.noFiles, replace = false, lang = "fr") {}
+        assertEquals("fr", db.dictDao().getByName("Tagged")?.lang)
+    }
 }

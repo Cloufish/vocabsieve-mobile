@@ -115,6 +115,15 @@ class LocalResourcesViewModel(
 
     val installed = dao.observeComplete()
 
+    /** What the screen lists: the dictionaries of the active profile's language, and those whose language is unknown. */
+    val shownDictionaries: Flow<List<DictionaryEntity>> = installed.map { all -> val l = activeLang(); all.filter { it.lang == null || it.lang == l } }
+
+    /** How many dictionaries belong to other languages (hidden here). */
+    val otherLanguageDictionaries: Flow<Int> = installed.map { all -> val l = activeLang(); all.count { it.lang != null && it.lang != l } }
+
+    /** Files a dictionary of unknown language under the active profile's language. */
+    fun launchSetLanguage(d: DictionaryEntity) { viewModelScope.launch { dao.setLang(d.id, activeLang()) } }
+
     /** True while freed space is being given back to the file system. */
     val freeingSpace: StateFlow<Boolean> get() = manager.compactor.busy
 
@@ -124,7 +133,8 @@ class LocalResourcesViewModel(
     private val _deletePrompt = MutableStateFlow<DictionaryEntity?>(null)
     val deletePrompt: StateFlow<DictionaryEntity?> = _deletePrompt.asStateFlow()
 
-    val freqLists: Flow<List<FreqList>> = frequencyLists?.lists() ?: emptyFlow()
+    /** The frequency lists of the active profile's language. */
+    val freqLists: Flow<List<FreqList>> = (frequencyLists?.lists() ?: emptyFlow()).map { l -> val a = activeLang(); l.filter { it.lang == a } }
 
     private val _freqMessage = MutableStateFlow<String?>(null)
     /** Result of the last frequency list import, download or delete; null when none to show. */
@@ -227,7 +237,7 @@ class LocalResourcesViewModel(
         }
         for (r in validated) {
             val files: ImportFiles = r.plan.files.mapNotNull { n -> picked[n]?.let { n.lowercase() to it.open } }.toMap()
-            manager.enqueue(r.name, r.plan.newParser(), files, replace = r.name in existing)
+            manager.enqueue(r.name, r.plan.newParser(), files, replace = r.name in existing, lang = activeLang())
         }
         _dialog.value = null
     }

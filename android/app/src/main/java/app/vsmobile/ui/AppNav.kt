@@ -78,9 +78,11 @@ import app.vsmobile.ui.profiles.ProfileEditDialog
 import app.vsmobile.ui.profiles.ProfileSwitcher
 import app.vsmobile.ui.profiles.ProfilesScreen
 import app.vsmobile.dict.LingvaSource
+import app.vsmobile.dict.local.dictionaryNamesFor
 import app.vsmobile.settings.Profile
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -271,11 +273,11 @@ fun AppNav(container: AppContainer) {
                 MiscScreen(container.miningSettings, onReset = container::resetSettings, onMessage = showMessage)
             }
             composable("settings/sources") {
-                val names = remember { container.dictionaryRegistry.installed.map { l -> l.map { it.name } } }
+                val names = remember { combine(container.dictionaryRegistry.installed, container.profileStore.active) { l, p -> dictionaryNamesFor(l, p?.lang) } }
                 SourcesScreen(container.miningSettings, names, BUILT_IN_NAMES, profileName = activeProfile?.name)
             }
             composable("settings/processing") {
-                val names = remember { container.dictionaryRegistry.installed.map { l -> l.map { it.name } } }
+                val names = remember { combine(container.dictionaryRegistry.installed, container.profileStore.active) { l, p -> dictionaryNamesFor(l, p?.lang) } }
                 ProcessingScreen(container.processingSettings, container.miningSettings, names, BUILT_IN_NAMES)
             }
             composable("settings/profiles") {

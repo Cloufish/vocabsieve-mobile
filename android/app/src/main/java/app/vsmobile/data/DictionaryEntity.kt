@@ -14,6 +14,8 @@ data class DictionaryEntity(
     val importedAt: Long,
     /** False while importing; incomplete rows are never offered as sources and are cleaned at app start. */
     val complete: Boolean,
+    /** Language of the profile it was imported for; null for dictionaries from before 0.10.6 (shown in every profile). */
+    val lang: String? = null,
 )
 
 @Entity(
