@@ -115,7 +115,7 @@ fun TranscriptView(
                         .background(mark, RoundedCornerShape(6.dp)),
                 ) {
                     Text(
-                        formatTime(cue.startMs),
+                        app.vsmobile.ui.theme.numerals(formatTime(cue.startMs)),
                         style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                         color = MaterialTheme.colorScheme.outline,
                         modifier = Modifier

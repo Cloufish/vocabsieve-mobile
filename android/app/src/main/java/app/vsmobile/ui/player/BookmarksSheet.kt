@@ -66,7 +66,7 @@ private fun BookmarkRow(b: Bookmark, onOpen: () -> Unit, onDelete: () -> Unit) {
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(bookmarkTitle(b), style = MaterialTheme.typography.bodyLarge, maxLines = 3)
-                Text("${b.chapterName} \u00B7 ${formatTime(b.positionMs)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
+                Text(app.vsmobile.ui.theme.numerals("${b.chapterName} \u00B7 ${formatTime(b.positionMs)}"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
             }
             TextButton(onClick = onDelete, modifier = Modifier.testTag("bookmark-delete-${b.id}")) { Text("Delete") }
         }

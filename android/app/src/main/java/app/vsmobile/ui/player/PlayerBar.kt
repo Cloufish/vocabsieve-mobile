@@ -86,7 +86,7 @@ internal fun ChapterTitle(
             chapters.forEachIndexed { i, ch ->
                 DropdownMenuItem(
                     text = { Text("${ch.name} \u2014 ${statusLabel(ch.status)}") },
-                    trailingIcon = startsMs?.getOrNull(i)?.let { ms -> { Text(formatTime(ms), Modifier.padding(start = 12.dp).testTag("chapter-start-$i"), style = MaterialTheme.typography.bodyMedium) } },
+                    trailingIcon = startsMs?.getOrNull(i)?.let { ms -> { Text(app.vsmobile.ui.theme.numerals(formatTime(ms)), Modifier.padding(start = 12.dp).testTag("chapter-start-$i"), style = MaterialTheme.typography.bodyMedium) } },
                     onClick = { open = false; onPick(i) },
                 )
             }

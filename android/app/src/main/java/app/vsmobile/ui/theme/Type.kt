@@ -59,3 +59,12 @@ val VsTypography = Typography(
     labelMedium = ui(12, 16, FontWeight.SemiBold, 0.2),
     labelSmall = ui(11, 16, FontWeight.SemiBold, 0.3),
 )
+
+/** Literata's figures: Atkinson draws zero with a slash, which reads oddly in times like 0:05. */
+private val Figures = androidx.compose.ui.text.SpanStyle(fontFamily = ReadingFamily, fontFeatureSettings = "lnum, tnum")
+
+/** [text] with every digit set in Literata, for times, durations and counts. */
+fun numerals(text: String): androidx.compose.ui.text.AnnotatedString = androidx.compose.ui.text.buildAnnotatedString {
+    append(text)
+    Regex("[0-9]+").findAll(text).forEach { addStyle(Figures, it.range.first, it.range.last + 1) }
+}

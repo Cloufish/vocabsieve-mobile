@@ -99,6 +99,6 @@ private fun Stat(label: String, value: String, modifier: Modifier = Modifier) {
     Row(modifier) {
         Text("$label: ", style = MaterialTheme.typography.bodyMedium)
         Spacer(Modifier.width(2.dp))
-        Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+        Text(app.vsmobile.ui.theme.numerals(value), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
     }
 }

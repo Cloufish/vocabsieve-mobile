@@ -181,7 +181,7 @@ private fun Controls(state: PlayerUiState, loaded: Boolean, hasNext: Boolean, vm
     val duration = state.durationMs.coerceAtLeast(1)
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(formatTime(seeking?.toLong() ?: state.positionMs), style = MaterialTheme.typography.labelMedium)
+            Text(app.vsmobile.ui.theme.numerals(formatTime(seeking?.toLong() ?: state.positionMs)), style = MaterialTheme.typography.labelMedium)
             Slider(
                 value = (seeking ?: state.positionMs.toFloat()).coerceIn(0f, duration.toFloat()),
                 onValueChange = { seeking = it },
@@ -189,7 +189,7 @@ private fun Controls(state: PlayerUiState, loaded: Boolean, hasNext: Boolean, vm
                 valueRange = 0f..duration.toFloat(),
                 modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
             )
-            Text(formatTime(state.durationMs), style = MaterialTheme.typography.labelMedium)
+            Text(app.vsmobile.ui.theme.numerals(formatTime(state.durationMs)), style = MaterialTheme.typography.labelMedium)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
             ControlButton("\u23EE", enabled = loaded) { vm.seekChapter(state.chapterIndex - 1) }
@@ -201,8 +201,8 @@ private fun Controls(state: PlayerUiState, loaded: Boolean, hasNext: Boolean, vm
             ControlButton("\u23ED", enabled = loaded && hasNext) { vm.seekChapter(state.chapterIndex + 1) }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            TextButton(onClick = { showSpeed = true }) { Text(formatSpeed(state.speed)) }
-            TextButton(onClick = { showSleep = true }) { Text(sleepLabel(state)) }
+            TextButton(onClick = { showSpeed = true }) { Text(app.vsmobile.ui.theme.numerals(formatSpeed(state.speed))) }
+            TextButton(onClick = { showSleep = true }) { Text(app.vsmobile.ui.theme.numerals(sleepLabel(state))) }
             TextButton(onClick = vm::bookmark) { Text("Bookmark") }
             val loop by vm.loop.collectAsStateWithLifecycle()
             TextButton(onClick = vm::toggleLoop, enabled = loaded, modifier = Modifier.testTag("loop")) { Text(if (loop != null) "Repeating \u21BB" else "Repeat") }

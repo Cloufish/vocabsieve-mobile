@@ -174,7 +174,7 @@ fun LibraryScreen(
             if (listenedTodayMs != null) {
                 val streak = app.vsmobile.stats.streakSummary(listeningDays, today).current
                 Text(
-                    "Listened today: ${app.vsmobile.stats.formatListened(listenedTodayMs)}" + (if (streak > 0) " · streak ${app.vsmobile.stats.daysLabel(streak)}" else ""),
+                    app.vsmobile.ui.theme.numerals("Listened today: ${app.vsmobile.stats.formatListened(listenedTodayMs)}" + (if (streak > 0) " · streak ${app.vsmobile.stats.daysLabel(streak)}" else "")),
                     style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.clickable { showStats = true }.padding(horizontal = 16.dp, vertical = 4.dp).testTag("listened-today"),
                 )
@@ -482,7 +482,7 @@ private fun BookRow(
             )
             Spacer(Modifier.weight(1f, fill = false).height(8.dp))
             Text(
-                timeLine(progress, finished, durations?.sum()),
+                app.vsmobile.ui.theme.numerals(timeLine(progress, finished, durations?.sum())),
                 style = MaterialTheme.typography.titleSmall,
                 modifier = Modifier.align(Alignment.End).padding(top = 8.dp, end = if (selecting) 12.dp else 0.dp),
             )
