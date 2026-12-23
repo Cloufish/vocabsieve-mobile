@@ -21,6 +21,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -33,9 +34,13 @@ import java.time.LocalDate
 /** Weeks shown in the graph (about a year; it scrolls, newest on the right). */
 private const val WEEKS = 53
 
-private val LEVEL_COLORS = listOf(
-    Color(0xFFC6E48B), Color(0xFF7BC96F), Color(0xFF3FA34D), Color(0xFF216E39),
-)
+/** Four steps from the empty square to the theme's ink colour. */
+@Composable
+private fun levelColors(): List<Color> {
+    val empty = MaterialTheme.colorScheme.surfaceVariant
+    val ink = MaterialTheme.colorScheme.primary
+    return listOf(0.3f, 0.55f, 0.8f, 1f).map { lerp(empty, ink, it) }
+}
 
 /** A year of listening, one square per day (weeks as columns, Monday on top), darker green for more time. */
 @Composable
@@ -44,6 +49,7 @@ fun ListeningGraph(days: Map<Long, Long>, today: Long, modifier: Modifier = Modi
     val gap = 2.dp
     val empty = MaterialTheme.colorScheme.surfaceVariant
     val outline = MaterialTheme.colorScheme.onSurface
+    val levels = levelColors()
     // The column of today's week is the last one; its first row is that week's Monday.
     val lastMonday = today - (LocalDate.ofEpochDay(today).dayOfWeek.value - 1)
     val firstMonday = lastMonday - 7L * (WEEKS - 1)
@@ -59,7 +65,7 @@ fun ListeningGraph(days: Map<Long, Long>, today: Long, modifier: Modifier = Modi
                 if (day > today) continue
                 val level = heatLevel(days[day] ?: 0L)
                 val topLeft = Offset(w * step, d * step)
-                drawRoundRect(if (level == 0) empty else LEVEL_COLORS[level - 1], topLeft, Size(c, c), radius)
+                drawRoundRect(if (level == 0) empty else levels[level - 1], topLeft, Size(c, c), radius)
                 if (day == today) drawRoundRect(outline, topLeft, Size(c, c), radius, style = Stroke(1.dp.toPx()))
             }
         }
@@ -93,6 +99,6 @@ private fun Stat(label: String, value: String, modifier: Modifier = Modifier) {
     Row(modifier) {
         Text("$label: ", style = MaterialTheme.typography.bodyMedium)
         Spacer(Modifier.width(2.dp))
-        Text(value, style = MaterialTheme.typography.bodyMedium, color = LEVEL_COLORS[2])
+        Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
     }
 }

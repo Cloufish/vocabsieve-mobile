@@ -185,7 +185,7 @@ fun LibraryScreen(
                     Tab(
                         selected = t == tab,
                         onClick = { tab = t },
-                        text = { Text("${t.label.uppercase()} (${counts.getValue(t)})") },
+                        text = { Text("${t.label} (${counts.getValue(t)})") },
                     )
                 }
             }

@@ -16,7 +16,7 @@ import java.io.InputStream
  * once. Until then the closest system family ([fallback]) stands in.
  */
 enum class ReaderFont(val label: String, val style: String, val fallback: FontFamily) {
-    DEFAULT("App default", "", FontFamily.Default),
+    DEFAULT("App default", "Literata", ReadingFamily),
     AUDELA("Audela", "Serif", FontFamily.Serif),
     ALKES("Alkes", "Humanist Serif", FontFamily.Serif),
     GLOBER("Glober", "Sans-Serif", FontFamily.SansSerif),

@@ -100,7 +100,7 @@ class LibraryScreenTest {
 
     @Test fun theLibraryOpensOnTheStartedTab() {
         show(started = listOf(solo), tab = null)
-        rule.onNodeWithText("STARTED (1)").assertIsSelected()
+        rule.onNodeWithText("Started (1)").assertIsSelected()
     }
 
     @Test fun aCollectionRowShowsItsNameAndCounts() {
@@ -176,7 +176,7 @@ class LibraryScreenTest {
 
     @Test fun onStartedABookFromACollectionIsListedDirectlyWithTheCollectionName() {
         show(started = listOf(panem[1]))
-        rule.onNodeWithText("STARTED (1)").performClick()
+        rule.onNodeWithText("Started (1)").performClick()
         rule.onNodeWithText("Band 2").assertIsDisplayed()
         rule.onNodeWithText("Die Tribute von Panem").assertIsDisplayed()
         rule.onAllNodesWithText("3 books", substring = true).assertCountEquals(0)

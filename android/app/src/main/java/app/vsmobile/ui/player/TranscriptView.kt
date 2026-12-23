@@ -38,6 +38,8 @@ import app.vsmobile.transcript.Cue
 import app.vsmobile.transcript.tokenize
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -102,15 +104,19 @@ fun TranscriptView(
     }
 
     Box(modifier.nestedScroll(userScrollDetector)) {
+        val cueHighlight = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = if (LocalDarkTheme.current) 0.55f else 0.6f)
         LazyColumn(Modifier.fillMaxSize(), state = listState) {
             itemsIndexed(cues, key = { i, c -> "${c.startMs}:$i" }) { index, cue ->
                 val current = index == currentIndex
-                val barColor = if (current) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent
-                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-                    Box(Modifier.width(4.dp).fillMaxHeight().background(barColor))
+                // The line being read is marked like a highlighter stroke; the mark slides from line to line.
+                val mark by animateColorAsState(if (current) cueHighlight else Color.Transparent, label = "cue-mark")
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 1.dp).height(IntrinsicSize.Min)
+                        .background(mark, RoundedCornerShape(6.dp)),
+                ) {
                     Text(
                         formatTime(cue.startMs),
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                         color = MaterialTheme.colorScheme.outline,
                         modifier = Modifier
                             .testTag("timestamp-$index")
@@ -179,7 +185,8 @@ private fun CueWords(
     val normal = LocalContentColor.current
     val dark = LocalDarkTheme.current
     val style = MaterialTheme.typography.bodyLarge
-    val weight = if (current) FontWeight.Bold else FontWeight.Normal
+    // Not bold for the current line: a weight change would reflow the text under the reader's eyes.
+    val weight = FontWeight.Normal
 
     FlowRow(
         modifier
