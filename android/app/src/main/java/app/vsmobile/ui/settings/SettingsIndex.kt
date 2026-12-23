@@ -49,7 +49,7 @@ val SETTINGS_INDEX: List<SettingsEntry> = listOf(
     e("Word scoring", SettingsPage.TRACKING, "points known learning"),
     e("Theme", SettingsPage.INTERFACE, "dark light"),
     e("Material You colours", SettingsPage.INTERFACE, "dynamic color"),
-    e("Accent", SettingsPage.INTERFACE, "colour color"),
+    e("Colours", SettingsPage.INTERFACE, "accent colour color theme paper sepia ink"),
     e("Text size", SettingsPage.INTERFACE, "font transcript"),
     e("Allow editing definitions", SettingsPage.INTERFACE, "edit definition"),
     e("Frequency display", SettingsPage.INTERFACE, "rank stars"),

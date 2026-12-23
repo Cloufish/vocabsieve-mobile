@@ -49,6 +49,7 @@ fun isDark(mode: ThemeMode, systemDark: Boolean): Boolean = when (mode) {
  */
 fun accentColorScheme(accent: Accent, dark: Boolean): ColorScheme {
     if (accent == Accent.DEFAULT) return if (dark) InkDark else InkLight
+    if (accent == Accent.PAPER) return if (dark) PaperDark else PaperLight
     val seed = Color(accent.seed)
     val muted = Color(0xFF777777)
     return if (dark) {
@@ -132,4 +133,39 @@ private val InkDark = darkColorScheme(
     surfaceContainer = Color(0xFF1D2325), surfaceContainerHigh = Color(0xFF272D2F),
     surfaceContainerHighest = Color(0xFF32383A),
     outline = Color(0xFF899295), outlineVariant = Color(0xFF3F484B),
+)
+
+/*
+ * "Paper": an e-reader sepia page, brown ink, a warmer highlighter. Dark is the same page by lamplight.
+ */
+private val PaperLight = lightColorScheme(
+    primary = Color(0xFF7A4A28), onPrimary = Color.White,
+    primaryContainer = Color(0xFFEBD3B5), onPrimaryContainer = Color(0xFF2E1A0B),
+    secondary = Color(0xFF6E5D4B), onSecondary = Color.White,
+    secondaryContainer = Color(0xFFE6D9C2), onSecondaryContainer = Color(0xFF261C12),
+    tertiary = Color(0xFF6F5A00), onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFF5CF4E), onTertiaryContainer = Color(0xFF2A2000),
+    background = Color(0xFFF5ECD7), onBackground = Color(0xFF33281D),
+    surface = Color(0xFFF5ECD7), onSurface = Color(0xFF33281D),
+    surfaceVariant = Color(0xFFE5D8BF), onSurfaceVariant = Color(0xFF54473A),
+    surfaceContainerLowest = Color(0xFFFBF5E8), surfaceContainerLow = Color(0xFFF0E5CD),
+    surfaceContainer = Color(0xFFEBDFC5), surfaceContainerHigh = Color(0xFFE5D8BD),
+    surfaceContainerHighest = Color(0xFFDFD1B5),
+    outline = Color(0xFF85776A), outlineVariant = Color(0xFFD3C4AA),
+)
+
+private val PaperDark = darkColorScheme(
+    primary = Color(0xFFE2BC94), onPrimary = Color(0xFF452A12),
+    primaryContainer = Color(0xFF5E3C1F), onPrimaryContainer = Color(0xFFF6DCC0),
+    secondary = Color(0xFFD5C4AD), onSecondary = Color(0xFF3A2E21),
+    secondaryContainer = Color(0xFF524536), onSecondaryContainer = Color(0xFFF0E0C8),
+    tertiary = Color(0xFFE8C34A), onTertiary = Color(0xFF3B2E00),
+    tertiaryContainer = Color(0xFF574500), onTertiaryContainer = Color(0xFFFFE08A),
+    background = Color(0xFF221D17), onBackground = Color(0xFFEADFCB),
+    surface = Color(0xFF221D17), onSurface = Color(0xFFEADFCB),
+    surfaceVariant = Color(0xFF4A4034), onSurfaceVariant = Color(0xFFD2C4AE),
+    surfaceContainerLowest = Color(0xFF1B1712), surfaceContainerLow = Color(0xFF2A241D),
+    surfaceContainer = Color(0xFF2F2821), surfaceContainerHigh = Color(0xFF3A322A),
+    surfaceContainerHighest = Color(0xFF453C33),
+    outline = Color(0xFF9C8F7E), outlineVariant = Color(0xFF4A4034),
 )

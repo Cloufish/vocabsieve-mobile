@@ -91,15 +91,21 @@ fun InterfaceScreen(settings: InterfaceSettings, miningSettings: MiningSettings,
             )
         }
 
-        Text("Accent", style = MaterialTheme.typography.titleMedium)
+        Text("Colours", style = MaterialTheme.typography.titleMedium)
         FlowRow(Modifier.alpha(if (accentEnabled) 1f else 0.4f), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Accent.entries.forEach { a ->
                 val selected = prefs.accent == a
-                Box(
-                    Modifier.size(40.dp).background(Color(a.seed), CircleShape)
-                        .then(if (selected) Modifier.border(BorderStroke(3.dp, MaterialTheme.colorScheme.onSurface), CircleShape) else Modifier)
-                        .clickable(enabled = accentEnabled, role = Role.RadioButton, onClickLabel = a.label) { scope.launch { settings.setAccent(a) } },
-                )
+                // The page colour with a dot of ink, so each choice shows what the screens will look like.
+                val page = app.vsmobile.ui.theme.accentColorScheme(a, dark = false).surface
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        Modifier.size(40.dp).background(page, CircleShape)
+                            .border(BorderStroke(if (selected) 3.dp else 1.dp, if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant), CircleShape)
+                            .clickable(enabled = accentEnabled, role = Role.RadioButton, onClickLabel = a.label) { scope.launch { settings.setAccent(a) } },
+                        contentAlignment = Alignment.Center,
+                    ) { Box(Modifier.size(18.dp).background(Color(a.seed), CircleShape)) }
+                    Text(a.label, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 4.dp))
+                }
             }
         }
 

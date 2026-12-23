@@ -16,6 +16,7 @@ enum class FreqDisplay { STARS, RANK }
 /** Accent colours used when Material You is off; [seed] is the ARGB primary of both schemes. */
 enum class Accent(val label: String, val seed: Long) {
     DEFAULT("Ink", 0xFF1F4E5F),
+    PAPER("Paper", 0xFF7A4A28),
     TEAL("Teal", 0xFF00796B),
     GREEN("Green", 0xFF2E7D32),
     ORANGE("Orange", 0xFFD84315),
