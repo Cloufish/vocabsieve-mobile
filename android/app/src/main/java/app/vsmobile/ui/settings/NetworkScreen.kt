@@ -53,7 +53,7 @@ fun NetworkScreen(
 
     Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Lingva URL", style = MaterialTheme.typography.titleMedium)
-        OutlinedTextField(value = url, onValueChange = { url = it; result = null }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = url, onValueChange = { url = it; result = null }, singleLine = true, placeholder = { Text("Empty: Google directly") }, modifier = Modifier.fillMaxWidth())
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Button(onClick = { scope.launch { miningSettings.setLingvaUrl(url) } }, enabled = url.trim().trimEnd('/') != mining.lingvaUrl) { Text("Save") }
             OutlinedButton(
@@ -63,7 +63,7 @@ fun NetworkScreen(
                     result = "Testing…"
                     scope.launch {
                         val lang = LookupLang(profile?.lang ?: "de", profile?.translateTo ?: "en")
-                        val r = testLingva(url.trim().trimEnd('/').ifEmpty { mining.lingvaUrl }, lang)
+                        val r = testLingva(url.trim().trimEnd('/'), lang)
                         result = lingvaTestMessage(r)
                         testing = false
                     }
@@ -71,6 +71,9 @@ fun NetworkScreen(
             ) { Text("Test") }
             result?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
         }
-        Text("The translation server behind Google Translate lookups.", style = MaterialTheme.typography.bodySmall)
+        Text(
+            "Optional. Leave it empty to ask Google Translate directly. Fill in your own Lingva server (for example a self-hosted one) to keep Google from seeing your lookups; no public Lingva server works at the moment.",
+            style = MaterialTheme.typography.bodySmall,
+        )
     }
 }

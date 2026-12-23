@@ -92,6 +92,19 @@ class LocalResourcesViewModelTest {
         try { withTimeout(10_000) { while (!cond()) delay(20) } } catch (e: Exception) { throw AssertionError("timeout: $what") }
     }
 
+    @Test fun aDownloadedDictionaryOpensTheImportDialog() = runBlocking<Unit> {
+        val d = app.vsmobile.dict.download.DownloadableDict("W", "wty", "https://x/wty-de-en.zip", "wty-de-en.zip", 4)
+        val http = object : app.vsmobile.freq.HttpStream {
+            override suspend fun open(url: String, timeoutMs: Int) = app.vsmobile.freq.StreamResponse(200, java.io.ByteArrayInputStream(byteArrayOf(1, 2, 3, 4)))
+        }
+        val dir = java.nio.file.Files.createTempDirectory("dl").toFile()
+        val v = LocalResourcesViewModel(vm.manager, db.dictDao(), BUILT_IN_NAMES, downloader = app.vsmobile.dict.download.DictionaryDownloader(http, dir))
+        v.download(d)
+        assertEquals("yomitan", v.dialog.value!!.rows.single().plan.format)
+        assertEquals(null, v.downloads.value.downloading)
+        dir.deleteRecursively()
+    }
+
     @Test fun builtInNameIsRefused() {
         open("Google Translate")
         runBlocking { vm.confirm() }
@@ -221,5 +234,39 @@ class LocalResourcesViewModelGroupsTest {
         v.requestDelete(d)
         runBlocking { v.confirmDelete() }
         assertEquals(listOf("VACUUM"), seen)
+    }
+
+    @Test fun dictionariesOfOtherLanguagesAreHiddenAndUntaggedOnesCanBeTagged() = runBlocking<Unit> {
+        val dao = db.dictDao()
+        fun d(name: String, lang: String?) = app.vsmobile.data.DictionaryEntity(name = name, format = "Wty", entryCount = 1, importedAt = 1, complete = true, lang = lang)
+        dao.insertDictionary(d("German", "de")); dao.insertDictionary(d("French", "fr")); val old = dao.insertDictionary(d("Old", null))
+        val v = LocalResourcesViewModel(vm.manager, dao, BUILT_IN_NAMES, activeLang = { "fr" })
+        assertEquals(listOf("French", "Installed", "Old"), v.shownDictionaries.first().map { it.name }.sorted())
+        assertEquals(1, v.otherLanguageDictionaries.first())
+        v.launchSetLanguage(v.shownDictionaries.first().single { it.id == old }, only = true)
+        withTimeout(5_000) { while (dao.getByName("Old")?.lang != "fr") delay(10) }
+        val german = LocalResourcesViewModel(vm.manager, dao, BUILT_IN_NAMES, activeLang = { "de" })
+        assertEquals(listOf("German", "Installed"), german.shownDictionaries.first().map { it.name }.sorted())
+        assertEquals(2, german.otherLanguageDictionaries.first())
+        assertEquals(listOf("French", "Installed", "Old"), app.vsmobile.dict.local.dictionaryNamesFor(dao.observeComplete().first(), "fr").sorted())
+        v.launchSetLanguage(dao.getByName("Old")!!, only = false)
+        withTimeout(5_000) { while (dao.getByName("Old")?.lang != null) delay(10) }
+        assertEquals(listOf("German", "Installed", "Old"), german.shownDictionaries.first().map { it.name }.sorted())
+    }
+
+    @Test fun freqListsOfOtherLanguagesAreHidden() = runBlocking<Unit> {
+        val fl = app.vsmobile.freq.FrequencyLists(db, object : app.vsmobile.freq.HttpStream {
+            override suspend fun open(url: String, timeoutMs: Int) = throw java.io.IOException("offline")
+        })
+        LocalResourcesViewModel(vm.manager, db.dictDao(), BUILT_IN_NAMES, frequencyLists = fl, activeLang = { "fr" })
+            .importFreq(PickedFile("fr.txt") { ByteArrayInputStream("le 5\n".toByteArray()) })
+        val german = LocalResourcesViewModel(vm.manager, db.dictDao(), BUILT_IN_NAMES, frequencyLists = fl, activeLang = { "de" })
+        assertTrue(german.freqLists.first().isEmpty())
+    }
+
+    @Test fun importsAreTaggedWithTheProfileLanguage() = runBlocking<Unit> {
+        val importer = DictionaryImporter(db, db.dictDao())
+        importer.import("Tagged", FakeParser(listOf(DictEntry("a", "b"))), app.vsmobile.dict.local.noFiles, replace = false, lang = "fr") {}
+        assertEquals("fr", db.dictDao().getByName("Tagged")?.lang)
     }
 }

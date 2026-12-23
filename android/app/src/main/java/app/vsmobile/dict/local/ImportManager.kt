@@ -22,7 +22,7 @@ data class ImportJob(val id: Long, val name: String, val count: Int = 0, val run
  * message as state. One consumer coroutine takes queued imports strictly in enqueue order, one at a time.
  */
 class ImportManager(private val appScope: CoroutineScope, private val importer: DictionaryImporter) {
-    private class Pending(val id: Long, val name: String, val parser: DictionaryParser, val files: ImportFiles, val replace: Boolean) {
+    private class Pending(val id: Long, val name: String, val parser: DictionaryParser, val files: ImportFiles, val replace: Boolean, val lang: String? = null) {
         var cancelled = false
         var handle: Job? = null
     }
@@ -49,8 +49,8 @@ class ImportManager(private val appScope: CoroutineScope, private val importer: 
     /** Clears the message only if it still is [shown], so an outcome posted since is not lost. */
     fun clearMessage(shown: String) { _message.compareAndSet(shown, null) }
 
-    fun enqueue(name: String, parser: DictionaryParser, files: ImportFiles, replace: Boolean) {
-        val p = Pending(nextId.getAndIncrement(), name, parser, files, replace)
+    fun enqueue(name: String, parser: DictionaryParser, files: ImportFiles, replace: Boolean, lang: String? = null) {
+        val p = Pending(nextId.getAndIncrement(), name, parser, files, replace, lang)
         synchronized(lock) {
             pending[p.id] = p
             _jobs.update { it + ImportJob(p.id, name) }
@@ -73,7 +73,7 @@ class ImportManager(private val appScope: CoroutineScope, private val importer: 
     private suspend fun run(p: Pending) {
         val job = appScope.launch(start = CoroutineStart.LAZY) {
             try {
-                val result = withContext(Dispatchers.IO) { importer.import(p.name, p.parser, p.files, p.replace) { n ->
+                val result = withContext(Dispatchers.IO) { importer.import(p.name, p.parser, p.files, p.replace, p.lang) { n ->
                     _jobs.update { list -> list.map { if (it.id == p.id) it.copy(count = n) else it } }
                 } }
                 post(

@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -19,6 +20,7 @@ import app.vsmobile.dict.LookupResult
 import app.vsmobile.library.Book
 import app.vsmobile.settings.MiningPrefs
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -90,8 +92,61 @@ class MiningSheetTest {
     @Test fun deckLineAndDuplicateWarningRender() {
         show(initial = MiningUiState(globalDeck = "G::Deck", duplicateWarning = true))
         rule.onNodeWithText("Deck: G::Deck").assertExists()
-        rule.onNodeWithText("Possible duplicate \u2014 add anyway?").assertExists()
-        rule.onNodeWithText("Add anyway").assertExists()
+        rule.onNodeWithText(DUPLICATE_MESSAGE).assertExists()
+        rule.onNodeWithText("Add anyway").assertDoesNotExist()
+    }
+
+    @Test fun thePopupShowsWordDefinitionSentenceAndAddsWithPlus() {
+        var added = 0
+        var expanded = false
+        rule.setContent {
+            MiningPopupContent(
+                MiningUiState(sentence = "Er lief schnell.", word = "laufen", group1 = found, group1Loading = false),
+                request(), MiningActions(onAdd = { f -> if (!f) added++ }), onExpand = { expanded = true },
+            )
+        }
+        rule.onNodeWithTag("popup-word").assertTextEquals("laufen")
+        rule.onNodeWithTag("popup-def").assertExists()
+        rule.onNodeWithTag("popup-sentence").assertExists()
+        rule.onNodeWithTag("popup-add").performClick()
+        assertEquals(1, added)
+        rule.onNodeWithTag("popup-edit").performClick()
+        assertTrue(expanded)
+    }
+
+    @Test fun thePopupShowsGroup2TooAndAFailedOneInRed() {
+        rule.setContent {
+            MiningPopupContent(
+                MiningUiState(
+                    sentence = "Er lief.", word = "laufen", group1 = found, group1Loading = false, group2Loading = false,
+                    group2 = listOf(app.vsmobile.dict.LookupResult.Unavailable("Google Translate", "HTTP 429")),
+                ),
+                request(), MiningActions(), onExpand = {},
+            )
+        }
+        rule.onNodeWithTag("popup-def2").assertTextEquals("Google Translate unavailable: HTTP 429")
+    }
+
+    @Test fun aDuplicateCanBeDeletedFromAnkiAfterConfirming() {
+        var deletes = 0
+        rule.setContent {
+            MiningPopupContent(
+                MiningUiState(sentence = "Er lief.", word = "laufen", group1 = found, group1Loading = false, duplicateWarning = true),
+                request(), MiningActions(onDeleteExisting = { deletes++ }), onExpand = {},
+            )
+        }
+        rule.onNodeWithTag("delete-existing").performClick()
+        assertEquals(0, deletes) // asks first
+        rule.onNodeWithTag("delete-confirm").performClick()
+        assertEquals(1, deletes)
+    }
+
+    @Test fun thePopupCannotAddADuplicate() {
+        rule.setContent {
+            MiningPopupContent(MiningUiState(sentence = "Er lief.", word = "laufen", duplicateWarning = true), request(), MiningActions(), onExpand = {})
+        }
+        rule.onNodeWithTag("popup-add").assertIsNotEnabled()
+        rule.onNodeWithText(DUPLICATE_MESSAGE).assertExists()
     }
 
     @Test fun unverifiedRequestShowsTheWarningAndAddNoteNeedsASentence() {

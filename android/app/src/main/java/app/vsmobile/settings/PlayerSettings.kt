@@ -17,6 +17,8 @@ data class PlayerPrefs(
     val autoPauseOnTap: Boolean = true,
     /** Look up a cover online (folder name only is sent) when a book has no folder image or embedded picture. */
     val downloadCovers: Boolean = true,
+    /** Name of the [app.vsmobile.ui.theme.ReaderFont] the transcript is drawn in. */
+    val readerFont: String = "DEFAULT",
 )
 
 class PlayerSettings(private val dataStore: DataStore<Preferences>) {
@@ -26,6 +28,7 @@ class PlayerSettings(private val dataStore: DataStore<Preferences>) {
     private val speedKey = floatPreferencesKey("default_speed")
     private val autoPauseKey = booleanPreferencesKey("auto_pause_on_tap")
     private val downloadCoversKey = booleanPreferencesKey("download_covers")
+    private val readerFontKey = stringPreferencesKey("reader_font")
 
     val prefs: Flow<PlayerPrefs> = dataStore.data.map { p ->
         PlayerPrefs(
@@ -34,6 +37,7 @@ class PlayerSettings(private val dataStore: DataStore<Preferences>) {
             defaultSpeed = p[speedKey] ?: 1.0f,
             autoPauseOnTap = p[autoPauseKey] ?: true,
             downloadCovers = p[downloadCoversKey] ?: true,
+            readerFont = p[readerFontKey] ?: "DEFAULT",
         )
     }
 
@@ -66,6 +70,7 @@ class PlayerSettings(private val dataStore: DataStore<Preferences>) {
     suspend fun setDefaultSpeed(x: Float) { dataStore.edit { it[speedKey] = x.coerceIn(0.5f, 3.0f) } }
     suspend fun setAutoPause(b: Boolean) { dataStore.edit { it[autoPauseKey] = b } }
     suspend fun setDownloadCovers(b: Boolean) { dataStore.edit { it[downloadCoversKey] = b } }
+    suspend fun setReaderFont(name: String) { dataStore.edit { it[readerFontKey] = name } }
 
     private fun String?.toRoots(): List<String> = this?.split("\n")?.filter { it.isNotEmpty() } ?: emptyList()
 }

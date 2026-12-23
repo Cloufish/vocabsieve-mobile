@@ -131,4 +131,18 @@ class TrackingSettingsTest {
         ds.edit { it[stringPreferencesKey("mining_track_fields")] = "[1,2]" }
         assertEquals(emptyMap<String, FieldMatch>(), settings.prefs.first().fields)
     }
+
+    @Test fun aDeckLimitsEveryQueryAndIsSaved() = runTest {
+        settings.update { it.copy(deck = "Language Learning::French::FRENCH Sentence Mining") }
+        val p = settings.prefs.first()
+        assertEquals("Language Learning::French::FRENCH Sentence Mining", p.deck)
+        assertEquals("\"deck:Language Learning::French::FRENCH Sentence Mining\" (prop:ivl>=14)", p.matureSearch)
+        assertEquals("\"deck:Language Learning::French::FRENCH Sentence Mining\" (deck:*)", p.allSearch)
+        assertEquals("prop:ivl>=14", TrackingPrefs().matureSearch)
+        assertEquals("", p.inDeck(""))
+    }
+
+    @Test fun deckSearchTakesQuotesAndWildcardsLiterally() {
+        assertEquals("\"deck:a\\\"b\\*c\\_d\\\\e\"", deckSearch("a\"b*c_d\\e"))
+    }
 }

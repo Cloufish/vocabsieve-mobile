@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
@@ -79,7 +80,7 @@ class LibraryScreenTest {
         Dispatchers.resetMain()
     }
 
-    private fun show(books: List<Book> = panem + solo, finished: List<Book> = emptyList(), started: List<Book> = emptyList()) {
+    private fun show(books: List<Book> = panem + solo, finished: List<Book> = emptyList(), started: List<Book> = emptyList(), tab: LibraryTab? = LibraryTab.ALL) {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val player = PlayerSettings(PreferenceDataStoreFactory.create(produceFile = { file }))
         repo = LibraryRepository(ctx, player)
@@ -89,13 +90,18 @@ class LibraryScreenTest {
             for (b in started) states.savePosition(b.id, 0, "c", 1000, 1f)
         }
         vm = LibraryViewModel(repo, player, states, emptyFlow())
-        rule.setContent { LibraryScreen(vm, onOpenBook = { opened += it.id }, onMessage = {}) }
+        rule.setContent { if (tab == null) LibraryScreen(vm, onOpenBook = { opened += it.id }, onMessage = {}) else LibraryScreen(vm, onOpenBook = { opened += it.id }, onMessage = {}, initialTab = tab) }
         rule.waitUntil(10_000) { vm.loaded.value }
         repo.publish(books)
         rule.waitUntil(10_000) { vm.books.value.isNotEmpty() && vm.states.value.size == finished.size + started.size }
     }
 
     private fun back() { rule.waitForIdle(); rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle() }
+
+    @Test fun theLibraryOpensOnTheStartedTab() {
+        show(started = listOf(solo), tab = null)
+        rule.onNodeWithText("Started (1)").assertIsSelected()
+    }
 
     @Test fun aCollectionRowShowsItsNameAndCounts() {
         show(finished = listOf(panem[0]))
@@ -170,7 +176,7 @@ class LibraryScreenTest {
 
     @Test fun onStartedABookFromACollectionIsListedDirectlyWithTheCollectionName() {
         show(started = listOf(panem[1]))
-        rule.onNodeWithText("STARTED (1)").performClick()
+        rule.onNodeWithText("Started (1)").performClick()
         rule.onNodeWithText("Band 2").assertIsDisplayed()
         rule.onNodeWithText("Die Tribute von Panem").assertIsDisplayed()
         rule.onAllNodesWithText("3 books", substring = true).assertCountEquals(0)
@@ -254,7 +260,7 @@ class LibraryScreenTest {
         val player = PlayerSettings(PreferenceDataStoreFactory.create(produceFile = { file }))
         repo = LibraryRepository(ctx, player)
         vm = LibraryViewModel(repo, player, BookStateRepository(db), emptyFlow())
-        restoration.setContent { LibraryScreen(vm, onOpenBook = {}, onMessage = {}) }
+        restoration.setContent { LibraryScreen(vm, onOpenBook = {}, onMessage = {}, initialTab = LibraryTab.ALL) }
         rule.waitUntil(10_000) { vm.loaded.value }
         repo.publish(buecher())
         rule.waitUntil(10_000) { vm.books.value.isNotEmpty() }
@@ -271,7 +277,7 @@ class LibraryScreenTest {
         repo = LibraryRepository(ctx, player)
         vm = LibraryViewModel(repo, player, BookStateRepository(db), emptyFlow())
         val many = (1..40).map { Book("root/S/Teil $it", "Teil $it", chapters(), null, CollectionRef("root/S", "Serie", null)) }
-        restoration.setContent { LibraryScreen(vm, onOpenBook = {}, onMessage = {}) }
+        restoration.setContent { LibraryScreen(vm, onOpenBook = {}, onMessage = {}, initialTab = LibraryTab.ALL) }
         rule.waitUntil(10_000) { vm.loaded.value }
         repo.publish(many + solo)
         rule.waitUntil(10_000) { vm.books.value.isNotEmpty() }

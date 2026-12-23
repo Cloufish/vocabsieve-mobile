@@ -108,6 +108,9 @@ class AnkiConnect(private val transport: Transport, private val url: () -> Strin
             put("data", base64)
         }, timeoutMs = WRITE_TIMEOUT_MS) { it.jsonPrimitive.content }
 
+    override suspend fun deleteNotes(ids: List<Long>): Result<Unit> =
+        call("deleteNotes", { putJsonArray("notes") { ids.forEach { add(JsonPrimitive(it)) } } }, timeoutMs = WRITE_TIMEOUT_MS) { }
+
     override suspend fun guiBrowse(query: String): Result<Unit> =
         call("guiBrowse", { put("query", query) }) { }
 

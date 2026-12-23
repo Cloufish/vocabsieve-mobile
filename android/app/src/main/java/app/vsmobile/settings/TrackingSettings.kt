@@ -39,7 +39,24 @@ data class TrackingPrefs(
     /** Anki note type name -> which of its fields hold the word and the context. */
     val fields: Map<String, FieldMatch> = emptyMap(),
     val colourBy: ColourBy = ColourBy.ANKI,
-)
+    /** Only notes in this deck and its subdecks count; "" = every deck. */
+    val deck: String = "",
+) {
+    /** The queries as sent to Anki: each limited to [deck] when one is chosen. */
+    val matureSearch: String get() = inDeck(matureQuery)
+    val youngSearch: String get() = inDeck(youngQuery)
+    val allSearch: String get() = inDeck(allQuery)
+
+    /** [query] limited to [deck]; a blank query stays blank (it matches nothing here). */
+    fun inDeck(query: String): String =
+        if (deck.isBlank() || query.isBlank()) query else "${deckSearch(deck)} ($query)"
+}
+
+/** An Anki search for [deck] and its subdecks, with quotes and wildcards in the name taken literally. */
+fun deckSearch(deck: String): String {
+    val esc = deck.replace("\\", "\\\\").replace("\"", "\\\"").replace("*", "\\*").replace("_", "\\_")
+    return "\"deck:$esc\""
+}
 
 /** The active profile's id (null before the profile migration) and its settings, read from one DataStore snapshot. */
 data class ActiveTracking(val profileId: String?, val prefs: TrackingPrefs)
@@ -86,6 +103,7 @@ class TrackingSettings(private val dataStore: DataStore<Preferences>) {
             ),
             fields = decodeFields(p[s(id, "mining_track_fields")]),
             colourBy = p[s(id, "mining_track_colour_by")]?.let { n -> ColourBy.entries.firstOrNull { it.name == n } } ?: d.colourBy,
+            deck = p[s(id, "mining_track_deck")] ?: d.deck,
         ).let(::clamp)
     }
 
@@ -106,6 +124,7 @@ class TrackingSettings(private val dataStore: DataStore<Preferences>) {
         p[i(id, "mining_track_w_young_ctx")] = v.weights.youngCtx
         p[s(id, "mining_track_fields")] = encodeFields(v.fields)
         p[s(id, "mining_track_colour_by")] = v.colourBy.name
+        p[s(id, "mining_track_deck")] = v.deck.trim()
     }
 
     private fun clamp(v: TrackingPrefs): TrackingPrefs {

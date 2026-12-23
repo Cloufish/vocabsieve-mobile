@@ -83,7 +83,8 @@ class MiningViewModelFactory(
             outbox = object : MiningOutbox {
                 override suspend fun enqueue(draft: app.vsmobile.mining.NoteDraft, anki: AnkiPrefs, deck: String, allowDuplicate: Boolean, profileId: String?) =
                     container.outbox.enqueue(draft, anki, deck, allowDuplicate, profileId)
-                override suspend fun checkDuplicate(note: NewNote) = container.outbox.checkDuplicate(note)
+                override suspend fun checkDuplicate(note: NewNote, wordField: String) = container.outbox.checkDuplicate(note, wordField)
+                override suspend fun deleteSameWord(model: String, wordField: String, word: String) = container.outbox.deleteSameWord(model, wordField, word)
             },
             bookPrefs = container.database.bookPrefsDao(),
             deckNames = { container.anki.deckNames().getOrNull() },

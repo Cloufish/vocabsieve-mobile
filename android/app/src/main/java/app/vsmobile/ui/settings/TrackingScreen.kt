@@ -71,6 +71,7 @@ class TrackingAnki(
     val modelNames: suspend () -> Result<List<String>>,
     val modelFieldNames: suspend (model: String) -> Result<List<String>>,
     val guiBrowse: suspend (query: String) -> Result<Unit>,
+    val deckNames: suspend () -> Result<List<String>> = { Result.success(emptyList()) },
 )
 
 private sealed interface CountState {
@@ -147,7 +148,7 @@ private fun TrackingContent(
     var young by remember { mutableStateOf<CountState>(CountState.Loading) }
     var other by remember { mutableStateOf<CountState>(CountState.Loading) }
     // Runs when the tab opens, after a saved query changes and when Anki comes or goes; a newer run cancels an older one.
-    LaunchedEffect(cjk, notConnected, prefs.matureQuery, prefs.youngQuery, prefs.allQuery) {
+    LaunchedEffect(cjk, notConnected, prefs.matureSearch, prefs.youngSearch, prefs.allSearch) {
         if (cjk) return@LaunchedEffect
         if (notConnected) {
             mature = CountState.NotConnected
@@ -161,9 +162,9 @@ private fun TrackingContent(
         // Not in the background: the retry only runs while the screen is started.
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
-                mature = countState(anki.count(prefs.matureQuery, null))
-                young = countState(anki.count(prefs.youngQuery, prefs.matureQuery))
-                other = countState(anki.count(prefs.allQuery, "(${prefs.matureQuery}) or (${prefs.youngQuery})"))
+                mature = countState(anki.count(prefs.matureSearch, null))
+                young = countState(anki.count(prefs.youngSearch, prefs.matureSearch))
+                other = countState(anki.count(prefs.allSearch, "(${prefs.matureSearch}) or (${prefs.youngSearch})"))
                 // Anki not answering: try again later, so the counts come back when it does.
                 if (listOf(mature, young, other).none { it == CountState.NotConnected }) return@repeatOnLifecycle
                 delay(retryFailedAfterMs)
@@ -223,14 +224,28 @@ private fun TrackingContent(
         HorizontalDivider()
 
         Text("Anki tracking", style = MaterialTheme.typography.titleMedium)
-        QueryBlock("mature", "Mature notes", TrackingPrefs().matureQuery, prefs.matureQuery, mature.takeUnless { cjk },
-            onSave = { v -> save { it.copy(matureQuery = v) } }, onPreview = { preview(prefs.matureQuery) })
-        QueryBlock("young", "Young notes", TrackingPrefs().youngQuery, prefs.youngQuery, young.takeUnless { cjk },
-            onSave = { v -> save { it.copy(youngQuery = v) } }, onPreview = { preview("(${prefs.youngQuery}) -(${prefs.matureQuery})") })
-        QueryBlock("all", "Other notes (new cards)", TrackingPrefs().allQuery, prefs.allQuery, other.takeUnless { cjk },
-            onSave = { v -> save { it.copy(allQuery = v) } }, onPreview = { preview("(${prefs.allQuery}) -(${prefs.matureQuery}) -(${prefs.youngQuery})") })
+        var decks by remember { mutableStateOf<List<String>>(emptyList()) }
+        LaunchedEffect(notConnected) { if (!notConnected) anki.deckNames().onSuccess { d -> decks = d.sorted() } }
+        DropdownField(
+            label = "Deck",
+            value = prefs.deck.ifEmpty { ALL_DECKS },
+            options = listOf(ALL_DECKS) + decks,
+            onValueChange = {},
+            onCommit = { v -> save { it.copy(deck = if (v == ALL_DECKS) "" else v) } },
+            tag = "tracking-deck",
+        )
         Text(
-            "Each count leaves out the notes of the ones above it, so the last one is the new cards. Words in none of these notes are blue. To use one language's deck only, add deck:… to the first two and put it in place of deck:* in the last.",
+            "Only notes in this deck and its subdecks count. Pick a parent deck, such as one language's, to track all the decks under it.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        QueryBlock("mature", "Mature notes", TrackingPrefs().matureQuery, prefs.matureQuery, mature.takeUnless { cjk },
+            onSave = { v -> save { it.copy(matureQuery = v) } }, onPreview = { preview(prefs.matureSearch) })
+        QueryBlock("young", "Young notes", TrackingPrefs().youngQuery, prefs.youngQuery, young.takeUnless { cjk },
+            onSave = { v -> save { it.copy(youngQuery = v) } }, onPreview = { preview("(${prefs.youngSearch}) -(${prefs.matureSearch})") })
+        QueryBlock("all", "Other notes (new cards)", TrackingPrefs().allQuery, prefs.allQuery, other.takeUnless { cjk },
+            onSave = { v -> save { it.copy(allQuery = v) } }, onPreview = { preview("(${prefs.allSearch}) -(${prefs.matureSearch}) -(${prefs.youngSearch})") })
+        Text(
+            "Each count leaves out the notes of the ones above it, so the last one is the new cards. Words in none of these notes are blue.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         HorizontalDivider()
@@ -273,6 +288,8 @@ private fun TrackingContent(
         )
     }
 }
+
+internal const val ALL_DECKS = "All decks"
 
 private fun langCodes(text: String): List<String> = text.split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }.distinct()
 

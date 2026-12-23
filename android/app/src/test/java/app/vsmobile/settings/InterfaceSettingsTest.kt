@@ -29,7 +29,7 @@ class InterfaceSettingsTest {
 
     @Test fun defaultsMatchSpec() = runTest {
         assertEquals(
-            InterfacePrefs(ThemeMode.AUTO, true, Accent.DEFAULT, 1.0f, FreqDisplay.STARS),
+            InterfacePrefs(ThemeMode.AUTO, false, Accent.DEFAULT, 1.0f, FreqDisplay.STARS),
             settings.prefs.first(),
         )
     }

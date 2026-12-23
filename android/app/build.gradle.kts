@@ -19,8 +19,8 @@ android {
         applicationId = "app.vsmobile"
         minSdk = 29
         targetSdk = 36
-        versionCode = 8
-        versionName = "0.9.3"
+        versionCode = 25
+        versionName = "0.11.1"
     }
 
     signingConfigs {
@@ -83,6 +83,7 @@ dependencies {
     implementation(libs.androidx.documentfile)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.xz)
     implementation(libs.ankidroid.api)
 
     testImplementation(libs.junit)

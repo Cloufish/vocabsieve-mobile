@@ -15,7 +15,7 @@ enum class FreqDisplay { STARS, RANK }
 
 /** Accent colours used when Material You is off; [seed] is the ARGB primary of both schemes. */
 enum class Accent(val label: String, val seed: Long) {
-    DEFAULT("Indigo", 0xFF3F4F86),
+    DEFAULT("Ink", 0xFF1F4E5F),
     TEAL("Teal", 0xFF00796B),
     GREEN("Green", 0xFF2E7D32),
     ORANGE("Orange", 0xFFD84315),
@@ -25,7 +25,7 @@ enum class Accent(val label: String, val seed: Long) {
 
 data class InterfacePrefs(
     val theme: ThemeMode = ThemeMode.AUTO,
-    val dynamicColor: Boolean = true,
+    val dynamicColor: Boolean = false,
     val accent: Accent = Accent.DEFAULT,
     /** Applies to the transcript list and the mining sheet only. */
     val textScale: Float = 1.0f,

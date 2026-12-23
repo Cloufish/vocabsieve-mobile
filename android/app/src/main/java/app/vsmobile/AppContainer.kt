@@ -12,6 +12,7 @@ import app.vsmobile.data.MIGRATION_4_5
 import app.vsmobile.data.MIGRATION_5_6
 import app.vsmobile.data.MIGRATION_6_7
 import app.vsmobile.data.MIGRATION_7_8
+import app.vsmobile.data.MIGRATION_8_9
 import app.vsmobile.freq.FrequencyLists
 import app.vsmobile.freq.HttpUrlStream
 import app.vsmobile.pron.ForvoSource
@@ -24,6 +25,7 @@ import app.vsmobile.dict.local.DictionaryImporter
 import app.vsmobile.dict.local.DictionaryRegistry
 import app.vsmobile.dict.local.ImportManager
 import app.vsmobile.data.BookStateRepository
+import app.vsmobile.library.LibraryCache
 import app.vsmobile.library.LibraryRepository
 import app.vsmobile.mining.Outbox
 import app.vsmobile.playback.PlayerConnection
@@ -114,6 +116,7 @@ class AppContainer(context: Context) {
     val miningSettings = MiningSettings(dataStore).also { it.track(appScope) }
     val processingSettings = ProcessingSettings(dataStore)
     val conjugations = Conjugations(File(appContext.filesDir, "conjugations"))
+    val fonts = app.vsmobile.ui.theme.FontStore(File(appContext.filesDir, "fonts"))
     val lemmatizers: LemmatizerRegistry = LemmatizerRegistry(openAsset = { appContext.assets.open(it) })
 
     init {
@@ -122,9 +125,9 @@ class AppContainer(context: Context) {
     }
 
     val httpGet = HttpUrlGet()
-    val libraryRepository = LibraryRepository(appContext, playerSettings, ready::await)
+    val libraryRepository = LibraryRepository(appContext, playerSettings, ready::await, LibraryCache(File(appContext.filesDir, "library-cache.json")))
     val database = Room.databaseBuilder(appContext, AppDatabase::class.java, "vsmobile.db")
-        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
         .build()
     val dictionaryRegistry = DictionaryRegistry(
         listOf(WiktionarySource(httpGet), LingvaSource(httpGet, miningSettings::lingvaUrlNow)),
@@ -132,6 +135,8 @@ class AppContainer(context: Context) {
     )
     val dictionaryLookup = DictionaryLookup(dictionaryRegistry::sources, conjugations::rules)
     private val httpStream = HttpUrlStream()
+    val dictionaryCatalog by lazy { app.vsmobile.dict.download.DictionaryCatalog(httpStream) }
+    val dictionaryDownloader by lazy { app.vsmobile.dict.download.DictionaryDownloader(httpStream, File(appContext.cacheDir, "dict-downloads")) }
     val frequencyLists = FrequencyLists(database, httpStream)
     val pronunciationLookup = PronunciationLookup(
         listOf(ForvoSource(miningSettings::forvoKeyNow, miningSettings::forvoFormatNow, httpGet), WiktionaryAudioSource(httpGet)),
@@ -142,6 +147,7 @@ class AppContainer(context: Context) {
     val bookStateRepository = BookStateRepository(database)
     val trackingSettings = TrackingSettings(dataStore)
     val trackingStore = TrackingStore(database) { LocalDate.now().toEpochDay() }
+    val listeningStats = app.vsmobile.stats.ListeningStats(dataStore) { LocalDate.now().toEpochDay() }
     val cognates = Cognates { appContext.assets.open(it) }
 
     suspend fun wordKeysFor(lang: String): WordKeys = WordKeys(languageInfo(lang), lemmatizers.forLanguage(lang))

@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -76,9 +78,11 @@ import app.vsmobile.ui.profiles.ProfileEditDialog
 import app.vsmobile.ui.profiles.ProfileSwitcher
 import app.vsmobile.ui.profiles.ProfilesScreen
 import app.vsmobile.dict.LingvaSource
+import app.vsmobile.dict.local.dictionaryNamesFor
 import app.vsmobile.settings.Profile
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -111,6 +115,13 @@ fun AppNav(container: AppContainer) {
     // The new/edit profile dialog, open from the library's profile menu or the Profiles screen.
     var profileDialog by remember { mutableStateOf<ProfileDialog?>(null) }
     val showMessage: (String) -> Unit = { msg -> scope.launch { snackbar.showSnackbar(msg) } }
+    // A note was added: the message with a "View in Anki" button that opens the Anki browser on it.
+    val showAdded: (String, String) -> Unit = { msg, query ->
+        scope.launch {
+            val r = snackbar.showSnackbar(msg, actionLabel = VIEW_IN_ANKI, duration = SnackbarDuration.Long)
+            if (r == SnackbarResult.ActionPerformed) container.anki.guiBrowse(query).onFailure { showMessage("Couldn't open AnkiDroid: ${it.message}") }
+        }
+    }
     val profileFailed: (Throwable) -> Unit = { e -> showMessage("Couldn't save the profile: ${e.message}") }
     // Imports finish in the app scope, on any screen: the outcome is shown here, whichever screen is up.
     val importMessage by container.importManager.message.collectAsStateWithLifecycle()
@@ -212,13 +223,15 @@ fun AppNav(container: AppContainer) {
         NavHost(nav, startDestination = "library", modifier = Modifier.padding(padding)) {
             composable("library") {
                 val vm: LibraryViewModel = viewModel(factory = libraryFactory)
-                LibraryScreen(vm, onOpenBook = { book -> nav.navigate("player/${Uri.encode(book.id)}") }, onMessage = showMessage)
+                val listened by container.listeningStats.todayMs.collectAsStateWithLifecycle(0L)
+                val listeningDays by container.listeningStats.byDay.collectAsStateWithLifecycle(emptyMap())
+                LibraryScreen(vm, onOpenBook = { book -> nav.navigate("player/${Uri.encode(book.id)}") }, onMessage = showMessage, listenedTodayMs = listened, listeningDays = listeningDays)
             }
             composable(PLAYER_ROUTE, arguments = listOf(navArgument("bookId") { type = NavType.StringType })) { entry ->
                 val bookId = entry.arguments?.getString("bookId").orEmpty()
-                PlayerScreen(playerViewModel(bookId, container, entry), playerSheets, container, onMessage = showMessage)
+                PlayerScreen(playerViewModel(bookId, container, entry), playerSheets, container, onMessage = showMessage, onAdded = showAdded)
             }
-            composable("settings/player") { PlayerSettingsScreen(container.playerSettings, container.miningSettings, onMessage = showMessage) }
+            composable("settings/player") { PlayerSettingsScreen(container.playerSettings, container.miningSettings, onMessage = showMessage, fonts = container.fonts) }
             composable("settings") {
                 SettingsHome(
                     onOpenProfiles = { nav.navigate("settings/profiles") },
@@ -252,6 +265,7 @@ fun AppNav(container: AppContainer) {
                         modelNames = container.anki::modelNames,
                         modelFieldNames = container.anki::modelFieldNames,
                         guiBrowse = container.anki::guiBrowse,
+                        deckNames = container.anki::deckNames,
                     )
                 }
                 TrackingScreen(container.trackingSettings, activeProfile, container.ankiTracker.state, anki, container.appScope, onMessage = showMessage)
@@ -260,11 +274,11 @@ fun AppNav(container: AppContainer) {
                 MiscScreen(container.miningSettings, onReset = container::resetSettings, onMessage = showMessage)
             }
             composable("settings/sources") {
-                val names = remember { container.dictionaryRegistry.installed.map { l -> l.map { it.name } } }
+                val names = remember { combine(container.dictionaryRegistry.installed, container.profileStore.active) { l, p -> dictionaryNamesFor(l, p?.lang) } }
                 SourcesScreen(container.miningSettings, names, BUILT_IN_NAMES, profileName = activeProfile?.name)
             }
             composable("settings/processing") {
-                val names = remember { container.dictionaryRegistry.installed.map { l -> l.map { it.name } } }
+                val names = remember { combine(container.dictionaryRegistry.installed, container.profileStore.active) { l, p -> dictionaryNamesFor(l, p?.lang) } }
                 ProcessingScreen(container.processingSettings, container.miningSettings, names, BUILT_IN_NAMES)
             }
             composable("settings/profiles") {
@@ -288,6 +302,9 @@ fun AppNav(container: AppContainer) {
                         activeLang = { container.profileStore.active.first().lang },
                         appScope = container.appScope,
                         conjugations = container.conjugations,
+                        catalog = container.dictionaryCatalog,
+                        downloader = container.dictionaryDownloader,
+                        translateTo = { container.profileStore.active.first().translateTo },
                         onFreqDeleted = { name -> if (container.miningSettings.prefs.first().freqList == name) container.miningSettings.setFreqList(null) },
                     ) {
                         container.miningSettings.prefs.first().let { it.group1 to it.group2 }
@@ -376,3 +393,5 @@ fun AppNav(container: AppContainer) {
 
 /** The open profile dialog: [editing] is null for a new profile, which [switchAfterCreate] makes active once saved. */
 private class ProfileDialog(val editing: Profile?, val switchAfterCreate: Boolean)
+
+const val VIEW_IN_ANKI = "View in Anki"

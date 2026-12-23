@@ -80,6 +80,7 @@ class TrackingScreenTest {
         modelNames = { models },
         modelFieldNames = { fieldsOf(it) },
         guiBrowse = { browsed += it; browse(it) },
+        deckNames = { Result.success(listOf("Language Learning::German::GERMAN Sentence Mining", "Language Learning")) },
     )
 
     @Before fun setUp() {
@@ -459,6 +460,19 @@ class TrackingScreenTest {
 
     private fun androidx.compose.ui.test.junit4.ComposeTestRule.onAllText(text: String) =
         onAllNodesWithText(text).fetchSemanticsNodes()
+
+    @Test fun choosingADeckLimitsTheCountsAndIsSaved() {
+        show()
+        rule.waitUntil(5_000) { rule.onAllText("Matched 6410 notes").size == 3 }
+        rule.onNodeWithTag("tracking-deck").performScrollTo().performClick()
+        rule.onNodeWithText("Language Learning::German::GERMAN Sentence Mining").performClick()
+        val scoped = "\"deck:Language Learning::German::GERMAN Sentence Mining\" (prop:ivl>=14)"
+        rule.waitUntil(5_000) { counted.any { it.first == scoped && it.second == null } }
+        assertEquals("Language Learning::German::GERMAN Sentence Mining", runBlocking { settings.prefs.first() }.deck)
+        rule.onNodeWithTag("tracking-deck").performClick()
+        rule.onNodeWithText(ALL_DECKS).performClick()
+        rule.waitUntil(5_000) { runBlocking { settings.prefs.first() }.deck == "" }
+    }
 }
 
 /** Counts the writes through it that changed the stored data. */

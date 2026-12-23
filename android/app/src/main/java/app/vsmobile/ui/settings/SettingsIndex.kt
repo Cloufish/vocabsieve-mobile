@@ -44,6 +44,7 @@ val SETTINGS_INDEX: List<SettingsEntry> = listOf(
     e("Lingva URL", SettingsPage.NETWORK, "google translate server translation"),
     e("Colour words in the transcript", SettingsPage.TRACKING, "color highlight known"),
     e("Colour words by", SettingsPage.TRACKING, "color anki score"),
+    e("Tracked deck", SettingsPage.TRACKING, "deck anki tracking known words subdecks"),
     e("Anki tracking", SettingsPage.TRACKING, "mature young new query match fields"),
     e("Word scoring", SettingsPage.TRACKING, "points known learning"),
     e("Theme", SettingsPage.INTERFACE, "dark light"),

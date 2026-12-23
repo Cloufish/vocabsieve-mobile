@@ -19,6 +19,7 @@ import app.vsmobile.library.Book
 import app.vsmobile.mining.ClipResult
 import app.vsmobile.mining.NoteBuilder
 import app.vsmobile.mining.NoteDraft
+import app.vsmobile.mining.sameWordQuery
 import app.vsmobile.mining.UNVERIFIED_TAG
 import app.vsmobile.mining.clipWindow
 import app.vsmobile.mining.resolveDeck
@@ -28,6 +29,7 @@ import app.vsmobile.pron.Pronunciation
 import app.vsmobile.settings.AnkiPrefs
 import app.vsmobile.settings.MiningPrefs
 import app.vsmobile.status.Conn
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -129,6 +131,8 @@ data class MiningUiState(
     val freqRank: Int? = null,
     val pron: PronState = PronState(),
     val duplicateWarning: Boolean = false,
+    /** A "Delete from Anki" is running. */
+    val deleting: Boolean = false,
     val adding: Boolean = false,
 ) {
     val deck: String get() = resolveDeck(globalDeck, deckOverride)
@@ -143,15 +147,17 @@ data class MiningUiState(
 sealed interface MiningEvent {
     /** Show in the snackbar; the sheet stays open. */
     data class Message(val text: String) : MiningEvent
-    /** Close the sheet, optionally telling the user why. */
-    data class Close(val text: String?) : MiningEvent
+    /** Close the sheet, optionally telling the user why; [browseQuery] finds the added note in Anki ("View in Anki"). */
+    data class Close(val text: String?, val browseQuery: String? = null) : MiningEvent
 }
 
 /** The anki side of the sheet, as the sheet needs it (the real one is [app.vsmobile.mining.Outbox]). */
 interface MiningOutbox {
     /** [profileId] is the session's profile; the outbox falls back to its deck when Anki lacks [deck]. */
     suspend fun enqueue(draft: NoteDraft, anki: AnkiPrefs, deck: String, allowDuplicate: Boolean, profileId: String?): Long
-    suspend fun checkDuplicate(note: app.vsmobile.anki.NewNote): Boolean?
+    suspend fun checkDuplicate(note: app.vsmobile.anki.NewNote, wordField: String = ""): Boolean?
+    /** Deletes the notes of [model] whose [wordField] holds [word]; how many. */
+    suspend fun deleteSameWord(model: String, wordField: String, word: String): Result<Int> = Result.success(0)
 }
 
 /** The active profile's language setup, resolved once per sheet session so Group 1, Group 2 and the headword never mix profiles. */
@@ -410,7 +416,8 @@ class MiningViewModel(
                 var names = prefs.group1
                 var results = lookupSafe(names, word, tokens, prefs.lemmaPolicy, useLemma)
                 var notice: String? = null
-                if (results.isNotEmpty() && results.all { it is LookupResult.NotInstalled }) {
+                // Nothing set up (no names, or none installed): Wiktionary stands in.
+                if (results.all { it is LookupResult.NotInstalled }) {
                     notice = GROUP1_FALLBACK_NOTICE
                     names = listOf(WIKTIONARY_SOURCE)
                     results = lookupSafe(names, word, tokens, prefs.lemmaPolicy, useLemma)
@@ -533,6 +540,35 @@ class MiningViewModel(
         }
     }
 
+    /** Deletes the Anki note(s) for this word (same note type, same Word field), so that it can be added again. */
+    fun deleteExisting() {
+        if (_state.value.deleting) return
+        _state.update { it.copy(deleting = true) }
+        viewModelScope.launch {
+            val anki = deps.ankiPrefs()
+            val word = _state.value.word.trim().ifEmpty { normalizedSelection }
+            val r = try {
+                deps.outbox.deleteSameWord(anki.noteType, anki.fields.word, app.vsmobile.dict.escapeHtml(word))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+            val msg = r.fold(
+                onSuccess = { n ->
+                    if (n == 0) "No note for \"$word\" found in Anki"
+                    else {
+                        _state.update { it.copy(duplicateWarning = false) }
+                        if (n == 1) "Deleted \"$word\" from Anki" else "Deleted $n notes for \"$word\" from Anki"
+                    }
+                },
+                onFailure = { "Couldn't delete: ${it.message ?: it.javaClass.simpleName}" },
+            )
+            _state.update { it.copy(deleting = false) }
+            _events.trySend(MiningEvent.Message(msg))
+        }
+    }
+
     fun viewLastNote() {
         viewModelScope.launch {
             val msg = try {
@@ -565,10 +601,24 @@ class MiningViewModel(
     }
 
     private suspend fun add(force: Boolean) {
+        // "+" tapped before the dictionaries answered: wait for them (not forever) so the definitions are on the note.
+        withTimeoutOrNull(LOOKUP_WAIT_MS) { lookupJob?.join() }
         cutJob?.join()
         val s = _state.value
         val anki = deps.ankiPrefs()
         val word = s.word.trim().ifEmpty { normalizedSelection }
+        val definition1 = definitionOf(s.group1.getOrNull(s.group1Index), s.def1Edit).second
+        val definition2 = if (s.prefs.group2Enabled) definitionOf(s.group2.getOrNull(s.group2Index), s.def2Edit).second else ""
+        // A card with no definition at all is no use: refused when every mapped definition field (Definition#2 only
+        // with group 2 on) would stay empty. One of them is enough.
+        val defFields = buildList {
+            if (anki.fields.definition.isNotEmpty()) add(anki.fields.definition to definition1)
+            if (s.prefs.group2Enabled && anki.fields.definition2.isNotEmpty()) add(anki.fields.definition2 to definition2)
+        }
+        if (defFields.isNotEmpty() && defFields.all { it.second.isBlank() }) {
+            _events.trySend(MiningEvent.Message(noDefinitionMessage(word, defFields.map { it.first })))
+            return
+        }
         // A recording that can't be fetched never blocks the note: it is added without it and the reason is told.
         var pronNote: String? = null
         val pron = s.pron.selected?.let { s.pron.items.getOrNull(it) }
@@ -589,8 +639,8 @@ class MiningViewModel(
             bookTitle = request.book.title,
             sentence = NoteBuilder.formatSentence(s.sentence, request.selection, s.prefs.boldWord, s.prefs.capitalizeFirst, request.selectionStart),
             word = word,
-            definition1 = definitionOf(s.group1.getOrNull(s.group1Index), s.def1Edit).second,
-            definition2 = if (s.prefs.group2Enabled) definitionOf(s.group2.getOrNull(s.group2Index), s.def2Edit).second else "",
+            definition1 = definition1,
+            definition2 = definition2,
             clipFile = s.file,
             imageFile = null,
             tags = (
@@ -608,7 +658,7 @@ class MiningViewModel(
         if (!force && conn != Conn.DISABLED) {
             val note = NoteBuilder.build(draft, anki, deck, null, null, null, null)
             val dup = try {
-                deps.outbox.checkDuplicate(note)
+                deps.outbox.checkDuplicate(note, anki.fields.word)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -627,9 +677,18 @@ class MiningViewModel(
             unreachable -> "Queued \"$word\" — Anki unreachable"
             else -> "Added \"$word\""
         }
-        _events.trySend(MiningEvent.Close(if (pronNote != null) "$text — $pronNote" else text))
+        // Sent or about to be sent: the note can be looked up by its word. Not while Anki is off or unreachable.
+        val browse = if (conn == Conn.CONNECTED && !unreachable && anki.fields.word.isNotEmpty()) sameWordQuery(anki.noteType, anki.fields.word, word) else null
+        _events.trySend(MiningEvent.Close(if (pronNote != null) "$text — $pronNote" else text, browse))
     }
 }
+
+/** How long "+" waits for dictionary lookups still running before adding without them. */
+const val LOOKUP_WAIT_MS = 15_000L
+
+/** Why "+" added nothing: [fields] are the mapped definition fields that would stay empty. */
+fun noDefinitionMessage(word: String, fields: List<String>): String =
+    "Not added: no definition found for \"$word\" (${fields.joinToString(", ")}). Try another dictionary or type one in Edit."
 
 const val DECK_MISSING_MESSAGE = "Deck not found in Anki — using global deck until it exists"
 

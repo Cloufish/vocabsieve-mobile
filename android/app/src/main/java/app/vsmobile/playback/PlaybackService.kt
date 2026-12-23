@@ -67,6 +67,11 @@ class PlaybackService : MediaSessionService() {
 
     private val container get() = (application as VsApp).container
 
+    /** Counts the time spent listening, per day ("Listened today"). */
+    private val listened by lazy {
+        app.vsmobile.stats.ListenRecorder(container.appScope, { ms -> container.listeningStats.add(ms) }, SystemClock::elapsedRealtime)
+    }
+
     /** Counts heard sentences. Its work runs in the app scope, so it needs no UI and its pending writes outlive the service. */
     private val seen by lazy {
         SeenRecorder(
@@ -155,6 +160,7 @@ class PlaybackService : MediaSessionService() {
             if (isPlaying) seen.onPlayStart(currentKey(), player.currentPosition)
             if (!isPlaying) {
                 seen.onPaused(currentKey(), player.currentPosition)
+                listened.onPaused()
                 scope.launch { saver.onPauseOrStop(player.currentMediaItemIndex, player.currentPosition) }
             }
         }
@@ -204,6 +210,7 @@ class PlaybackService : MediaSessionService() {
     private suspend fun tick() {
         saver.onTick(player.isPlaying, player.currentMediaItemIndex, player.currentPosition)
         seen.tick(currentKey(), player.isPlaying, player.currentPosition, player.playbackParameters.speed)
+        listened.tick(player.isPlaying)
         if (sleep.timer.isExpired()) {
             sleep.timer.cancel()
             player.pause()
@@ -283,6 +290,7 @@ class PlaybackService : MediaSessionService() {
         if (player.mediaItemCount > 0) {
             runBlocking { saver.onPauseOrStop(player.currentMediaItemIndex, player.currentPosition) }
             seen.onPaused(currentKey(), player.currentPosition)
+            listened.onPaused()
         }
         scope.cancel()
         session?.release()

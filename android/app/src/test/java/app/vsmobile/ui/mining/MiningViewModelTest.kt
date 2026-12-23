@@ -65,6 +65,9 @@ class MiningViewModelTest {
     private var duplicate: Boolean? = true
     private var enqueueFailure: Exception? = null
     private var conn = Conn.CONNECTED
+    private var lookupDelayMs = 0L
+    private val deletedWords = mutableListOf<String>()
+    private var deleteResult: Result<Int> = Result.success(1)
     private var miningPrefs = MiningPrefs()
     private var processingCfg = MiningProcessing()
     private var headword: String? = "laufen"
@@ -100,12 +103,14 @@ class MiningViewModelTest {
             recordLookup = { _, w -> recordLookupFailure?.let { throw it }; recordedLookups += w },
             freqRank = { _, list, word, lemmatize -> freqCalls += Triple(list, word, lemmatize); if (word == "boom") throw java.io.IOException("db"); freqRanks[word] },
             lookup = { p, names, word, _, _: LemmaPolicy, useLemma, pf ->
+                if (lookupDelayMs > 0) kotlinx.coroutines.delay(lookupDelayMs)
                 policiesSeen += pf
                 lookupProfiles += p
                 lookups += LookupCall(names, word, useLemma)
                 names.map { n ->
                     if (n == WIKTIONARY_SOURCE && headword != null) LookupResult.Found(n, listOf(Definition(headword!!, "to <i>run</i>")))
-                    else if (n == WIKTIONARY_SOURCE) LookupResult.NotFound(n)
+                    else if (n == app.vsmobile.dict.LingvaSource.NAME && headword != null) LookupResult.Found(n, listOf(Definition(word, "run")))
+                    else if (n == WIKTIONARY_SOURCE || n == app.vsmobile.dict.LingvaSource.NAME) LookupResult.NotFound(n)
                     else LookupResult.NotInstalled(n)
                 }
             },
@@ -121,7 +126,8 @@ class MiningViewModelTest {
                     enqueued += Enqueued(draft, deck, allowDuplicate, profileId)
                     return 1
                 }
-                override suspend fun checkDuplicate(note: NewNote) = duplicate
+                override suspend fun checkDuplicate(note: NewNote, wordField: String) = duplicate
+                override suspend fun deleteSameWord(model: String, wordField: String, word: String): Result<Int> { deletedWords += word; return deleteResult }
             },
             bookPrefs = bookPrefs,
             deckNames = { listOf("Global", "Other") },
@@ -255,6 +261,81 @@ class MiningViewModelTest {
         assertNotNull(vm.state.value.file)
     }
 
+    @Test fun deletingTheExistingNoteClearsTheDuplicateWarning() = runTest {
+        duplicate = false
+        val vm = vm()
+        advanceUntilIdle()
+        vm.addNote()
+        advanceUntilIdle()
+        assertTrue(vm.state.value.duplicateWarning)
+        vm.deleteExisting()
+        advanceUntilIdle()
+        assertEquals(listOf("laufen"), deletedWords)
+        assertFalse(vm.state.value.duplicateWarning)
+        assertEquals(MiningEvent.Message("Deleted \"laufen\" from Anki"), vm.events.first())
+    }
+
+    @Test fun aFailedDeleteKeepsTheWarningAndSaysWhy() = runTest {
+        duplicate = false
+        deleteResult = Result.failure(java.io.IOException("AnkiDroid is busy"))
+        val vm = vm()
+        advanceUntilIdle()
+        vm.addNote()
+        advanceUntilIdle()
+        vm.deleteExisting()
+        advanceUntilIdle()
+        assertTrue(vm.state.value.duplicateWarning)
+        assertEquals(MiningEvent.Message("Couldn't delete: AnkiDroid is busy"), vm.events.first())
+    }
+
+    @Test fun anEmptyGroup1FallsBackToWiktionary() = runTest {
+        miningPrefs = MiningPrefs(group1 = emptyList())
+        val vm = vm()
+        advanceUntilIdle()
+        assertEquals(GROUP1_FALLBACK_NOTICE, vm.state.value.group1Notice)
+        assertEquals(WIKTIONARY_SOURCE, vm.state.value.group1.single().source)
+    }
+
+    @Test fun noDefinitionMeansNoNote() = runTest {
+        headword = null // the dictionary has no entry
+        val vm = vm()
+        advanceUntilIdle()
+        vm.addNote()
+        advanceUntilIdle()
+        assertTrue(enqueued.isEmpty())
+        assertEquals(MiningEvent.Message(noDefinitionMessage("laufen", listOf("Definition", "Definition#2"))), vm.events.first())
+        assertFalse(vm.state.value.adding)
+    }
+
+    @Test fun aTypedDefinitionIsEnough() = runTest {
+        headword = null
+        val vm = vm()
+        advanceUntilIdle()
+        vm.setDef1("to run")
+        vm.addNote()
+        advanceUntilIdle()
+        assertEquals("to run", enqueued.single().draft.definition1)
+    }
+
+    @Test fun oneGroupWithADefinitionIsEnough() = runTest {
+        headword = null // group 1 finds nothing
+        val vm = vm()
+        advanceUntilIdle()
+        vm.setDef2("run") // as if group 2 (Google Translate) had answered
+        vm.addNote()
+        advanceUntilIdle()
+        assertEquals("", enqueued.single().draft.definition1)
+        assertEquals("run", enqueued.single().draft.definition2)
+    }
+
+    @Test fun addingBeforeTheLookupFinishesWaitsForTheDefinitions() = runTest {
+        lookupDelayMs = 3_000
+        val vm = vm()
+        vm.addNote()
+        advanceUntilIdle()
+        assertEquals("to <i>run</i>", enqueued.single().draft.definition1)
+    }
+
     @Test fun addNoteEnqueuesTheFormattedDraft() = runTest {
         val vm = vm()
         advanceUntilIdle()
@@ -267,7 +348,8 @@ class MiningViewModelTest {
         assertEquals("to <i>run</i>", e.draft.definition1)
         assertEquals(vm.state.value.file, e.draft.clipFile)
         assertFalse(e.allowDuplicate)
-        assertEquals(MiningEvent.Close("Added \"laufen\""), vm.events.first())
+        // Added while connected: the event carries the search that finds the note, for "View in Anki".
+        assertEquals(MiningEvent.Close("Added \"laufen\"", "\"note:${AnkiPrefs().noteType}\" \"Word:laufen\""), vm.events.first())
     }
 
     @Test fun editedDefinitionIsEscapedWithLineBreaks() = runTest {
@@ -472,6 +554,8 @@ class MiningViewModelTest {
         assertEquals(0L to 5_100L, cuts.last()) // start clamped at 0
         assertNotNull(vm.state.value.file)
         vm.setSentence("Hallo")
+        vm.setDef1("hello") // nothing was looked up: the definitions are typed in
+        vm.setDef2("hi")
         vm.addNote(force = true)
         advanceUntilIdle()
         assertNotNull(enqueued.single().draft.clipFile)
@@ -577,11 +661,13 @@ class MiningViewModelTest {
         val vm = vm()
         advanceUntilIdle()
         assertEquals(0, vm.state.value.pron.selected)
+        pronResult = { kotlinx.coroutines.awaitCancellation() } // the new word's recordings never arrive
         vm.setWord("zurückkommen")
         assertTrue(vm.state.value.pron.loading)
         assertTrue(vm.state.value.pron.items.isEmpty())
         assertNull(vm.state.value.pron.selected)
         vm.addNote()
+        advanceUntilIdle() // "+" waits for the dictionaries, not for the recordings
         assertNull(enqueued.single().draft.pronunciationFile)
         assertEquals(0, downloads)
         val close = vm.events.first() as MiningEvent.Close
@@ -595,8 +681,10 @@ class MiningViewModelTest {
         val vm = vm()
         advanceUntilIdle()
         vm.playPronunciation(0)
+        pronResult = { kotlinx.coroutines.awaitCancellation() } // the new word's recordings never arrive
         vm.setWord("gehen") // the row is cleared at once; the new lookup has not finished
         vm.addNote()
+        advanceUntilIdle() // "+" waits for the dictionaries, not for the recordings
         assertNull(enqueued.single().draft.pronunciationFile)
     }
 
@@ -749,7 +837,8 @@ class MiningViewModelFixesTest {
             lookup = { _, names, _, _, _, _, _ ->
                 names.map { n ->
                     if (n == WIKTIONARY_SOURCE && headword != null) LookupResult.Found(n, listOf(Definition(headword!!, "d")))
-                    else if (n == WIKTIONARY_SOURCE) LookupResult.NotFound(n)
+                    else if (n == app.vsmobile.dict.LingvaSource.NAME && headword != null) LookupResult.Found(n, listOf(Definition(headword!!, "run")))
+                    else if (n == WIKTIONARY_SOURCE || n == app.vsmobile.dict.LingvaSource.NAME) LookupResult.NotFound(n)
                     else LookupResult.NotInstalled(n)
                 }
             },
@@ -760,7 +849,7 @@ class MiningViewModelFixesTest {
                     enqueued += draft
                     return 1
                 }
-                override suspend fun checkDuplicate(note: NewNote) = true
+                override suspend fun checkDuplicate(note: NewNote, wordField: String) = true
             },
             bookPrefs = object : BookPrefsDao {
                 override suspend fun get(bookId: String): BookPrefs? = null

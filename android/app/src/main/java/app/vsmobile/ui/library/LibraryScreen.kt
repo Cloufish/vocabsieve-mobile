@@ -6,6 +6,7 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -90,6 +91,13 @@ fun LibraryScreen(
     viewModel: LibraryViewModel,
     onOpenBook: (Book) -> Unit,
     onMessage: (String) -> Unit,
+    /** The tab shown when the library opens: books in progress, unless a test asks otherwise. */
+    initialTab: LibraryTab = LibraryTab.STARTED,
+    /** Time listened today, shown above the tabs; null hides it. */
+    listenedTodayMs: Long? = null,
+    /** Milliseconds listened per epoch day, for the streak graph opened from "Listened today". */
+    listeningDays: Map<Long, Long> = emptyMap(),
+    today: Long = java.time.LocalDate.now().toEpochDay(),
     modifier: Modifier = Modifier,
 ) {
     val books by viewModel.books.collectAsStateWithLifecycle()
@@ -102,7 +110,8 @@ fun LibraryScreen(
     val open by viewModel.openCollection.collectAsStateWithLifecycle()
     val downloadCovers by viewModel.downloadCovers.collectAsStateWithLifecycle()
     val query by viewModel.query.collectAsStateWithLifecycle()
-    var tab by rememberSaveable { mutableStateOf(LibraryTab.ALL) }
+    var tab by rememberSaveable { mutableStateOf(initialTab) }
+    var showStats by remember { mutableStateOf(false) }
     // The row list is computed once per change of its own inputs, so typing in the search stays smooth.
     val allCollections = remember(books) { collectionsOf(books) }
     val searched = remember(books, query) { searchBooks(books, query) }
@@ -162,12 +171,21 @@ fun LibraryScreen(
                 onUnfavourite = { viewModel.favouriteSelected(false) },
             )
         } else if (open == null && loaded && books.isNotEmpty()) {
+            if (listenedTodayMs != null) {
+                val streak = app.vsmobile.stats.streakSummary(listeningDays, today).current
+                Text(
+                    app.vsmobile.ui.theme.numerals("Listened today: ${app.vsmobile.stats.formatListened(listenedTodayMs)}" + (if (streak > 0) " · streak ${app.vsmobile.stats.daysLabel(streak)}" else "")),
+                    style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.clickable { showStats = true }.padding(horizontal = 16.dp, vertical = 4.dp).testTag("listened-today"),
+                )
+            }
+            if (showStats) ListeningStatsDialog(listeningDays, today, onDismiss = { showStats = false })
             PrimaryScrollableTabRow(selectedTabIndex = tab.ordinal, edgePadding = 8.dp) {
                 LibraryTab.entries.forEach { t ->
                     Tab(
                         selected = t == tab,
                         onClick = { tab = t },
-                        text = { Text("${t.label.uppercase()} (${counts.getValue(t)})") },
+                        text = { Text("${t.label} (${counts.getValue(t)})") },
                     )
                 }
             }
@@ -464,7 +482,7 @@ private fun BookRow(
             )
             Spacer(Modifier.weight(1f, fill = false).height(8.dp))
             Text(
-                timeLine(progress, finished, durations?.sum()),
+                app.vsmobile.ui.theme.numerals(timeLine(progress, finished, durations?.sum())),
                 style = MaterialTheme.typography.titleSmall,
                 modifier = Modifier.align(Alignment.End).padding(top = 8.dp, end = if (selecting) 12.dp else 0.dp),
             )
@@ -520,7 +538,7 @@ private fun Cover(book: Book, downloadCovers: Boolean) {
             ?: book.chapters.firstOrNull()?.let { ch ->
                 embeddedCover(context, Uri.parse(ch.mp3Uri), context.cacheDir, book.id)?.let(Uri::fromFile)
             }
-            ?: (if (downloadCovers) onlineCover(book.title, context.cacheDir, book.id)?.let(Uri::fromFile) else null)
+            ?: (if (downloadCovers) onlineCover(book.title, context.cacheDir, book.id, series = book.collection?.name)?.let(Uri::fromFile) else null)
             ?: return@produceState
         value = withContext(Dispatchers.IO) { loadThumbnail(context, uri, 240) }
     }

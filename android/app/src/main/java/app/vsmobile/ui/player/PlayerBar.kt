@@ -4,6 +4,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import app.vsmobile.library.chapterDurations
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
@@ -50,11 +55,20 @@ fun PlayerBarTitle(vm: PlayerViewModel) {
     val book by vm.book.collectAsStateWithLifecycle()
     val state by vm.player.collectAsStateWithLifecycle()
     val b = book ?: return
-    ChapterTitle(b.title, b.chapters, if (state.bookId == b.id) state.chapterIndex else 0, onPick = vm::seekChapter)
+    val context = LocalContext.current
+    val durations by produceState<List<Long>?>(null, b.id, b.chapters) { value = chapterDurations(context, b, context.cacheDir) }
+    ChapterTitle(b.title, b.chapters, if (state.bookId == b.id) state.chapterIndex else 0, startsMs = durations?.let(::chapterStarts), onPick = vm::seekChapter)
 }
 
 @Composable
-internal fun ChapterTitle(bookTitle: String, chapters: List<Chapter>, selected: Int, onPick: (Int) -> Unit) {
+internal fun ChapterTitle(
+    bookTitle: String,
+    chapters: List<Chapter>,
+    selected: Int,
+    /** Where each chapter starts in the book; null while unknown. */
+    startsMs: List<Long>? = null,
+    onPick: (Int) -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
     Box {
         Row(
@@ -72,6 +86,7 @@ internal fun ChapterTitle(bookTitle: String, chapters: List<Chapter>, selected: 
             chapters.forEachIndexed { i, ch ->
                 DropdownMenuItem(
                     text = { Text("${ch.name} \u2014 ${statusLabel(ch.status)}") },
+                    trailingIcon = startsMs?.getOrNull(i)?.let { ms -> { Text(app.vsmobile.ui.theme.numerals(formatTime(ms)), Modifier.padding(start = 12.dp).testTag("chapter-start-$i"), style = MaterialTheme.typography.bodyMedium) } },
                     onClick = { open = false; onPick(i) },
                 )
             }
@@ -97,3 +112,6 @@ fun PlayerBarMenu(sheets: PlayerSheets) {
         }
     }
 }
+
+/** Where each chapter starts in the whole book: the sum of the durations before it. */
+internal fun chapterStarts(durations: List<Long>): List<Long> = durations.runningFold(0L) { acc, d -> acc + d }.dropLast(1)

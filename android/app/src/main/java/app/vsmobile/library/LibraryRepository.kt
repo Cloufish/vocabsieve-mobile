@@ -16,6 +16,8 @@ class LibraryRepository(
     private val settings: PlayerSettings,
     /** Suspends until the startup profile migration is done; scans wait for it (see AppContainer.ready). */
     private val awaitReady: suspend () -> Unit = {},
+    /** The last scan, shown at once on start while a fresh scan runs; null keeps nothing. */
+    private val cache: LibraryCache? = null,
 ) {
     private val scanLock = Mutex()
 
@@ -53,6 +55,12 @@ class LibraryRepository(
         val started = generation.get()
         withContext(Dispatchers.IO) {
             val roots = settings.prefs.first().libraryRoots
+            // Before the first scan of these roots, show what the last one found while this one runs.
+            if (!_loaded.value) cache?.read(roots)?.let { cached ->
+                if (generation.get() != started) return@withContext
+                _books.value = cached
+                _loaded.value = true
+            }
             val granted = context.contentResolver.persistedUriPermissions
                 .filter { it.isReadPermission }.map { it.uri.toString() }.toSet()
             val nodes = ArrayList<FileNode>()
@@ -63,11 +71,18 @@ class LibraryRepository(
                 } else null
                 if (node != null) nodes += node else lost += root
             }
-            val found = scanLibrary(nodes)
+            val found = try {
+                scanLibrary(nodes)
+            } catch (e: Exception) {
+                // Never leave the library on its spinner: show what there is (or the empty state) and let the error out.
+                if (generation.get() == started) _loaded.value = true
+                throw e
+            }
             if (generation.get() != started) return@withContext // superseded by a clearing rescan, which scans next
             _books.value = found
             _missingRoots.value = lost
             _loaded.value = true
+            if (lost.isEmpty()) cache?.write(roots, found)
         }
     }
 

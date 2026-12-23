@@ -1,5 +1,6 @@
 package app.vsmobile.ui.player
 
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,6 +44,7 @@ import app.vsmobile.ui.mining.MiningViewModel
 import app.vsmobile.ui.mining.MiningViewModelFactory
 import app.vsmobile.lang.TokenizerMode
 import app.vsmobile.lang.languageInfo
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlin.math.roundToInt
@@ -65,7 +67,15 @@ fun playerViewModel(bookId: String, container: AppContainer, owner: ViewModelSto
 }
 
 @Composable
-fun PlayerScreen(vm: PlayerViewModel, sheets: PlayerSheets, container: AppContainer, onMessage: (String) -> Unit = {}, modifier: Modifier = Modifier) {
+fun PlayerScreen(
+    vm: PlayerViewModel,
+    sheets: PlayerSheets,
+    container: AppContainer,
+    onMessage: (String) -> Unit = {},
+    modifier: Modifier = Modifier,
+    /** A note was added: the message and the Anki search that finds it. */
+    onAdded: (text: String, browseQuery: String) -> Unit = { t, _ -> onMessage(t) },
+) {
     val context = LocalContext.current
     val requestNotifications = rememberNotificationPermissionRequester()
     DisposableEffect(requestNotifications) {
@@ -80,6 +90,9 @@ fun PlayerScreen(vm: PlayerViewModel, sheets: PlayerSheets, container: AppContai
     val wordColours by vm.wordColours.collectAsStateWithLifecycle()
     val mining by vm.mining.collectAsStateWithLifecycle()
     val interfacePrefs by remember(container) { container.interfaceSettings.prefs }.collectAsStateWithLifecycle(InterfacePrefs())
+    val readerFont by remember(container) { container.playerSettings.prefs.map { it.readerFont }.distinctUntilChanged() }.collectAsStateWithLifecycle("DEFAULT")
+    val fontVersion by container.fonts.version.collectAsStateWithLifecycle()
+    val fontFamily = remember(readerFont, fontVersion) { container.fonts.family(app.vsmobile.ui.theme.ReaderFont.of(readerFont)) }
     val follow = remember { FollowState() }
     val tokenizerMode by remember(container) { container.profileStore.active.map { languageInfo(it.lang).tokenizer } }
         .collectAsStateWithLifecycle(TokenizerMode.SPACED)
@@ -113,6 +126,8 @@ fun PlayerScreen(vm: PlayerViewModel, sheets: PlayerSheets, container: AppContai
                 is TranscriptUi.Ready -> Column(Modifier.fillMaxSize()) {
                     if (t.stale) AssistChip(onClick = {}, enabled = false, label = { Text("Transcript older than audio") }, modifier = Modifier.padding(horizontal = 16.dp))
                     ScaledText(interfacePrefs.textScale) {
+                        val typography = MaterialTheme.typography
+                        MaterialTheme(typography = typography.copy(bodyLarge = typography.bodyLarge.copy(fontFamily = fontFamily))) {
                         TranscriptView(
                             cues = t.cues,
                             currentIndex = currentIndex,
@@ -125,6 +140,7 @@ fun PlayerScreen(vm: PlayerViewModel, sheets: PlayerSheets, container: AppContai
                             ankiLabels = wordColours?.anki ?: true,
                             modifier = Modifier.weight(1f),
                         )
+                        }
                     }
                 }
             }
@@ -137,7 +153,7 @@ fun PlayerScreen(vm: PlayerViewModel, sheets: PlayerSheets, container: AppContai
             key = "mining:${session.serial}",
             factory = MiningViewModelFactory(session.request, container, context),
         )
-        MiningSheet(miningVm, interfacePrefs.textScale, interfacePrefs.freqDisplay, onDismiss = vm::dismissMining, onMessage = onMessage)
+        MiningSheet(miningVm, interfacePrefs.textScale, interfacePrefs.freqDisplay, onDismiss = vm::dismissMining, onMessage = onMessage, onAdded = onAdded)
     }
     if (sheets.deck) BookDeckDialogHost(b, container, onDismiss = { sheets.deck = false }, onMessage = onMessage)
     if (sheets.bookmarks) {
@@ -165,7 +181,7 @@ private fun Controls(state: PlayerUiState, loaded: Boolean, hasNext: Boolean, vm
     val duration = state.durationMs.coerceAtLeast(1)
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(formatTime(seeking?.toLong() ?: state.positionMs), style = MaterialTheme.typography.labelMedium)
+            Text(app.vsmobile.ui.theme.numerals(formatTime(seeking?.toLong() ?: state.positionMs)), style = MaterialTheme.typography.labelMedium)
             Slider(
                 value = (seeking ?: state.positionMs.toFloat()).coerceIn(0f, duration.toFloat()),
                 onValueChange = { seeking = it },
@@ -173,7 +189,7 @@ private fun Controls(state: PlayerUiState, loaded: Boolean, hasNext: Boolean, vm
                 valueRange = 0f..duration.toFloat(),
                 modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
             )
-            Text(formatTime(state.durationMs), style = MaterialTheme.typography.labelMedium)
+            Text(app.vsmobile.ui.theme.numerals(formatTime(state.durationMs)), style = MaterialTheme.typography.labelMedium)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
             ControlButton("\u23EE", enabled = loaded) { vm.seekChapter(state.chapterIndex - 1) }
@@ -185,9 +201,11 @@ private fun Controls(state: PlayerUiState, loaded: Boolean, hasNext: Boolean, vm
             ControlButton("\u23ED", enabled = loaded && hasNext) { vm.seekChapter(state.chapterIndex + 1) }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            TextButton(onClick = { showSpeed = true }) { Text(formatSpeed(state.speed)) }
-            TextButton(onClick = { showSleep = true }) { Text(sleepLabel(state)) }
+            TextButton(onClick = { showSpeed = true }) { Text(app.vsmobile.ui.theme.numerals(formatSpeed(state.speed))) }
+            TextButton(onClick = { showSleep = true }) { Text(app.vsmobile.ui.theme.numerals(sleepLabel(state))) }
             TextButton(onClick = vm::bookmark) { Text("Bookmark") }
+            val loop by vm.loop.collectAsStateWithLifecycle()
+            TextButton(onClick = vm::toggleLoop, enabled = loaded, modifier = Modifier.testTag("loop")) { Text(if (loop != null) "Repeating \u21BB" else "Repeat") }
         }
     }
     if (showSpeed) SpeedDialog(state.speed, onPick = vm::setSpeed, onDismiss = { showSpeed = false })

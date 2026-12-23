@@ -33,7 +33,7 @@ fun VsTheme(
             if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         else -> accentColorScheme(prefs.accent, darkTheme)
     }
-    CompositionLocalProvider(LocalDarkTheme provides darkTheme) { MaterialTheme(colorScheme = colorScheme, content = content) }
+    CompositionLocalProvider(LocalDarkTheme provides darkTheme) { MaterialTheme(colorScheme = colorScheme, typography = VsTypography, content = content) }
 }
 
 /** Resolves the theme mode against the system setting. */
@@ -48,6 +48,7 @@ fun isDark(mode: ThemeMode, systemDark: Boolean): Boolean = when (mode) {
  * keeps 3:1 contrast on dark surfaces. Secondary and tertiary are a muted tint of the same hue, not baseline purple.
  */
 fun accentColorScheme(accent: Accent, dark: Boolean): ColorScheme {
+    if (accent == Accent.DEFAULT) return if (dark) InkDark else InkLight
     val seed = Color(accent.seed)
     val muted = Color(0xFF777777)
     return if (dark) {
@@ -96,3 +97,39 @@ fun ScaledText(scale: Float, content: @Composable () -> Unit) {
 
 /** Whether the app's theme (its own setting, then the system's) is dark; word colours follow it. */
 val LocalDarkTheme = staticCompositionLocalOf { false }
+
+/*
+ * The default "Ink" scheme: blue-black fountain-pen ink on a cool, neutral page, with highlighter yellow
+ * (tertiaryContainer) marking the line being read.
+ */
+private val InkLight = lightColorScheme(
+    primary = Color(0xFF1F4E5F), onPrimary = Color.White,
+    primaryContainer = Color(0xFFCFE3EA), onPrimaryContainer = Color(0xFF0B2A35),
+    secondary = Color(0xFF55666C), onSecondary = Color.White,
+    secondaryContainer = Color(0xFFDCE4E6), onSecondaryContainer = Color(0xFF1A2629),
+    tertiary = Color(0xFF7A6000), onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFFFE17A), onTertiaryContainer = Color(0xFF2E2400),
+    background = Color(0xFFF6F7F5), onBackground = Color(0xFF1A1F21),
+    surface = Color(0xFFF6F7F5), onSurface = Color(0xFF1A1F21),
+    surfaceVariant = Color(0xFFDFE4E3), onSurfaceVariant = Color(0xFF41494B),
+    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF0F2F0),
+    surfaceContainer = Color(0xFFEAEDEB), surfaceContainerHigh = Color(0xFFE4E8E6),
+    surfaceContainerHighest = Color(0xFFDEE2E0),
+    outline = Color(0xFF71797B), outlineVariant = Color(0xFFC3CACB),
+)
+
+private val InkDark = darkColorScheme(
+    primary = Color(0xFF8FC6D8), onPrimary = Color(0xFF003543),
+    primaryContainer = Color(0xFF1F4E5F), onPrimaryContainer = Color(0xFFCFE3EA),
+    secondary = Color(0xFFBDC8CB), onSecondary = Color(0xFF273235),
+    secondaryContainer = Color(0xFF3D4A4E), onSecondaryContainer = Color(0xFFDCE4E6),
+    tertiary = Color(0xFFE9C54A), onTertiary = Color(0xFF3D2F00),
+    tertiaryContainer = Color(0xFF4F4000), onTertiaryContainer = Color(0xFFFFE17A),
+    background = Color(0xFF121719), onBackground = Color(0xFFE0E4E5),
+    surface = Color(0xFF121719), onSurface = Color(0xFFE0E4E5),
+    surfaceVariant = Color(0xFF3F484B), onSurfaceVariant = Color(0xFFBFC8CB),
+    surfaceContainerLowest = Color(0xFF0D1113), surfaceContainerLow = Color(0xFF191E20),
+    surfaceContainer = Color(0xFF1D2325), surfaceContainerHigh = Color(0xFF272D2F),
+    surfaceContainerHighest = Color(0xFF32383A),
+    outline = Color(0xFF899295), outlineVariant = Color(0xFF3F484B),
+)

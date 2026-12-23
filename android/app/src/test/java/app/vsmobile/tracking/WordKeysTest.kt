@@ -68,7 +68,7 @@ class WordKeysTest {
 
     @Test fun germanFormsWithSeveralVerbsGetTheLikelyOne() = check(
         "de",
-        "gefällt" to "gefallen", "Gefällt" to "gefallen", "gefallen" to "gefallen", "verbracht" to "verbringen",
+        "gefällt" to "gefallen", "isst" to "essen", "Gefällt" to "gefallen", "gefallen" to "gefallen", "verbracht" to "verbringen",
         "verbrachte" to "verbringen", "erbracht" to "erbringen", "erkannte" to "erkennen", "zugehört" to "zuhören",
         "gelobt" to "loben", "gereicht" to "reichen", "vermißt" to "vermissen", "überdacht" to "überdenken",
         "dachte" to "denken", "Dachte" to "denken", "dachten" to "denken", "gelangt" to "gelangen", "gelangen" to "gelangen",

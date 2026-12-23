@@ -65,6 +65,16 @@ fun coverQuery(title: String): String =
         .replace(Regex("""\s+"""), " ")
         .trim(' ', '-', '.', ',')
 
+/**
+ * What to search for: with a [series] whose name the title lacks, "series title" first, then the title alone.
+ * Searches shorter than two characters are left out.
+ */
+fun coverQueries(title: String, series: String?): List<String> {
+    val own = coverQuery(title)
+    val withSeries = series?.let { coverQuery(it) }?.takeIf { it.length >= 2 && !own.contains(it, ignoreCase = true) }?.let { "$it $own".trim() }
+    return listOfNotNull(withSeries, own).filter { it.length >= 2 }.distinct()
+}
+
 private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
 private val json = Json { ignoreUnknownKeys = true }
@@ -101,6 +111,8 @@ suspend fun onlineCover(
     cacheDir: File,
     key: String,
     http: CoverHttp = UrlCoverHttp(),
+    /** The collection the book is in ("Die Tribute von Panem" for "Band 1"): searched together with the title first. */
+    series: String? = null,
     now: () -> Long = System::currentTimeMillis,
 ): File? = withContext(Dispatchers.IO) {
     val dir = File(cacheDir, "covers")
@@ -108,13 +120,17 @@ suspend fun onlineCover(
     val miss = File(dir, sha1(key) + "-online.none")
     if (file.isFile && file.length() > 0) return@withContext file
     if (miss.isFile && now() - miss.lastModified() < MISS_TTL_MS) return@withContext null
-    val query = coverQuery(title)
-    if (query.length < 2) return@withContext null
+    val queries = coverQueries(title, series)
+    if (queries.isEmpty()) return@withContext null
     try {
-        val url = itunesArtwork(http, query, "audiobook")
-            ?: itunesArtwork(http, query, "podcast")
-            ?: itunesArtwork(http, query, "ebook")
-            ?: openLibraryArtwork(http, query)
+        var url: String? = null
+        for (query in queries) {
+            url = itunesArtwork(http, query, "audiobook")
+                ?: itunesArtwork(http, query, "podcast")
+                ?: itunesArtwork(http, query, "ebook")
+                ?: openLibraryArtwork(http, query)
+            if (url != null) break
+        }
         val bytes = url?.let { http.bytes(it) }?.takeIf { it.size > 100 }
         dir.mkdirs()
         if (bytes == null) {

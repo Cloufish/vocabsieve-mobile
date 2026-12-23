@@ -120,8 +120,26 @@ class Outbox(
     }
 
     /** True when the note can be added, false for a duplicate, null when unknown (unreachable or error). */
-    suspend fun checkDuplicate(note: NewNote): Boolean? =
-        client.canAddNotes(listOf(note)).getOrNull()?.firstOrNull()
+    /**
+     * True when [note] may be added, false when Anki already has it (by its first field, or a note of the same type
+     * whose [wordField] holds the same word), null when Anki can't be asked.
+     */
+    /** Deletes the notes of [model] whose [wordField] holds [word] (as stored, HTML-escaped); returns how many. */
+    suspend fun deleteSameWord(model: String, wordField: String, word: String): Result<Int> {
+        if (wordField.isEmpty() || word.isBlank()) return Result.success(0)
+        val ids = client.findNotes(sameWordQuery(model, wordField, word.trim())).getOrElse { return Result.failure(it) }
+        if (ids.isEmpty()) return Result.success(0)
+        return client.deleteNotes(ids).map { ids.size }
+    }
+
+    suspend fun checkDuplicate(note: NewNote, wordField: String = ""): Boolean? {
+        val canAdd = client.canAddNotes(listOf(note)).getOrNull()?.firstOrNull() ?: return null
+        if (!canAdd) return false
+        val word = note.fields[wordField]?.trim().orEmpty()
+        if (wordField.isEmpty() || word.isEmpty()) return true
+        val ids = client.findNotes(sameWordQuery(note.model, wordField, word)).getOrNull() ?: return true
+        return ids.isEmpty()
+    }
 
     /**
      * Starts a drain. A drain already waiting for the lock covers this trigger, so a burst of triggers causes at
@@ -267,4 +285,10 @@ private class DeckNames {
         // An unreachable answer ends the drain, so only successes and other failures are worth keeping.
         result = it
     }
+}
+
+/** An Anki search for notes of [model] whose [field] is exactly [word] (case aside; wildcards escaped). */
+internal fun sameWordQuery(model: String, field: String, word: String): String {
+    fun esc(s: String) = s.replace("\\", "\\\\").replace("\"", "\\\"").replace("*", "\\*").replace("_", "\\_")
+    return "\"note:${esc(model)}\" \"${esc(field)}:${esc(word)}\""
 }

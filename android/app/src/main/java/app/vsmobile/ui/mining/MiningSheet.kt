@@ -1,5 +1,7 @@
 package app.vsmobile.ui.mining
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.runtime.saveable.rememberSaveable
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
@@ -29,6 +31,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.material3.Text
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -38,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
@@ -72,6 +76,7 @@ class MiningActions(
     val onClear: () -> Unit = {},
     val onPlayPron: (Int) -> Unit = {},
     val onNoPron: () -> Unit = {},
+    val onDeleteExisting: () -> Unit = {},
 )
 
 private fun MiningViewModel.actions(openWeb: () -> Unit, openDeck: () -> Unit) = MiningActions(
@@ -80,12 +85,20 @@ private fun MiningViewModel.actions(openWeb: () -> Unit, openDeck: () -> Unit) =
     onNudgeStart = ::nudgeStart, onNudgeEnd = ::nudgeEnd, onPlay = ::playClip,
     onTags = ::setTags, onDeck = openDeck,
     onAdd = ::addNote, onViewLast = ::viewLastNote, onClear = ::clear,
-    onPlayPron = ::playPronunciation, onNoPron = ::selectNoPronunciation,
+    onPlayPron = ::playPronunciation, onNoPron = ::selectNoPronunciation, onDeleteExisting = ::deleteExisting,
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MiningSheet(vm: MiningViewModel, textScale: Float, freqDisplay: FreqDisplay, onDismiss: () -> Unit, onMessage: (String) -> Unit) {
+fun MiningSheet(
+    vm: MiningViewModel,
+    textScale: Float,
+    freqDisplay: FreqDisplay,
+    onDismiss: () -> Unit,
+    onMessage: (String) -> Unit,
+    /** A note was added: the message, and the Anki search that finds it (for a "View in Anki" button). */
+    onAdded: (text: String, browseQuery: String) -> Unit = { t, _ -> onMessage(t) },
+) {
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var deckDialog by remember { mutableStateOf(false) }
@@ -100,7 +113,8 @@ fun MiningSheet(vm: MiningViewModel, textScale: Float, freqDisplay: FreqDisplay,
             when (e) {
                 is MiningEvent.Message -> inSheet(e.text)
                 is MiningEvent.Close -> {
-                    e.text?.let(onMessage)
+                    val q = e.browseQuery
+                    if (e.text != null && q != null) onAdded(e.text, q) else e.text?.let(onMessage)
                     onDismiss()
                 }
             }
@@ -119,7 +133,18 @@ fun MiningSheet(vm: MiningViewModel, textScale: Float, freqDisplay: FreqDisplay,
         }
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    // A small card first (word, definition, sentence, +); "Edit" opens the full sheet.
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    if (!expanded) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+            ScaledText(textScale) {
+                Box {
+                    MiningPopupContent(state, vm.request, vm.actions(openWeb, openDeck = { deckDialog = true }), onExpand = { expanded = true })
+                    SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+                }
+            }
+        }
+    } else ModalBottomSheet(onDismissRequest = onDismiss) {
         ScaledText(textScale) {
             Box {
                 MiningSheetContent(state, vm.request, vm.actions(openWeb, openDeck = { deckDialog = true }), freqDisplay)
@@ -207,10 +232,7 @@ fun MiningSheetContent(
         )
 
         if (state.duplicateWarning) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Possible duplicate — add anyway?", color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f))
-                TextButton(onClick = { actions.onAdd(true) }) { Text("Add anyway") }
-            }
+            DuplicateNotice(state.word, state.deleting, actions.onDeleteExisting, Modifier.testTag("duplicate"))
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Button(onClick = { actions.onAdd(false) }, enabled = !state.adding && state.sentence.isNotBlank(), modifier = Modifier.testTag("add-note")) { Text("Add note") }
@@ -303,6 +325,8 @@ private fun DefinitionPanel(
             Text(
                 if (html.isEmpty()) AnnotatedString(text) else AnnotatedString.fromHtml(html),
                 style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("$tag-text"),
+                // No definition (not found, not installed, unavailable): red, since "+" will refuse to add.
+                color = if (html.isEmpty() && edit == null) MaterialTheme.colorScheme.error else Color.Unspecified,
             )
             if (allowEdit) TextButton(onClick = { editing = true }) { Text("Edit") }
         }
@@ -329,5 +353,89 @@ internal fun boldSelection(sentence: String, selection: String): AnnotatedString
         append(sentence.substring(0, at))
         withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(sentence.substring(at, at + selection.length)) }
         append(sentence.substring(at + selection.length))
+    }
+}
+
+/** Shown when Anki already has the note; duplicates are never added. */
+const val DUPLICATE_MESSAGE = "Already in Anki — not added"
+
+/** The small card: word, the first definition, the sentence, and a + that adds the note as it is. */
+@Composable
+fun MiningPopupContent(state: MiningUiState, request: MiningRequest, actions: MiningActions, onExpand: () -> Unit) {
+    androidx.compose.material3.Card(Modifier.fillMaxWidth().testTag("mining-popup")) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    state.word.ifBlank { request.selection },
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.weight(1f).testTag("popup-word"),
+                )
+                TextButton(onClick = onExpand, modifier = Modifier.testTag("popup-edit")) { Text("Edit") }
+                androidx.compose.material3.FilledIconButton(
+                    onClick = { actions.onAdd(false) },
+                    enabled = !state.adding && state.sentence.isNotBlank() && !state.duplicateWarning,
+                    modifier = Modifier.testTag("popup-add"),
+                ) { Text("+", style = MaterialTheme.typography.titleLarge) }
+            }
+            Column(Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                PopupDefinition(state.group1.getOrNull(state.group1Index), state.def1Edit, state.group1Loading, "popup-def")
+                // Group 2 (often a translation) goes on the card too, so it is shown as well.
+                if (state.prefs.group2Enabled) {
+                    PopupDefinition(state.group2.getOrNull(state.group2Index), state.def2Edit, state.group2Loading, "popup-def2")
+                }
+            }
+            Text(
+                boldSelection(state.sentence, request.selection),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("popup-sentence"),
+            )
+            if (state.duplicateWarning) DuplicateNotice(state.word, state.deleting, actions.onDeleteExisting)
+        }
+    }
+}
+
+/** One group's definition in the popup: red when there is none, since "+" then refuses to add. */
+@Composable
+private fun PopupDefinition(result: LookupResult?, edit: String?, loading: Boolean, tag: String) {
+    if (result == null) {
+        Text(
+            if (loading) "Looking up…" else "No definition",
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (loading) Color.Unspecified else MaterialTheme.colorScheme.error,
+            modifier = Modifier.testTag(tag),
+        )
+        return
+    }
+    Column {
+        val (text, html) = definitionOf(result, edit)
+        Text(
+            if (html.isEmpty()) AnnotatedString(text) else AnnotatedString.fromHtml(html),
+            style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag(tag),
+            color = if (html.isEmpty() && edit == null) MaterialTheme.colorScheme.error else Color.Unspecified,
+        )
+        Text(result.source, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** "Already in Anki", with a way to delete that note (after a confirmation) so the word can be added afresh. */
+@Composable
+private fun DuplicateNotice(word: String, deleting: Boolean, onDelete: () -> Unit, modifier: Modifier = Modifier) {
+    var confirm by remember { mutableStateOf(false) }
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Text(DUPLICATE_MESSAGE, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+        TextButton(onClick = { confirm = true }, enabled = !deleting, modifier = Modifier.testTag("delete-existing")) { Text("Delete from Anki") }
+    }
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("Delete from Anki?") },
+            text = { Text("The Anki note for \"$word\" and its cards, with their review history, will be deleted.") },
+            confirmButton = {
+                TextButton(onClick = { confirm = false; onDelete() }, modifier = Modifier.testTag("delete-confirm")) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
+        )
     }
 }

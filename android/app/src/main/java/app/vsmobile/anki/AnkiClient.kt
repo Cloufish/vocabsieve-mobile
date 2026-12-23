@@ -20,6 +20,9 @@ interface AnkiClient {
     /** Stores the attachments, appends them to their fields and adds the note. Returns its id. */
     suspend fun addNote(note: NewNote): Result<Long>
 
+    /** Deletes the notes and their cards (and review history). */
+    suspend fun deleteNotes(ids: List<Long>): Result<Unit> = Result.failure(AnkiError.Api("Deleting notes isn't supported here"))
+
     /** Opens Anki's card browser with [query]. */
     suspend fun guiBrowse(query: String): Result<Unit>
 
@@ -37,6 +40,7 @@ class SwitchingAnkiClient(private val current: suspend () -> AnkiClient) : AnkiC
     override suspend fun notesInfo(ids: List<Long>) = current().notesInfo(ids)
     override suspend fun canAddNotes(notes: List<NewNote>) = current().canAddNotes(notes)
     override suspend fun addNote(note: NewNote) = current().addNote(note)
+    override suspend fun deleteNotes(ids: List<Long>) = current().deleteNotes(ids)
     override suspend fun guiBrowse(query: String) = current().guiBrowse(query)
     override suspend fun pinned() = current()
 }

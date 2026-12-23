@@ -57,6 +57,8 @@ class DictionaryImporter(
         parser: DictionaryParser,
         files: ImportFiles,
         replace: Boolean,
+        /** The language of the profile it is imported for. */
+        lang: String? = null,
         progress: (Int) -> Unit,
     ): ImportResult = mutex.withLock {
         if (!replace && dao.getByName(name) != null) {
@@ -64,7 +66,7 @@ class DictionaryImporter(
         }
         // name has a UNIQUE index, so a replace import is staged under a temporary name until the final swap.
         val tempName = "$name\u0000importing-${UUID.randomUUID()}"
-        val id = dao.insertDictionary(DictionaryEntity(name = tempName, format = parser.format, entryCount = 0, importedAt = now(), complete = false))
+        val id = dao.insertDictionary(DictionaryEntity(name = tempName, format = parser.format, entryCount = 0, importedAt = now(), complete = false, lang = lang))
         var committed = false
         try {
             var total = 0

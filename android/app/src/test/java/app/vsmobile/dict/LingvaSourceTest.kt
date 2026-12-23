@@ -48,4 +48,18 @@ class LingvaSourceTest {
             http.urls,
         )
     }
+
+    @Test fun withoutALingvaServerGoogleIsAskedDirectly() = runBlocking {
+        val http = FakeHttp { HttpResponse(200, """[[["Crew members","Crewmitglieder",null,null,3]],null,"de"]""") }
+        val r = LingvaSource(http, { "" }).lookup("Crewmitglieder", LookupLang("de", "en"))
+        assertEquals(LookupResult.Found("Google Translate", listOf(Definition("Crewmitglieder", "Crew members"))), r)
+        assertEquals("https://translate.googleapis.com/translate_a/single?client=gtx&dt=t&sl=de&tl=en&q=Crewmitglieder", http.urls.single())
+    }
+
+    @Test fun googleSentencesAreJoinedAndOddAnswersAreUnavailable() = runBlocking {
+        assertEquals("One. Two.", LingvaSource.parseGoogle("""[[["One. ","Eins. "],["Two.","Zwei."]]]"""))
+        assertEquals(null, LingvaSource.parseGoogle("<html>"))
+        val r = LingvaSource(FakeHttp { HttpResponse(429, "") }, { "" }).lookup("x", LookupLang("de", "en"))
+        assertEquals(LookupResult.Unavailable("Google Translate", "HTTP 429"), r)
+    }
 }

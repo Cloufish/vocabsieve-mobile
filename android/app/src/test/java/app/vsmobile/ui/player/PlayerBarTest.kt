@@ -32,4 +32,17 @@ class PlayerBarTest {
         rule.onNodeWithText("02 — no transcript").performClick()
         assertEquals(listOf(1), picked)
     }
+
+    @Test fun chapterStartsAreTheSumOfTheChaptersBefore() {
+        assertEquals(listOf(0L, 1_000L, 13_799_000L), chapterStarts(listOf(1_000L, 13_798_000L, 500L)))
+        assertEquals(emptyList<Long>(), chapterStarts(emptyList()))
+    }
+
+    @Test fun theChapterListShowsWhereEachChapterStarts() {
+        val chapters = listOf("01", "02").map { Chapter(it, "", null, TranscriptStatus.MISSING) }
+        rule.setContent { ChapterTitle("A - Buch", chapters, 0, startsMs = listOf(0L, 13_798_000L)) {} }
+        rule.onNodeWithText("Buch – 01").performClick()
+        rule.onNodeWithText("0:00").assertExists()
+        rule.onNodeWithText("3:49:58").assertExists()
+    }
 }

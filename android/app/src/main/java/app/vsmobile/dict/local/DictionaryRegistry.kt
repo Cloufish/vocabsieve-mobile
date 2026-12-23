@@ -27,3 +27,7 @@ class DictionaryRegistry(
         return names.distinct().filter { it !in builtInNames }.mapNotNull { byName[it]?.id }
     }
 }
+
+/** Names of the dictionaries for [lang]: those tagged with it plus untagged ones (imported before tagging existed). */
+fun dictionaryNamesFor(all: List<DictionaryEntity>, lang: String?): List<String> =
+    all.filter { it.lang == null || lang == null || it.lang == lang }.map { it.name }

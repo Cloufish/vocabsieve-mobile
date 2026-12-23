@@ -35,6 +35,7 @@ internal val GERMAN_DIRECT: Map<String, String> = buildMap {
     forms("alle", "allen", "aller")
     forms("reich", "reiche") // the table knows only "Reich" and "reichen" for it
     forms("rund", "runde")
+    forms("essen", "isst", "ißt") // missing from the table
 }
 
 /** Participles that are words of their own ("bekannt"), not counted under their verb ("bekennen"). Lowercase. */

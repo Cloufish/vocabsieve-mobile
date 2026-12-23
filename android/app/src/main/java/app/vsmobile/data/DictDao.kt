@@ -29,6 +29,9 @@ interface DictDao {
     @Query("SELECT * FROM dictionaries WHERE complete = 1 ORDER BY name")
     fun observeComplete(): Flow<List<DictionaryEntity>>
 
+    @Query("UPDATE dictionaries SET lang = :lang WHERE id = :id")
+    suspend fun setLang(id: Long, lang: String?)
+
     @Query("SELECT * FROM dictionaries WHERE name = :name AND complete = 1")
     suspend fun getByName(name: String): DictionaryEntity?
 
