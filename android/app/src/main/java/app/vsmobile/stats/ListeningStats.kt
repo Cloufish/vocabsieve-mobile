@@ -18,6 +18,11 @@ class ListeningStats(
     /** Milliseconds listened on [day]. */
     fun listenedMs(day: Long): Flow<Long> = dataStore.data.map { it[key(day)] ?: 0L }
 
+    /** Milliseconds listened per epoch day, for the days kept. */
+    val byDay: Flow<Map<Long, Long>> = dataStore.data.map { p ->
+        p.asMap().mapNotNull { (k, v) -> k.name.takeIf { it.startsWith(PREFIX) }?.removePrefix(PREFIX)?.toLongOrNull()?.let { d -> d to (v as? Long ?: 0L) } }.toMap()
+    }
+
     /** Milliseconds listened today, as of each change. */
     val todayMs: Flow<Long> = dataStore.data.map { it[key(today())] ?: 0L }
 

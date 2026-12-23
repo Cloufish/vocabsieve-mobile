@@ -6,6 +6,7 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -94,6 +95,9 @@ fun LibraryScreen(
     initialTab: LibraryTab = LibraryTab.STARTED,
     /** Time listened today, shown above the tabs; null hides it. */
     listenedTodayMs: Long? = null,
+    /** Milliseconds listened per epoch day, for the streak graph opened from "Listened today". */
+    listeningDays: Map<Long, Long> = emptyMap(),
+    today: Long = java.time.LocalDate.now().toEpochDay(),
     modifier: Modifier = Modifier,
 ) {
     val books by viewModel.books.collectAsStateWithLifecycle()
@@ -107,6 +111,7 @@ fun LibraryScreen(
     val downloadCovers by viewModel.downloadCovers.collectAsStateWithLifecycle()
     val query by viewModel.query.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf(initialTab) }
+    var showStats by remember { mutableStateOf(false) }
     // The row list is computed once per change of its own inputs, so typing in the search stays smooth.
     val allCollections = remember(books) { collectionsOf(books) }
     val searched = remember(books, query) { searchBooks(books, query) }
@@ -167,12 +172,14 @@ fun LibraryScreen(
             )
         } else if (open == null && loaded && books.isNotEmpty()) {
             if (listenedTodayMs != null) {
+                val streak = app.vsmobile.stats.streakSummary(listeningDays, today).current
                 Text(
-                    "Listened today: ${app.vsmobile.stats.formatListened(listenedTodayMs)}",
+                    "Listened today: ${app.vsmobile.stats.formatListened(listenedTodayMs)}" + (if (streak > 0) " · streak ${app.vsmobile.stats.daysLabel(streak)}" else ""),
                     style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("listened-today"),
+                    modifier = Modifier.clickable { showStats = true }.padding(horizontal = 16.dp, vertical = 4.dp).testTag("listened-today"),
                 )
             }
+            if (showStats) ListeningStatsDialog(listeningDays, today, onDismiss = { showStats = false })
             PrimaryScrollableTabRow(selectedTabIndex = tab.ordinal, edgePadding = 8.dp) {
                 LibraryTab.entries.forEach { t ->
                     Tab(

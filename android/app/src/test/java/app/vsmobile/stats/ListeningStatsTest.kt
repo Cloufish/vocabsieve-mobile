@@ -69,4 +69,11 @@ class ListeningStatsTest {
         assertEquals("12 min", formatListened(12 * 60_000L))
         assertEquals("1 h 05 min", formatListened(65 * 60_000L))
     }
+
+    @Test fun byDayListsEveryKeptDay() = runTest {
+        var day = 100L
+        val s = stats { day }
+        s.add(1_000); day = 102; s.add(2_000)
+        assertEquals(mapOf(100L to 1_000L, 102L to 2_000L), s.byDay.first())
+    }
 }
