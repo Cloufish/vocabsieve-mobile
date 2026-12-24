@@ -181,6 +181,34 @@ class PlayerViewModel(
         }
     }
 
+    private val _pauseEachLine = MutableStateFlow(false)
+    /** Shadowing: playback pauses at the end of every transcript line, ready at the start of the next one. */
+    val pauseEachLine: StateFlow<Boolean> = _pauseEachLine
+    private var pauseEachLineJob: kotlinx.coroutines.Job? = null
+
+    fun togglePauseEachLine() {
+        pauseEachLineJob?.cancel()
+        if (_pauseEachLine.value) { _pauseEachLine.value = false; return }
+        _pauseEachLine.value = true
+        pauseEachLineJob = viewModelScope.launch {
+            var prev = -1L
+            connection.state.collect { s ->
+                val cues = (transcript.value as? TranscriptUi.Ready)?.cues
+                // While a sentence repeats, the loop decides where playback goes.
+                if (s.isPlaying && cues != null && prev >= 0 && _loop.value == null) {
+                    val i = cues.indexOfLast { it.startMs <= prev }
+                    val cue = cues.getOrNull(i)
+                    if (cue != null && reachedLineEnd(cue, prev, s.positionMs)) {
+                        connection.pause()
+                        // Waiting at the next line's start: resuming begins it cleanly, without a rewind.
+                        cues.getOrNull(i + 1)?.let { connection.seekTo(it.startMs) }
+                    }
+                }
+                prev = s.positionMs
+            }
+        }
+    }
+
     fun bookmark() {
         val cue = (transcript.value as? TranscriptUi.Ready)?.cues?.getOrNull(currentIndex.value)
         connection.bookmark(cue?.text)

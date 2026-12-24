@@ -16,3 +16,10 @@ fun loopStep(cue: Cue, positionMs: Long): LoopStep = when {
     positionMs >= cue.endMs -> LoopStep.Seek(cue.startMs)
     else -> LoopStep.Stay
 }
+
+/**
+ * "Pause after each line": true when playback just ran past [cue]'s end, moving from [prevMs] to [nowMs] in one
+ * ordinary step (a seek or a jump of more than [maxStepMs] doesn't count).
+ */
+fun reachedLineEnd(cue: Cue, prevMs: Long, nowMs: Long, maxStepMs: Long = 3_000): Boolean =
+    prevMs < cue.endMs && nowMs >= cue.endMs && nowMs - prevMs in 0..maxStepMs

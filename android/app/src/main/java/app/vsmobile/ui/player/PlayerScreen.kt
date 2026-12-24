@@ -207,6 +207,12 @@ private fun Controls(state: PlayerUiState, loaded: Boolean, hasNext: Boolean, vm
             val loop by vm.loop.collectAsStateWithLifecycle()
             TextButton(onClick = vm::toggleLoop, enabled = loaded, modifier = Modifier.testTag("loop")) { Text(if (loop != null) "Repeating \u21BB" else "Repeat") }
         }
+        val pauseEachLine by vm.pauseEachLine.collectAsStateWithLifecycle()
+        if (pauseEachLine) {
+            TextButton(onClick = vm::togglePauseEachLine, modifier = Modifier.align(Alignment.CenterHorizontally).testTag("pause-each-line-on")) {
+                Text("Pausing after each line \u00B7 Turn off")
+            }
+        }
     }
     if (showSpeed) SpeedDialog(state.speed, onPick = vm::setSpeed, onDismiss = { showSpeed = false })
     if (showSleep) SleepDialog(vm, onDismiss = { showSleep = false })

@@ -18,4 +18,12 @@ class SentenceLoopTest {
         assertEquals(LoopStep.Stop, loopStep(cue, 5_000))
         assertEquals(LoopStep.Stop, loopStep(cue, 20_000))
     }
+
+    @Test fun theLineEndIsReachedOnlyByPlayingIntoIt() {
+        assertEquals(true, reachedLineEnd(cue, 12_800, 13_100))
+        assertEquals(false, reachedLineEnd(cue, 12_000, 12_900)) // still inside
+        assertEquals(false, reachedLineEnd(cue, 13_100, 13_500)) // already past
+        assertEquals(false, reachedLineEnd(cue, 2_000, 30_000)) // a seek across it
+        assertEquals(false, reachedLineEnd(cue, 12_900, 500)) // a jump back (new chapter)
+    }
 }

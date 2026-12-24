@@ -102,13 +102,19 @@ private fun statusLabel(s: TranscriptStatus) = when (s) {
 
 /** The app bar's ⋮ menu on the player screen. */
 @Composable
-fun PlayerBarMenu(sheets: PlayerSheets) {
+fun PlayerBarMenu(sheets: PlayerSheets, pauseEachLine: Boolean = false, onTogglePauseEachLine: (() -> Unit)? = null) {
     var open by remember { mutableStateOf(false) }
     Box {
         TextButton(onClick = { open = true }, Modifier.semantics { contentDescription = "Book menu" }) { Text("\u22EE") }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(text = { Text("Deck for this book\u2026") }, onClick = { open = false; sheets.deck = true })
             DropdownMenuItem(text = { Text("Bookmarks") }, onClick = { open = false; sheets.bookmarks = true })
+            if (onTogglePauseEachLine != null) DropdownMenuItem(
+                text = { Text("Pause after each line") },
+                trailingIcon = { androidx.compose.material3.Checkbox(checked = pauseEachLine, onCheckedChange = null) },
+                onClick = { open = false; onTogglePauseEachLine() },
+                modifier = Modifier.testTag("pause-each-line"),
+            )
         }
     }
 }

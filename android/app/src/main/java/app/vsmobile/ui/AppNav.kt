@@ -197,7 +197,7 @@ fun AppNav(container: AppContainer) {
                         hasConfigIssues = !ankiStatus.configIssues.isNullOrEmpty() || ankiStatus.configError != null,
                         onClick = { if (route != "status") nav.navigate("status") },
                     )
-                    if (playerVm != null) PlayerBarMenu(playerSheets)
+                    if (playerVm != null) PlayerBarMenu(playerSheets, playerVm.pauseEachLine.collectAsStateWithLifecycle().value, playerVm::togglePauseEachLine)
                     if (libraryVm != null) {
                         val searching = libraryVm.query.collectAsStateWithLifecycle().value != null
                         val refreshing by libraryVm.refreshing.collectAsStateWithLifecycle()
