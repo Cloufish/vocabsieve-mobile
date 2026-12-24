@@ -65,7 +65,7 @@ internal fun profilesIn(p: Preferences): List<Profile> =
 
 /** True for the unprefixed names of settings that each profile keeps separately. */
 internal fun isPerProfileKey(name: String): Boolean =
-    name in PER_PROFILE_ANKI || name.startsWith("anki_field_") || (name.startsWith("mining_") && name !in SHARED_MINING) || name == "library_roots"
+    name in PER_PROFILE_ANKI || name.startsWith("anki_field_") || (name.startsWith("mining_") && name !in SHARED_MINING) || name == "library_roots" || name == "goal_webhook_url"
 
 private val PER_PROFILE_ANKI = setOf("anki_deck", "anki_tags", "anki_note_type")
 

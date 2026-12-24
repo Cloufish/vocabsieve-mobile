@@ -23,7 +23,7 @@ data class PlayerPrefs(
     val rewindOnResume: Boolean = true,
     /** Minutes to listen each day, shown against "Listened today"; 0 is no goal. */
     val dailyGoalMinutes: Int = 0,
-    /** Address that gets a POST once a day when the goal is reached (an n8n Webhook node, say); blank is off. */
+    /** The active profile's address that gets a POST once a day when the goal is reached (an n8n Webhook node, say); blank is off. */
     val goalWebhookUrl: String = "",
 )
 
@@ -35,7 +35,8 @@ class PlayerSettings(private val dataStore: DataStore<Preferences>) {
     private val autoPauseKey = booleanPreferencesKey("auto_pause_on_tap")
     private val rewindOnResumeKey = booleanPreferencesKey("rewind_on_resume")
     private val dailyGoalKey = intPreferencesKey("daily_goal_minutes")
-    private val goalWebhookKey = stringPreferencesKey("goal_webhook_url")
+    /** Per profile, like the library folders: each profile can notify its own workflow. */
+    private fun goalWebhookKey(id: String?) = stringPreferencesKey(profileKey(id, "goal_webhook_url"))
     private val downloadCoversKey = booleanPreferencesKey("download_covers")
     private val readerFontKey = stringPreferencesKey("reader_font")
 
@@ -47,7 +48,7 @@ class PlayerSettings(private val dataStore: DataStore<Preferences>) {
             autoPauseOnTap = p[autoPauseKey] ?: true,
             rewindOnResume = p[rewindOnResumeKey] ?: true,
             dailyGoalMinutes = p[dailyGoalKey] ?: 0,
-            goalWebhookUrl = p[goalWebhookKey] ?: "",
+            goalWebhookUrl = p[goalWebhookKey(activeId(p))] ?: "",
             downloadCovers = p[downloadCoversKey] ?: true,
             readerFont = p[readerFontKey] ?: "DEFAULT",
         )
@@ -83,7 +84,7 @@ class PlayerSettings(private val dataStore: DataStore<Preferences>) {
     suspend fun setAutoPause(b: Boolean) { dataStore.edit { it[autoPauseKey] = b } }
     suspend fun setRewindOnResume(b: Boolean) { dataStore.edit { it[rewindOnResumeKey] = b } }
     suspend fun setDailyGoalMinutes(m: Int) { dataStore.edit { it[dailyGoalKey] = m.coerceIn(0, 600) } }
-    suspend fun setGoalWebhookUrl(url: String) { dataStore.edit { it[goalWebhookKey] = url.trim() } }
+    suspend fun setGoalWebhookUrl(url: String) { dataStore.edit { p -> p[goalWebhookKey(activeId(p))] = url.trim() } }
     suspend fun setDownloadCovers(b: Boolean) { dataStore.edit { it[downloadCoversKey] = b } }
     suspend fun setReaderFont(name: String) { dataStore.edit { it[readerFontKey] = name } }
 

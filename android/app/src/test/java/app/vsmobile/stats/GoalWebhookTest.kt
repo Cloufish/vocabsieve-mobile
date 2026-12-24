@@ -27,9 +27,10 @@ class GoalWebhookTest {
     private val sent = mutableListOf<Pair<String, String>>()
     private var status = 200
     private var now = 0L
+    private lateinit var store: androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>
 
     private fun TestScope.setup(): Triple<GoalWebhook, ListeningStats, PlayerSettings> {
-        val store = PreferenceDataStoreFactory.create(scope = backgroundScope) { tmp.newFile("p.preferences_pb") }
+        store = PreferenceDataStoreFactory.create(scope = backgroundScope) { tmp.newFile("p.preferences_pb") }
         val stats = ListeningStats(store) { day }
         val settings = PlayerSettings(store)
         val hook = GoalWebhook(
@@ -93,6 +94,30 @@ class GoalWebhookTest {
         now += GoalWebhook.RETRY_AFTER_MS
         hook.check()
         assertEquals(3, sent.size)
+    }
+
+    @Test fun eachProfileHasItsOwnAddressAndIsToldOnce() = runTest(UnconfinedTestDispatcher()) {
+        val (hook, stats, settings) = setup()
+        val profiles = app.vsmobile.settings.ProfileStore(store)
+        profiles.migrateIfNeeded()
+        settings.setDailyGoalMinutes(10)
+        settings.setGoalWebhookUrl("https://n8n.example/german")
+        val es = profiles.create("Spanish", "es", switchTo = true)
+        assertEquals("", settings.prefs.first().goalWebhookUrl)
+        settings.setGoalWebhookUrl("https://n8n.example/spanish")
+        stats.add(10 * 60_000L)
+        hook.check()
+        hook.check()
+        profiles.switchTo("1")
+        assertEquals("https://n8n.example/german", settings.prefs.first().goalWebhookUrl)
+        hook.check()
+        hook.check()
+        assertEquals(listOf("https://n8n.example/spanish", "https://n8n.example/german"), sent.map { it.first })
+        assertEquals("Spanish", JSONObject(sent[0].second).getString("profile"))
+        assertEquals("es", JSONObject(sent[0].second).getString("language"))
+        assertEquals("German", JSONObject(sent[1].second).getString("profile"))
+        profiles.delete(es.id)
+        assertEquals("https://n8n.example/german", settings.prefs.first().goalWebhookUrl)
     }
 
     @Test fun testSendReportsStatus() = runTest(UnconfinedTestDispatcher()) {

@@ -5,6 +5,9 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import app.vsmobile.settings.PlayerSettings
+import app.vsmobile.settings.activeId
+import app.vsmobile.settings.profileKey
+import app.vsmobile.settings.profilesIn
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
@@ -22,7 +25,7 @@ import java.time.LocalDate
 
 /**
  * Tells a webhook (an n8n Webhook node, say) once a day that the daily listening goal was reached: a POST with JSON
- * like `{"event":"daily_goal_reached","date":"2026-12-24","listened_minutes":31,"goal_minutes":30,"cards_today":3,
+ * like `{"event":"daily_goal_reached","date":"2026-12-24","profile":"German","language":"de","listened_minutes":31,"goal_minutes":30,"cards_today":3,
  * "streak_days":4}`. A failed send is tried again after [RETRY_AFTER_MS], while listening goes on.
  */
 class GoalWebhook(
@@ -35,9 +38,9 @@ class GoalWebhook(
     private val today: () -> Long,
     private val clock: () -> Long,
 ) {
-    private val sentDayKey = longPreferencesKey("goal_webhook_sent_day")
     private val lock = Mutex()
-    private var lastFailAt = Long.MIN_VALUE
+    private var lastFailUrl: String? = null
+    private var lastFailAt = 0L
 
     /** Checks whenever the listened time or the settings change. */
     fun start(scope: CoroutineScope) {
@@ -54,11 +57,18 @@ class GoalWebhook(
         val day = today()
         val listened = stats.listenedMs(day).first()
         if (listened < goal * 60_000L) return@withLock
-        if (dataStore.data.first()[sentDayKey] == day) return@withLock
-        if (lastFailAt != Long.MIN_VALUE && clock() - lastFailAt < RETRY_AFTER_MS) return@withLock
+        // Each profile has its own address, so each one is told once a day.
+        val p = dataStore.data.first()
+        val id = activeId(p)
+        val sentDayKey = longPreferencesKey(profileKey(id, "goal_webhook_sent_day"))
+        if (p[sentDayKey] == day) return@withLock
+        if (url == lastFailUrl && clock() - lastFailAt < RETRY_AFTER_MS) return@withLock
+        val profile = profilesIn(p).firstOrNull { it.id == id } ?: profilesIn(p).first()
         val body = JSONObject()
             .put("event", "daily_goal_reached")
             .put("date", LocalDate.ofEpochDay(day).toString())
+            .put("profile", profile.name)
+            .put("language", profile.lang)
             .put("listened_minutes", listened / 60_000)
             .put("goal_minutes", goal)
             .put("cards_today", runCatching { cardsToday() }.getOrDefault(0))
@@ -66,9 +76,10 @@ class GoalWebhook(
             .toString()
         val ok = try { post(url, body) in 200..299 } catch (e: IOException) { false }
         if (ok) {
-            lastFailAt = Long.MIN_VALUE
+            lastFailUrl = null
             dataStore.edit { it[sentDayKey] = day }
         } else {
+            lastFailUrl = url
             lastFailAt = clock()
         }
     }

@@ -141,7 +141,7 @@ fun PlayerSettingsScreen(
                 supportingText = {
                     Text(
                         testResult ?: if (prefs.dailyGoalMinutes == 0 && shown.isNotBlank()) "Set a daily goal first"
-                        else "Once a day, the app sends a POST with JSON (date, minutes, cards, streak) — for example to an n8n Webhook node",
+                        else "For this profile only. Once a day, the app sends a POST with JSON (profile, date, minutes, cards, streak) — for example to an n8n Webhook node",
                     )
                 },
                 singleLine = true,
