@@ -26,6 +26,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
@@ -59,6 +62,7 @@ fun LocalResourcesScreen(vm: LocalResourcesViewModel, languageName: String, modi
     val scope = rememberCoroutineScope()
     val installed by vm.shownDictionaries.collectAsStateWithLifecycle(initialValue = emptyList())
     val hiddenCount by vm.otherLanguageDictionaries.collectAsStateWithLifecycle(initialValue = 0)
+    var freqToDelete by remember { mutableStateOf<app.vsmobile.data.FreqList?>(null) }
     val jobs by vm.manager.jobs.collectAsStateWithLifecycle()
     val dialog by vm.dialog.collectAsStateWithLifecycle()
     val deletePrompt by vm.deletePrompt.collectAsStateWithLifecycle()
@@ -150,7 +154,7 @@ fun LocalResourcesScreen(vm: LocalResourcesViewModel, languageName: String, modi
                     Text(l.name)
                     Text("${l.words} words", style = MaterialTheme.typography.bodySmall)
                 }
-                TextButton(onClick = { vm.launchDeleteFreq(l) }, modifier = Modifier.testTag("freq-delete-${l.name}")) { Text("Delete") }
+                TextButton(onClick = { freqToDelete = l }, modifier = Modifier.testTag("freq-delete-${l.name}")) { Text("Delete") }
             }
         }
         Text(
@@ -198,6 +202,15 @@ fun LocalResourcesScreen(vm: LocalResourcesViewModel, languageName: String, modi
         }
     }
 
+    freqToDelete?.let { l ->
+        AlertDialog(
+            onDismissRequest = { freqToDelete = null },
+            title = { Text("Delete \"${l.name}\"?") },
+            text = { Text("Words will no longer show a frequency from this list. You can import or download it again later.") },
+            confirmButton = { TextButton(onClick = { vm.launchDeleteFreq(l); freqToDelete = null }, modifier = Modifier.testTag("freq-delete-confirm")) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { freqToDelete = null }) { Text("Cancel") } },
+        )
+    }
     deletePrompt?.let { d ->
         AlertDialog(
             onDismissRequest = vm::cancelDelete,

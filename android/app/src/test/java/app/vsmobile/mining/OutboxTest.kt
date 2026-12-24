@@ -185,6 +185,20 @@ class OutboxTest {
         assertEquals(NoteStatus.SENT, dao.get(a)!!.status)
     }
 
+    @Test fun automaticDrainsStopRetryingAFailedNoteButRetryStillTries() = run {
+        transport.apiError = { "model was not found" }
+        val ob = outbox()
+        val a = ob.enqueue(draft("A."), AnkiPrefs(), "Deck", false)
+        repeat(MAX_AUTO_ATTEMPTS + 2) { ob.trySend().join() }
+        assertEquals(MAX_AUTO_ATTEMPTS, dao.get(a)!!.attempts)
+        assertEquals(NoteStatus.FAILED, dao.get(a)!!.status)
+        transport.apiError = { null }
+        ob.trySend().join()
+        assertEquals(NoteStatus.FAILED, dao.get(a)!!.status) // left alone until the user taps Retry
+        ob.retryNow()
+        assertEquals(NoteStatus.SENT, dao.get(a)!!.status)
+    }
+
     @Test fun concurrentTriggersSendOnce() = run {
         val gate = CompletableDeferred<Unit>()
         transport.gate = gate

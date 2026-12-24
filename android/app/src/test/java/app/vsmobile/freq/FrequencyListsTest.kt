@@ -186,4 +186,12 @@ class FrequencyListsTest {
         assertTrue(lists.download("de").isFailure)
         assertTrue(lists.lists().first().isEmpty())
     }
+
+    @Test fun aColumnTitleLineIsNotRanked() {
+        assertEquals(listOf("der", "die"), parseFrequencyList(sequenceOf("word,count", "der,100", "die,90")).toList())
+        assertEquals(listOf("le", "la"), parseFrequencyList(sequenceOf("Rank\tLemma\tFrequency", "1\tle\t5", "2\tla\t4")).toList())
+        // A first word that isn't a column title stays, and only the first line can be one.
+        assertEquals(listOf("haus", "word"), parseFrequencyList(sequenceOf("haus 5", "word 3")).toList())
+        assertEquals(listOf("wort", "zeit"), parseFrequencyList(sequenceOf("wort", "zeit")).toList())
+    }
 }

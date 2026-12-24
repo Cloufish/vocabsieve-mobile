@@ -66,6 +66,7 @@ private fun scanDirectory(dir: FileNode, rootUri: String, title: String, relPath
         own = out.size
         out += Book("$rootUri/$relPath", title, chapters, coverOf(files)?.uri)
     }
+    if (mp3s.isEmpty() && relPath.isNotEmpty()) discBook(children, files, rootUri, title, relPath)?.let { out += it; return out.lastIndex }
     val childBooks = ArrayList<Int>()
     for (sub in children) {
         if (!sub.isDirectory || sub.name.startsWith(".")) continue
@@ -77,4 +78,28 @@ private fun scanDirectory(dir: FileNode, rootUri: String, title: String, relPath
         for (i in childBooks) out[i] = out[i].copy(collection = ref)
     }
     return own
+}
+
+/** "CD1", "CD 2", "Disc 03", "Disk-4": one disc of a book split across folders. ("Teil 1" or "Part 2" are often whole books, so not those.) */
+private val DISC_FOLDER = Regex("""(?i)(?:cd|disc|disk)\s*[-_.]?\s*(\d+)""")
+
+/**
+ * A folder whose only subfolders are discs (CD1, CD2, …), each holding just mp3s, is one book: the discs' chapters
+ * in disc order, named "CD1 – 01 Kapitel" so equal track names stay apart. Null when the folder isn't like that.
+ */
+private fun discBook(children: List<FileNode>, files: List<FileNode>, rootUri: String, title: String, relPath: String): Book? {
+    val subs = children.filter { it.isDirectory && !it.name.startsWith(".") }
+    if (subs.size < 2 || !subs.all { DISC_FOLDER.matches(it.name.trim()) }) return null
+    val discs = ArrayList<Pair<String, Book>>()
+    // By disc number: "CD 2" must come after "CD1".
+    for (sub in subs.sortedBy { DISC_FOLDER.matchEntire(it.name.trim())!!.groupValues[1].toLongOrNull() ?: Long.MAX_VALUE }) {
+        val found = ArrayList<Book>()
+        val idx = scanDirectory(sub, rootUri, sub.name, if (relPath.isEmpty()) sub.name else "$relPath/${sub.name}", found)
+        // A disc with folders of its own is something else: leave the whole folder to the normal scan.
+        if (idx != 0 || found.size != 1) return null
+        discs += sub.name.trim() to found[0]
+    }
+    val chapters = discs.flatMap { (disc, book) -> book.chapters.map { it.copy(name = "$disc \u2013 ${it.name}") } }
+    val cover = coverOf(files)?.uri ?: discs.firstNotNullOfOrNull { it.second.coverUri }
+    return Book("$rootUri/$relPath", title, chapters, cover)
 }

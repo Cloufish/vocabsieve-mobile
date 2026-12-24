@@ -28,6 +28,12 @@ private const val MAX_LINE = 1000
 private const val HEAD_CHARS = 1024
 private val SEPARATORS = Regex("[\t,; ]+")
 
+private val HEADER_WORDS = setOf("word", "words", "lemma", "rank", "count", "freq", "frequency", "form", "token", "occurrences", "id")
+
+/** A column-title line such as `word,count` or `Rank<TAB>Lemma<TAB>Frequency`: a known title and no number. */
+internal fun isHeaderLine(fields: List<String>): Boolean =
+    fields.none { f -> f.any { it.isDigit() } } && fields.any { it.lowercase(Locale.ROOT) in HEADER_WORDS }
+
 /**
  * Words of a frequency list in rank order: the first field of each line (split on TAB, comma, semicolon or space), or
  * the second one in `rank word` files. Blank and `#` lines are skipped, a BOM and quotes are stripped, words are
@@ -35,10 +41,12 @@ private val SEPARATORS = Regex("[\t,; ]+")
  */
 fun parseFrequencyList(lines: Sequence<String>): Sequence<String> = sequence {
     val seen = HashSet<String>()
+    var first = true
     for (raw in lines) {
         val line = raw.removePrefix("\uFEFF").trim()
         if (line.isEmpty() || line.startsWith("#")) continue
         val fields = line.split(SEPARATORS).map { it.trim('"') }.filter { it.isNotEmpty() }
+        if (first) { first = false; if (isHeaderLine(fields)) continue }
         var word = fields.firstOrNull() ?: continue
         val second = fields.getOrNull(1)
         if (word.all { it.isDigit() } && second != null && !second.all { it.isDigit() }) word = second

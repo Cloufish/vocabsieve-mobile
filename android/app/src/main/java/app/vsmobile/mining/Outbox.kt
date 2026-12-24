@@ -33,6 +33,9 @@ import java.util.UUID
 
 private const val MAYBE_SENT = "May already be in Anki — an earlier send got no reply. Check Anki before retrying."
 private const val MAX_STOPS = 5
+
+/** Automatic drains (app start, foreground, Anki back) give a failed note this many tries in all; Retry always tries. */
+internal const val MAX_AUTO_ATTEMPTS = 3
 private const val RETRY_MS = 2_000L
 
 /**
@@ -158,7 +161,13 @@ class Outbox(
         job
     }
 
-    suspend fun retryNow() = trySend().join()
+    /** Also retries failed notes that automatic drains gave up on. */
+    suspend fun retryNow() {
+        retryAll = true
+        trySend().join()
+    }
+
+    @Volatile private var retryAll = false
 
     private suspend fun drain() {
         awaitReady()
@@ -171,7 +180,8 @@ class Outbox(
         // One Anki for the whole drain: the checks of a note must not ask another one than the add.
         val anki = client.pinned()
         val decks = DeckNames()
-        for (id in dao.pendingIds()) {
+        val ids = if (retryAll) { retryAll = false; dao.pendingIds() } else dao.autoRetryIds(MAX_AUTO_ATTEMPTS)
+        for (id in ids) {
             if (dao.claim(id, clock()) == 0) continue
             val keepGoing = try {
                 send(id, anki, decks)

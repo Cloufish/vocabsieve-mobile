@@ -34,6 +34,10 @@ interface NoteDao {
     @Query("SELECT id FROM notes WHERE status IN ('PENDING', 'FAILED') ORDER BY id")
     suspend fun pendingIds(): List<Long>
 
+    /** For automatic drains: pending notes, and failed ones only while they have had fewer than [maxAttempts] tries. */
+    @Query("SELECT id FROM notes WHERE status = 'PENDING' OR (status = 'FAILED' AND attempts < :maxAttempts) ORDER BY id")
+    suspend fun autoRetryIds(maxAttempts: Int): List<Long>
+
     /** Atomically takes a PENDING/FAILED note for sending; returns 0 if someone else already has it. */
     @Query("UPDATE notes SET status = 'SENDING', attempts = attempts + 1, updatedAt = :now WHERE id = :id AND status IN ('PENDING', 'FAILED')")
     suspend fun claim(id: Long, now: Long): Int

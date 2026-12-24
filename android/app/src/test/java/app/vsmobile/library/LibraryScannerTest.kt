@@ -190,4 +190,26 @@ class LibraryScannerTest {
         assertEquals(1, books.size)
         assertNull(books[0].collection)
     }
+
+    @Test fun discFoldersMakeOneBook() {
+        val r = root(dir("Der Hobbit",
+            file("cover.jpg"),
+            dir("CD 2", file("01 Track.mp3")),
+            dir("CD1", file("01 Track.mp3"), file("02 Track.mp3"), file("02 Track.srt", t = 5)),
+        ))
+        val b = scanLibrary(listOf(r)).single()
+        assertEquals("Der Hobbit", b.title)
+        assertEquals("content://tree/Audio/Der Hobbit", b.id)
+        assertEquals(listOf("CD1 \u2013 01 Track", "CD1 \u2013 02 Track", "CD 2 \u2013 01 Track"), b.chapters.map { it.name })
+        assertNotNull(b.chapters[1].srtUri)
+        assertEquals("content://tree/Audio/Der Hobbit/cover.jpg", b.coverUri)
+        assertNull(b.collection)
+    }
+
+    @Test fun foldersThatArentAllDiscsStaySeparateBooks() {
+        val r = root(dir("Serie", dir("CD1", file("a.mp3")), dir("Bonus", file("b.mp3"))))
+        assertEquals(listOf("Bonus", "CD1"), scanLibrary(listOf(r)).map { it.title })
+        val parts = root(dir("Reihe", dir("Teil 1", file("a.mp3")), dir("Teil 2", file("b.mp3"))))
+        assertEquals(listOf("Teil 1", "Teil 2"), scanLibrary(listOf(parts)).map { it.title })
+    }
 }
