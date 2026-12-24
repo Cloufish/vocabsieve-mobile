@@ -9,10 +9,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -20,12 +22,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.vsmobile.settings.MiningPrefs
@@ -42,6 +46,8 @@ fun PlayerSettingsScreen(
     onMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
     fonts: app.vsmobile.ui.theme.FontStore? = null,
+    /** Sends a test POST to the goal webhook and returns what happened; null hides the webhook field. */
+    onTestWebhook: (suspend (String) -> String)? = null,
 ) {
     val prefs by settings.prefs.collectAsStateWithLifecycle(initialValue = PlayerPrefs(emptyList()))
     val mining by miningSettings.prefs.collectAsStateWithLifecycle(initialValue = MiningPrefs())
@@ -123,6 +129,31 @@ fun PlayerSettingsScreen(
             steps = 23,
             modifier = Modifier.testTag("daily-goal"),
         )
+        if (onTestWebhook != null) {
+            var url by remember { mutableStateOf<String?>(null) }
+            var testResult by remember { mutableStateOf<String?>(null) }
+            val shown = url ?: prefs.goalWebhookUrl
+            OutlinedTextField(
+                value = shown,
+                onValueChange = { v -> url = v; testResult = null; scope.launch { settings.setGoalWebhookUrl(v) } },
+                label = { Text("Webhook when the goal is reached") },
+                placeholder = { Text("https://…/webhook/…") },
+                supportingText = {
+                    Text(
+                        testResult ?: if (prefs.dailyGoalMinutes == 0 && shown.isNotBlank()) "Set a daily goal first"
+                        else "Once a day, the app sends a POST with JSON (date, minutes, cards, streak) — for example to an n8n Webhook node",
+                    )
+                },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                modifier = Modifier.fillMaxWidth().testTag("goal-webhook"),
+            )
+            TextButton(
+                onClick = { scope.launch { testResult = "Sending…"; testResult = onTestWebhook(shown) } },
+                enabled = shown.isNotBlank(),
+                modifier = Modifier.testTag("goal-webhook-test"),
+            ) { Text("Send a test") }
+        }
 
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {

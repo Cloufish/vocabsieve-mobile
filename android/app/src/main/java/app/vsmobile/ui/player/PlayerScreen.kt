@@ -10,11 +10,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -22,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.ViewModelStoreOwner
@@ -164,6 +169,17 @@ fun PlayerScreen(
             onDismiss = { sheets.bookmarks = false },
         )
     }
+    if (sheets.find) {
+        val t by vm.transcript.collectAsStateWithLifecycle()
+        when (val ready = t) {
+            is TranscriptUi.Ready -> FindSheet(ready.cues, onPick = { i -> sheets.find = false; vm.seekToCue(i) }, onDismiss = { sheets.find = false })
+            TranscriptUi.Loading -> Unit
+            else -> LaunchedEffect(Unit) {
+                sheets.find = false
+                onMessage("This chapter has no transcript to search")
+            }
+        }
+    }
 }
 
 @Composable
@@ -192,13 +208,19 @@ private fun Controls(state: PlayerUiState, loaded: Boolean, hasNext: Boolean, vm
             Text(app.vsmobile.ui.theme.numerals(formatTime(state.durationMs)), style = MaterialTheme.typography.labelMedium)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-            ControlButton("\u23EE", enabled = loaded) { vm.seekChapter(state.chapterIndex - 1) }
-            ControlButton("\u25C0\u25C0") { vm.skip(-1) }
-            ControlButton("\u25C0|") { vm.previousSentence() }
-            FilledIconButton(onClick = vm::playPause, enabled = loaded) { Text(if (state.isPlaying) "\u23F8" else "\u25B6") }
-            ControlButton("|\u25B6") { vm.nextSentence() }
-            ControlButton("\u25B6\u25B6") { vm.skip(1) }
-            ControlButton("\u23ED", enabled = loaded && hasNext) { vm.seekChapter(state.chapterIndex + 1) }
+            ControlButton(app.vsmobile.R.drawable.ic_chapter_previous, "Previous chapter", enabled = loaded) { vm.seekChapter(state.chapterIndex - 1) }
+            ControlButton(app.vsmobile.R.drawable.ic_skip_back, "Skip back") { vm.skip(-1) }
+            ControlButton(app.vsmobile.R.drawable.ic_line_previous, "Previous line") { vm.previousSentence() }
+            FilledIconButton(onClick = vm::playPause, enabled = loaded, modifier = Modifier.size(64.dp)) {
+                Icon(
+                    painterResource(if (state.isPlaying) app.vsmobile.R.drawable.ic_pause else app.vsmobile.R.drawable.ic_play),
+                    contentDescription = if (state.isPlaying) "Pause" else "Play",
+                    modifier = Modifier.size(32.dp),
+                )
+            }
+            ControlButton(app.vsmobile.R.drawable.ic_line_next, "Next line") { vm.nextSentence() }
+            ControlButton(app.vsmobile.R.drawable.ic_skip_forward, "Skip forward") { vm.skip(1) }
+            ControlButton(app.vsmobile.R.drawable.ic_chapter_next, "Next chapter", enabled = loaded && hasNext) { vm.seekChapter(state.chapterIndex + 1) }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
             TextButton(onClick = { showSpeed = true }) { Text(app.vsmobile.ui.theme.numerals(formatSpeed(state.speed))) }
@@ -225,9 +247,9 @@ private fun sleepLabel(s: PlayerUiState): String = when {
 }
 
 @Composable
-private fun ControlButton(symbol: String, enabled: Boolean = true, onClick: () -> Unit) {
-    TextButton(onClick = onClick, enabled = enabled, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp)) {
-        Text(symbol)
+private fun ControlButton(icon: Int, label: String, enabled: Boolean = true, onClick: () -> Unit) {
+    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(48.dp)) {
+        Icon(painterResource(icon), contentDescription = label, modifier = Modifier.size(26.dp))
     }
 }
 

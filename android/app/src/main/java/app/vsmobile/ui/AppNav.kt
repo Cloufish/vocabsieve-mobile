@@ -11,7 +11,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.TextField
@@ -189,7 +188,7 @@ fun AppNav(container: AppContainer) {
                     )
                 },
                 navigationIcon = {
-                    if (route != null && route != "library") TextButton(onClick = { nav.navigateUp() }) { Text("Back") }
+                    if (route != null && route != "library") IconButton(onClick = { nav.navigateUp() }) { Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Back") }
                 },
                 actions = {
                     StatusDot(
@@ -216,7 +215,7 @@ fun AppNav(container: AppContainer) {
                             },
                         ) { Icon(painterResource(R.drawable.ic_refresh), contentDescription = "Find new books") }
                     }
-                    if (route == "library") TextButton(onClick = { nav.navigate("settings") }) { Text("Settings") }
+                    if (route == "library") IconButton(onClick = { nav.navigate("settings") }) { Icon(painterResource(R.drawable.ic_tune), contentDescription = "Settings") }
                 },
             )
         },
@@ -246,7 +245,7 @@ fun AppNav(container: AppContainer) {
                     }
                 })
             }
-            composable("settings/player") { PlayerSettingsScreen(container.playerSettings, container.miningSettings, onMessage = showMessage, fonts = container.fonts) }
+            composable("settings/player") { PlayerSettingsScreen(container.playerSettings, container.miningSettings, onMessage = showMessage, fonts = container.fonts, onTestWebhook = container.goalWebhook::sendTest) }
             composable("settings") {
                 SettingsHome(
                     onOpenProfiles = { nav.navigate("settings/profiles") },

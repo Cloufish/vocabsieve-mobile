@@ -148,6 +148,11 @@ class AppContainer(context: Context) {
     val trackingSettings = TrackingSettings(dataStore)
     val trackingStore = TrackingStore(database) { LocalDate.now().toEpochDay() }
     val listeningStats = app.vsmobile.stats.ListeningStats(dataStore) { LocalDate.now().toEpochDay() }
+    val goalWebhook = app.vsmobile.stats.GoalWebhook(
+        dataStore, listeningStats, playerSettings,
+        cardsToday = { database.noteDao().observeCreatedSince(LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()).first().size },
+        today = { LocalDate.now().toEpochDay() }, clock = System::currentTimeMillis,
+    ).also { it.start(appScope) }
     val cognates = Cognates { appContext.assets.open(it) }
 
     suspend fun wordKeysFor(lang: String): WordKeys = WordKeys(languageInfo(lang), lemmatizers.forLanguage(lang))

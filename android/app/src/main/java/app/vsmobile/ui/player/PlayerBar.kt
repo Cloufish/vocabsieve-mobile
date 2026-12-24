@@ -13,7 +13,8 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,9 +22,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -34,6 +34,7 @@ import app.vsmobile.library.TranscriptStatus
 class PlayerSheets {
     var deck by mutableStateOf(false)
     var bookmarks by mutableStateOf(false)
+    var find by mutableStateOf(false)
 }
 
 /**
@@ -105,10 +106,11 @@ private fun statusLabel(s: TranscriptStatus) = when (s) {
 fun PlayerBarMenu(sheets: PlayerSheets, pauseEachLine: Boolean = false, onTogglePauseEachLine: (() -> Unit)? = null) {
     var open by remember { mutableStateOf(false) }
     Box {
-        TextButton(onClick = { open = true }, Modifier.semantics { contentDescription = "Book menu" }) { Text("\u22EE") }
+        IconButton(onClick = { open = true }) { Icon(painterResource(app.vsmobile.R.drawable.ic_more), contentDescription = "Book menu") }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(text = { Text("Deck for this book\u2026") }, onClick = { open = false; sheets.deck = true })
             DropdownMenuItem(text = { Text("Bookmarks") }, onClick = { open = false; sheets.bookmarks = true })
+            DropdownMenuItem(text = { Text("Find in transcript") }, onClick = { open = false; sheets.find = true }, modifier = Modifier.testTag("find-in-transcript"))
             if (onTogglePauseEachLine != null) DropdownMenuItem(
                 text = { Text("Pause after each line") },
                 trailingIcon = { androidx.compose.material3.Checkbox(checked = pauseEachLine, onCheckedChange = null) },
