@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -25,6 +26,8 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import app.vsmobile.stats.cardsLabel
+import app.vsmobile.stats.cardsThisWeek
 import app.vsmobile.stats.daysLabel
 import app.vsmobile.stats.formatListened
 import app.vsmobile.stats.heatLevel
@@ -73,20 +76,23 @@ fun ListeningGraph(days: Map<Long, Long>, today: Long, modifier: Modifier = Modi
 }
 
 @Composable
-fun ListeningStatsDialog(days: Map<Long, Long>, today: Long, onDismiss: () -> Unit) {
+fun ListeningStatsDialog(days: Map<Long, Long>, today: Long, onDismiss: () -> Unit, cards: Map<Long, Int> = emptyMap()) {
     val s = streakSummary(days, today)
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
         title = { Text("Listening") },
         text = {
-            Column(horizontalAlignment = Alignment.Start) {
+            Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.Start) {
                 ListeningGraph(days, today)
                 Spacer(Modifier.height(12.dp))
                 Stat("Daily average", formatListened(s.dailyAverageMs))
                 Stat("Days listened", "${s.daysPercent}%")
                 Stat("Longest streak", daysLabel(s.longest))
                 Stat("Current streak", daysLabel(s.current), Modifier.testTag("current-streak"))
+                Spacer(Modifier.height(8.dp))
+                Stat("Cards added today", cardsLabel(cards[today] ?: 0), Modifier.testTag("cards-today"))
+                Stat("Cards in the last 7 days", cardsLabel(cardsThisWeek(cards, today)))
                 Spacer(Modifier.height(4.dp))
                 Text("A day counts from 1 minute of listening.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

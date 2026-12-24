@@ -634,10 +634,14 @@ class MiningViewModel(
             pronNote = "Pronunciation not attached: ${(e.message ?: e.javaClass.simpleName).take(120)}"
             null
         }
+        // "fängt … an" mined as "anfangen": the particle at the clause end is bolded too.
+        val particle = if (!profile.await().language.hasSeparableVerbs) null else
+            NoteBuilder.selectionRange(s.sentence, request.selection, request.selectionStart)
+                ?.let { app.vsmobile.lang.SeparableVerbs.separatedParticle(word, request.selection, s.sentence, it.last + 1) }
         val draft = NoteDraft(
             bookId = request.book.id,
             bookTitle = request.book.title,
-            sentence = NoteBuilder.formatSentence(s.sentence, request.selection, s.prefs.boldWord, s.prefs.capitalizeFirst, request.selectionStart),
+            sentence = NoteBuilder.formatSentence(s.sentence, request.selection, s.prefs.boldWord, s.prefs.capitalizeFirst, request.selectionStart, particle),
             word = word,
             definition1 = definition1,
             definition2 = definition2,

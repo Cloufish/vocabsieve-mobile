@@ -24,4 +24,10 @@ class ListeningGraphTest {
         rule.onNodeWithText("15 min").assertIsDisplayed() // daily average
         rule.onNodeWithText("100%").assertIsDisplayed()
     }
+
+    @Test fun dialogShowsCardsAddedToday() {
+        rule.setContent { ListeningStatsDialog(emptyMap(), 100L, onDismiss = {}, cards = mapOf(100L to 7, 98L to 2)) }
+        rule.onNodeWithTag("cards-today", useUnmergedTree = true).onChildren().filterToOne(hasText("7 cards")).assertExists()
+        rule.onNodeWithText("9 cards").assertExists()
+    }
 }

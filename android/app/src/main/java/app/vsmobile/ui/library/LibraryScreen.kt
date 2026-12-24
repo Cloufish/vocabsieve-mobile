@@ -97,6 +97,8 @@ fun LibraryScreen(
     listenedTodayMs: Long? = null,
     /** Milliseconds listened per epoch day, for the streak graph opened from "Listened today". */
     listeningDays: Map<Long, Long> = emptyMap(),
+    /** Notes mined per epoch day. */
+    cardsByDay: Map<Long, Int> = emptyMap(),
     today: Long = java.time.LocalDate.now().toEpochDay(),
     modifier: Modifier = Modifier,
 ) {
@@ -174,12 +176,12 @@ fun LibraryScreen(
             if (listenedTodayMs != null) {
                 val streak = app.vsmobile.stats.streakSummary(listeningDays, today).current
                 Text(
-                    app.vsmobile.ui.theme.numerals("Listened today: ${app.vsmobile.stats.formatListened(listenedTodayMs)}" + (if (streak > 0) " · streak ${app.vsmobile.stats.daysLabel(streak)}" else "")),
+                    app.vsmobile.ui.theme.numerals("Listened today: ${app.vsmobile.stats.formatListened(listenedTodayMs)}" + (cardsByDay[today]?.let { " · ${app.vsmobile.stats.cardsLabel(it)}" } ?: "") + (if (streak > 0) " · streak ${app.vsmobile.stats.daysLabel(streak)}" else "")),
                     style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.clickable { showStats = true }.padding(horizontal = 16.dp, vertical = 4.dp).testTag("listened-today"),
                 )
             }
-            if (showStats) ListeningStatsDialog(listeningDays, today, onDismiss = { showStats = false })
+            if (showStats) ListeningStatsDialog(listeningDays, today, onDismiss = { showStats = false }, cards = cardsByDay)
             PrimaryScrollableTabRow(selectedTabIndex = tab.ordinal, edgePadding = 8.dp) {
                 LibraryTab.entries.forEach { t ->
                     Tab(

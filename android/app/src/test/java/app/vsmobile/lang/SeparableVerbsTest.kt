@@ -3,6 +3,7 @@ package app.vsmobile.lang
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class SeparableVerbsTest {
@@ -96,5 +97,16 @@ class SeparableVerbsClauseTest {
 
     @Test fun commaEndsAClauseToo() {
         assertEquals(listOf("anfangen", "fangen"), cands("fängt", "Er fängt an, und wir warten."))
+    }
+
+    @Test fun theSeparatedParticleIsFoundAtTheClauseEnd() {
+        val s = "Er fängt morgen an, wenn sie kommt."
+        val r = SeparableVerbs.separatedParticle("anfangen", "fängt", s, 8)
+        assertEquals("an", s.substring(r!!.first, r.last + 1))
+        assertEquals(16, r.first)
+        // Not for a plain verb, a word that already has it, or a particle that isn't clause-final.
+        assertNull(SeparableVerbs.separatedParticle("fangen", "fängt", s, 8))
+        assertNull(SeparableVerbs.separatedParticle("anfangen", "anfangen", "Er will anfangen.", 16))
+        assertNull(SeparableVerbs.separatedParticle("ankommen", "kommt", "Sie kommt an der Tür.", 9))
     }
 }

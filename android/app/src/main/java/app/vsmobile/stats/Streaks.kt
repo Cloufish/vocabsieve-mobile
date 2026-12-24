@@ -45,3 +45,12 @@ fun heatLevel(ms: Long): Int = when {
 }
 
 fun daysLabel(n: Int) = if (n == 1) "1 day" else "$n days"
+
+/** Notes added per local epoch day, from their creation times (epoch ms). */
+fun cardsPerDay(createdAt: List<Long>, zone: java.time.ZoneId): Map<Long, Int> =
+    createdAt.groupingBy { java.time.Instant.ofEpochMilli(it).atZone(zone).toLocalDate().toEpochDay() }.eachCount()
+
+/** Cards added in the 7 days ending with [today]. */
+fun cardsThisWeek(cards: Map<Long, Int>, today: Long): Int = (today - 6..today).sumOf { cards[it] ?: 0 }
+
+fun cardsLabel(n: Int) = if (n == 1) "1 card" else "$n cards"

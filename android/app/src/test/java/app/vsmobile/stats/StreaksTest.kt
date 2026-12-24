@@ -30,4 +30,13 @@ class StreaksTest {
     @Test fun levelsGrowWithTime() {
         assertEquals(listOf(0, 1, 2, 3, 4), listOf(59_000L, min, 15 * min, 30 * min, 60 * min).map(::heatLevel))
     }
+
+    @Test fun cardsAreCountedPerLocalDay() {
+        val utc = java.time.ZoneOffset.UTC
+        val day = 86_400_000L
+        val cards = cardsPerDay(listOf(10 * day + 1, 10 * day + 5_000, 11 * day, 3 * day), utc)
+        assertEquals(mapOf(10L to 2, 11L to 1, 3L to 1), cards)
+        assertEquals(3, cardsThisWeek(cards, today = 11)) // day 3 is outside the week
+        assertEquals("1 card", cardsLabel(1))
+    }
 }

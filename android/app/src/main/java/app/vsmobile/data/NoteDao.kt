@@ -58,4 +58,8 @@ interface NoteDao {
 
     @Query("SELECT lastError FROM notes WHERE status = 'FAILED' AND lastError IS NOT NULL ORDER BY updatedAt DESC, id DESC LIMIT 1")
     fun observeLatestError(): Flow<String?>
+
+    /** When each note mined since [since] (epoch ms) was added, for the daily card counts. */
+    @Query("SELECT createdAt FROM notes WHERE createdAt >= :since")
+    fun observeCreatedSince(since: Long): Flow<List<Long>>
 }

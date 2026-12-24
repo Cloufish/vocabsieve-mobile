@@ -112,4 +112,23 @@ object SeparableVerbs {
         }
         return out.toList()
     }
+
+    /**
+     * Where the separated particle of [headword] stands in [sentence]: for "anfangen" mined from "fängt" in
+     * "Er fängt morgen an.", the "an" at the end of the clause. Searched after [tappedEnd] (the tapped word's end
+     * offset). Null when the headword has no particle, the tapped word already carries it, or it isn't found.
+     */
+    fun separatedParticle(headword: String, tapped: String, sentence: String, tappedEnd: Int): IntRange? {
+        val h = headword.trim().lowercase(Locale.ROOT)
+        val t = normalizeWord(tapped).lowercase(Locale.ROOT)
+        val particle = PARTICLES.filter { h.startsWith(it) && h.length > it.length + 2 && isVerbLike(h.substring(it.length)) }
+            .maxByOrNull { it.length } ?: return null
+        if (t.startsWith(particle) || tappedEnd !in 0..sentence.length) return null
+        val clauseEnd = Regex("""[.,;:!?…"»«“”()\n]""").find(sentence, tappedEnd)?.range?.first ?: sentence.length
+        // The particle closes its clause: the last word before the clause's punctuation.
+        val m = Regex("""(?i)(?<![\p{L}\p{N}])${Regex.escape(particle)}(?![\p{L}\p{N}])\s*$""").find(sentence.substring(tappedEnd, clauseEnd))
+            ?: return null
+        val start = tappedEnd + m.range.first
+        return start until start + particle.length
+    }
 }

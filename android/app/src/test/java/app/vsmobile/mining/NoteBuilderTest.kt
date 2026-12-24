@@ -146,4 +146,12 @@ class NoteBuilderEscapeTest {
         val note = NoteBuilder.build(d, AnkiPrefs(), "Deck", null, null, null, null)
         assertEquals("a &lt; b &amp; c", note.fields["Word"])
     }
+
+    @Test fun aSeparatedParticleIsBoldedToo() {
+        assertEquals(
+            "Er <b>fängt</b> morgen <b>an</b>.",
+            NoteBuilder.formatSentence("er fängt morgen an.", "fängt", bold = true, capitalize = true, selectionStart = 3, alsoBold = 16..17),
+        )
+        assertEquals("Er fängt morgen an.", NoteBuilder.formatSentence("Er fängt morgen an.", "fängt", bold = false, capitalize = false, alsoBold = 16..17))
+    }
 }

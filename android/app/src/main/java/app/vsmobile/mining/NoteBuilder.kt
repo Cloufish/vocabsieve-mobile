@@ -16,33 +16,51 @@ object NoteBuilder {
      * words. Otherwise (no offset, or the user edited the sentence) the first case-insensitive whole-word occurrence
      * is bolded; a selection that isn't found leaves the text unbolded.
      */
-    fun formatSentence(sentence: String, selection: String, bold: Boolean, capitalize: Boolean, selectionStart: Int? = null): String {
+    fun formatSentence(
+        sentence: String, selection: String, bold: Boolean, capitalize: Boolean, selectionStart: Int? = null,
+        /** A second span to bold, in [sentence]'s offsets: a separated verb particle. Only bolded with the selection. */
+        alsoBold: IntRange? = null,
+    ): String {
         var text = sentence
-        val start = selectionStart?.takeIf {
-            selection.isNotEmpty() && it >= 0 && sentence.regionMatches(it, selection, 0, selection.length, ignoreCase = true)
-        }
         var capital = -1
         if (capitalize) {
             capital = text.indexOfFirst { it.isLetter() }
             if (capital >= 0) text = text.substring(0, capital) + text[capital].uppercase() + text.substring(capital + 1)
         }
         if (!bold || selection.isEmpty()) return escapeHtml(text)
-        if (start != null) {
-            // Uppercasing can change the length (ß → SS): offsets after the capitalised letter move with it.
-            val grow = text.length - sentence.length
-            fun shifted(at: Int) = if (capital in 0 until at) at + grow else at
-            val a = shifted(start)
-            val b = shifted(start + selection.length)
-            return escapeHtml(text.substring(0, a)) + "<b>" + escapeHtml(text.substring(a, b)) + "</b>" + escapeHtml(text.substring(b))
+        val primary = selectionRange(sentence, selection, selectionStart) ?: return escapeHtml(text)
+        val spans = listOfNotNull(primary, alsoBold?.takeIf { it.first >= 0 && it.last < sentence.length && (it.first > primary.last || it.last < primary.first) })
+            .sortedBy { it.first }
+        // Uppercasing can change the length (ß → SS): offsets after the capitalised letter move with it.
+        val grow = text.length - sentence.length
+        fun shifted(at: Int) = if (capital in 0 until at) at + grow else at
+        val out = StringBuilder()
+        var at = 0
+        for (r in spans) {
+            val a = shifted(r.first)
+            val b = shifted(r.last + 1)
+            out.append(escapeHtml(text.substring(at, a))).append("<b>").append(escapeHtml(text.substring(a, b))).append("</b>")
+            at = b
         }
+        return out.append(escapeHtml(text.substring(at))).toString()
+    }
+
+    /**
+     * The selection's span in [sentence]: at [selectionStart] while that still points at it (exact for unspaced CJK
+     * text and repeated words), else the first case-insensitive whole-word occurrence; null when it isn't there.
+     */
+    fun selectionRange(sentence: String, selection: String, selectionStart: Int? = null): IntRange? {
+        if (selection.isEmpty()) return null
+        selectionStart?.takeIf { it >= 0 && sentence.regionMatches(it, selection, 0, selection.length, ignoreCase = true) }
+            ?.let { return it until it + selection.length }
         var from = 0
         while (true) {
-            val i = text.indexOf(selection, from, ignoreCase = true)
-            if (i < 0) return escapeHtml(text)
+            val i = sentence.indexOf(selection, from, ignoreCase = true)
+            if (i < 0) return null
             val end = i + selection.length
-            val startOk = i == 0 || !text[i - 1].isLetterOrDigit()
-            val endOk = end == text.length || !text[end].isLetterOrDigit()
-            if (startOk && endOk) return escapeHtml(text.substring(0, i)) + "<b>" + escapeHtml(text.substring(i, end)) + "</b>" + escapeHtml(text.substring(end))
+            val startOk = i == 0 || !sentence[i - 1].isLetterOrDigit()
+            val endOk = end == sentence.length || !sentence[end].isLetterOrDigit()
+            if (startOk && endOk) return i until end
             from = i + 1
         }
     }
