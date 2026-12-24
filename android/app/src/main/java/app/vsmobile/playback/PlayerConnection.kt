@@ -173,6 +173,9 @@ class PlayerConnection(context: Context) {
         }
     }
 
+    /** Starts playback (after a lookup paused it); does nothing when already playing. */
+    fun play() = withController { if (!it.isPlaying) it.play() }
+
     /** Pauses without ever starting playback (unlike [playPause]); does not trigger [onFirstPlayback]. */
     fun pause() = withController { it.pause() }
 

@@ -109,6 +109,16 @@ fun PlayerSettingsScreen(
         }
 
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Play on after the lookup closes or the card is added", Modifier.weight(1f))
+            Switch(
+                checked = prefs.resumeAfterLookup,
+                enabled = prefs.autoPauseOnTap,
+                onCheckedChange = { b -> scope.launch { settings.setResumeAfterLookup(b) } },
+                modifier = Modifier.testTag("resume-after-lookup"),
+            )
+        }
+
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Go back a little when resuming")
                 Text(

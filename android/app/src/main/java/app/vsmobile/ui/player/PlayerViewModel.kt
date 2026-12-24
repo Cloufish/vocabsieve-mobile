@@ -226,7 +226,7 @@ class PlayerViewModel(
         val cue = ready.cues.getOrNull(cueIndex) ?: return
         val b = book.value ?: return
         viewModelScope.launch {
-            if (settings.prefs.first().autoPauseOnTap) connection.pause()
+            pauseForLookup()
             val (selection, prefilled) = if (matchCjk) cjkSelection(cue.text, mode, tokenIndex, word) else word to null
             val tap = WordTap(connection.state.value.chapterIndex, cueIndex, cue, tokenIndex, selection)
             openMining(miningRequestFor(library.withEmbeddedCover(b), tap, mode, prefilled))
@@ -260,7 +260,7 @@ class PlayerViewModel(
         val b = book.value ?: return
         viewModelScope.launch {
             val state = connection.state.value
-            if (settings.prefs.first().autoPauseOnTap) connection.pause()
+            pauseForLookup()
             val seconds = miningSettings.prefs.first().lastNSeconds
             openMining(momentRequest(library.withEmbeddedCover(b), state.chapterIndex, state.positionMs, seconds))
         }
@@ -276,7 +276,7 @@ class PlayerViewModel(
     fun mineBookmark(bookmark: Bookmark, mode: TokenizerMode = TokenizerMode.SPACED) {
         val b = book.value ?: return
         viewModelScope.launch {
-            if (settings.prefs.first().autoPauseOnTap) connection.pause()
+            pauseForLookup()
             val chapter = b.chapters.firstOrNull { it.name == bookmark.chapterName } ?: b.chapters.getOrNull(bookmark.chapterIndex)
             val cues = chapter?.srtUri?.let { (loadTranscript(it, stale = false) as? TranscriptUi.Ready)?.cues }
             val seconds = miningSettings.prefs.first().lastNSeconds
@@ -288,7 +288,19 @@ class PlayerViewModel(
         _mining.value = MiningSession(++miningSerial, request)
     }
 
-    fun dismissMining() { _mining.value = null }
+    private val lookupResume = LookupResume()
+
+    /** Pauses for a lookup when the "pause after tapping" setting asks for it, remembering to resume on close. */
+    private suspend fun pauseForLookup() {
+        val prefs = settings.prefs.first()
+        if (lookupResume.onOpen(connection.state.value.isPlaying, prefs.autoPauseOnTap, prefs.resumeAfterLookup)) connection.pause()
+    }
+
+    /** Closing the sheet (adding the card closes it too) plays on if the lookup paused the book. */
+    fun dismissMining() {
+        _mining.value = null
+        if (lookupResume.onClose()) connection.play()
+    }
 
     class Factory(
         private val bookId: String,

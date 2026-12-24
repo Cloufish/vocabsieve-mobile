@@ -15,6 +15,8 @@ data class PlayerPrefs(
     val skipSeconds: Int = 15,
     val defaultSpeed: Float = 1.0f,
     val autoPauseOnTap: Boolean = true,
+    /** Play on when the word lookup that paused the book is closed or its card added. */
+    val resumeAfterLookup: Boolean = true,
     /** Look up a cover online (folder name only is sent) when a book has no folder image or embedded picture. */
     val downloadCovers: Boolean = true,
     /** Name of the [app.vsmobile.ui.theme.ReaderFont] the transcript is drawn in. */
@@ -33,6 +35,7 @@ class PlayerSettings(private val dataStore: DataStore<Preferences>) {
     private val skipKey = intPreferencesKey("skip_seconds")
     private val speedKey = floatPreferencesKey("default_speed")
     private val autoPauseKey = booleanPreferencesKey("auto_pause_on_tap")
+    private val resumeAfterLookupKey = booleanPreferencesKey("resume_after_lookup")
     private val rewindOnResumeKey = booleanPreferencesKey("rewind_on_resume")
     private val dailyGoalKey = intPreferencesKey("daily_goal_minutes")
     /** Per profile, like the library folders: each profile can notify its own workflow. */
@@ -46,6 +49,7 @@ class PlayerSettings(private val dataStore: DataStore<Preferences>) {
             skipSeconds = p[skipKey] ?: 15,
             defaultSpeed = p[speedKey] ?: 1.0f,
             autoPauseOnTap = p[autoPauseKey] ?: true,
+            resumeAfterLookup = p[resumeAfterLookupKey] ?: true,
             rewindOnResume = p[rewindOnResumeKey] ?: true,
             dailyGoalMinutes = p[dailyGoalKey] ?: 0,
             goalWebhookUrl = p[goalWebhookKey(activeId(p))] ?: "",
@@ -82,6 +86,7 @@ class PlayerSettings(private val dataStore: DataStore<Preferences>) {
     suspend fun setSkipSeconds(s: Int) { dataStore.edit { it[skipKey] = s.coerceIn(5, 60) } }
     suspend fun setDefaultSpeed(x: Float) { dataStore.edit { it[speedKey] = x.coerceIn(0.5f, 3.0f) } }
     suspend fun setAutoPause(b: Boolean) { dataStore.edit { it[autoPauseKey] = b } }
+    suspend fun setResumeAfterLookup(b: Boolean) { dataStore.edit { it[resumeAfterLookupKey] = b } }
     suspend fun setRewindOnResume(b: Boolean) { dataStore.edit { it[rewindOnResumeKey] = b } }
     suspend fun setDailyGoalMinutes(m: Int) { dataStore.edit { it[dailyGoalKey] = m.coerceIn(0, 600) } }
     suspend fun setGoalWebhookUrl(url: String) { dataStore.edit { p -> p[goalWebhookKey(activeId(p))] = url.trim() } }
