@@ -64,6 +64,9 @@ class PlaybackService : MediaSessionService() {
     private var lastPublishedRemaining: Long? = -2
     private var lastPublishedFlag = false
     @Volatile private var headsetNextMines = false
+    @Volatile private var rewindOnResume = true
+    /** When playback was last paused (elapsedRealtime), or -1: then resuming doesn't rewind. */
+    private var pausedAt = -1L
 
     private val container get() = (application as VsApp).container
 
@@ -131,6 +134,7 @@ class PlaybackService : MediaSessionService() {
             .build()
         player.addListener(playerListener)
         scope.launch { container.miningSettings.prefs.map { it.headsetNextMines }.distinctUntilChanged().collect { headsetNextMines = it } }
+        scope.launch { container.playerSettings.prefs.map { it.rewindOnResume }.distinctUntilChanged().collect { rewindOnResume = it } }
 
         val bookmarkButton = CommandButton.Builder(CommandButton.ICON_BOOKMARK_UNFILLED)
             .setDisplayName("Bookmark")
@@ -167,8 +171,11 @@ class PlaybackService : MediaSessionService() {
 
         override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
             when (reason) {
-                Player.DISCONTINUITY_REASON_SEEK, Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT ->
+                Player.DISCONTINUITY_REASON_SEEK, Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT -> {
+                    // A place chosen while paused (a tapped timestamp) is where playback should start.
+                    if (!player.playWhenReady) pausedAt = -1
                     seen.onSeek(keyOf(oldPosition.mediaItem), oldPosition.positionMs, keyOf(newPosition.mediaItem), newPosition.positionMs)
+                }
                 // positionMs of newPosition already belongs to the new chapter.
                 Player.DISCONTINUITY_REASON_AUTO_TRANSITION ->
                     seen.onAutoTransition(keyOf(oldPosition.mediaItem), keyOf(newPosition.mediaItem), newPosition.positionMs, oldPosition.positionMs)
@@ -182,6 +189,13 @@ class PlaybackService : MediaSessionService() {
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            // Paused by the user, a call, unplugged headphones or the sleep timer; not the end of a chapter.
+            if (!playWhenReady && reason != Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) pausedAt = SystemClock.elapsedRealtime()
+            else if (playWhenReady && pausedAt >= 0) {
+                val back = if (rewindOnResume) resumeRewindMs(SystemClock.elapsedRealtime() - pausedAt) else 0
+                pausedAt = -1
+                if (back > 0) player.seekTo((player.currentPosition - back).coerceAtLeast(0))
+            }
             if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) {
                 // "Sleep at end of chapter": a natural end. Resuming auto-transitions; nothing is counted twice.
                 seen.onEnded(player.currentPosition)

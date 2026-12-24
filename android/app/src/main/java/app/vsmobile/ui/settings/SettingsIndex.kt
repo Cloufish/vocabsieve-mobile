@@ -58,6 +58,8 @@ val SETTINGS_INDEX: List<SettingsEntry> = listOf(
     e("Delete all user data", SettingsPage.MISC, "erase wipe"),
     e("Library folders", SettingsPage.PLAYER, "audiobooks add remove library"),
     e("Pause after tapping a word", SettingsPage.PLAYER, "playback"),
+    e("Go back a little when resuming", SettingsPage.PLAYER, "rewind resume pause playback"),
+    e("Daily listening goal", SettingsPage.PLAYER, "goal minutes target streak listened today"),
     e("Download missing covers", SettingsPage.PLAYER, "cover image"),
     e("Headset \"next\" button mines the current sentence", SettingsPage.PLAYER, "bluetooth headphones"),
     e("Clip padding", SettingsPage.PLAYER, "audio clip sentence audio extra"),

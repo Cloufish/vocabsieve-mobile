@@ -225,11 +225,12 @@ fun AppNav(container: AppContainer) {
                 val vm: LibraryViewModel = viewModel(factory = libraryFactory)
                 val listened by container.listeningStats.todayMs.collectAsStateWithLifecycle(0L)
                 val listeningDays by container.listeningStats.byDay.collectAsStateWithLifecycle(emptyMap())
+                val playerPrefs by container.playerSettings.prefs.collectAsStateWithLifecycle(null)
                 val cardsByDay by remember {
                     val since = System.currentTimeMillis() - 400L * 86_400_000L
                     container.database.noteDao().observeCreatedSince(since).map { app.vsmobile.stats.cardsPerDay(it, java.time.ZoneId.systemDefault()) }
                 }.collectAsStateWithLifecycle(emptyMap())
-                LibraryScreen(vm, onOpenBook = { book -> nav.navigate("player/${Uri.encode(book.id)}") }, onMessage = showMessage, listenedTodayMs = listened, listeningDays = listeningDays, cardsByDay = cardsByDay)
+                LibraryScreen(vm, onOpenBook = { book -> nav.navigate("player/${Uri.encode(book.id)}") }, onMessage = showMessage, listenedTodayMs = listened, listeningDays = listeningDays, cardsByDay = cardsByDay, dailyGoalMinutes = playerPrefs?.dailyGoalMinutes ?: 0)
             }
             composable(PLAYER_ROUTE, arguments = listOf(navArgument("bookId") { type = NavType.StringType })) { entry ->
                 val bookId = entry.arguments?.getString("bookId").orEmpty()

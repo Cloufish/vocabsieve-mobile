@@ -99,6 +99,8 @@ fun LibraryScreen(
     listeningDays: Map<Long, Long> = emptyMap(),
     /** Notes mined per epoch day. */
     cardsByDay: Map<Long, Int> = emptyMap(),
+    /** Minutes to listen each day; 0 shows no goal. */
+    dailyGoalMinutes: Int = 0,
     today: Long = java.time.LocalDate.now().toEpochDay(),
     modifier: Modifier = Modifier,
 ) {
@@ -175,11 +177,20 @@ fun LibraryScreen(
         } else if (open == null && loaded && books.isNotEmpty()) {
             if (listenedTodayMs != null) {
                 val streak = app.vsmobile.stats.streakSummary(listeningDays, today).current
-                Text(
-                    app.vsmobile.ui.theme.numerals("Listened today: ${app.vsmobile.stats.formatListened(listenedTodayMs)}" + (cardsByDay[today]?.let { " · ${app.vsmobile.stats.cardsLabel(it)}" } ?: "") + (if (streak > 0) " · streak ${app.vsmobile.stats.daysLabel(streak)}" else "")),
-                    style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.clickable { showStats = true }.padding(horizontal = 16.dp, vertical = 4.dp).testTag("listened-today"),
-                )
+                Column(Modifier.clickable { showStats = true }.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                    Text(
+                        app.vsmobile.ui.theme.numerals(app.vsmobile.stats.listenedTodayLine(listenedTodayMs, dailyGoalMinutes, cardsByDay[today], streak)),
+                        style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("listened-today"),
+                    )
+                    if (dailyGoalMinutes > 0) {
+                        androidx.compose.material3.LinearProgressIndicator(
+                            progress = { (listenedTodayMs.toFloat() / (dailyGoalMinutes * 60_000f)).coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp).height(3.dp).testTag("daily-goal-progress"),
+                            drawStopIndicator = {},
+                        )
+                    }
+                }
             }
             if (showStats) ListeningStatsDialog(listeningDays, today, onDismiss = { showStats = false }, cards = cardsByDay)
             PrimaryScrollableTabRow(selectedTabIndex = tab.ordinal, edgePadding = 8.dp) {

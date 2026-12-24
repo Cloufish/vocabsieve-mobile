@@ -54,3 +54,12 @@ fun cardsPerDay(createdAt: List<Long>, zone: java.time.ZoneId): Map<Long, Int> =
 fun cardsThisWeek(cards: Map<Long, Int>, today: Long): Int = (today - 6..today).sumOf { cards[it] ?: 0 }
 
 fun cardsLabel(n: Int) = if (n == 1) "1 card" else "$n cards"
+
+/** The Library's line: "Listened today: 12 min of 30 · 3 cards · streak 4 days"; a reached goal gets a check mark. */
+fun listenedTodayLine(listenedMs: Long, goalMinutes: Int, cardsToday: Int?, streak: Int): String {
+    val time = formatListened(listenedMs) +
+        if (goalMinutes > 0) " of $goalMinutes" + (if (listenedMs >= goalMinutes * 60_000L) " \u2713" else "") else ""
+    return "Listened today: $time" +
+        (cardsToday?.let { " \u00B7 ${cardsLabel(it)}" } ?: "") +
+        (if (streak > 0) " \u00B7 streak ${daysLabel(streak)}" else "")
+}

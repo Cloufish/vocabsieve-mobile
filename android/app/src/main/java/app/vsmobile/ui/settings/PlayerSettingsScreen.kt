@@ -104,6 +104,28 @@ fun PlayerSettingsScreen(
 
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
+                Text("Go back a little when resuming")
+                Text(
+                    "After a pause of 10 s or more: 2 s back, 5 s after a minute, 10 s after an hour",
+                    style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                )
+            }
+            Switch(checked = prefs.rewindOnResume, onCheckedChange = { b -> scope.launch { settings.setRewindOnResume(b) } }, modifier = Modifier.testTag("rewind-on-resume"))
+        }
+
+        var goal by remember(prefs.dailyGoalMinutes) { mutableFloatStateOf(prefs.dailyGoalMinutes.toFloat()) }
+        Text(if (goal.roundToInt() == 0) "Daily listening goal: none" else "Daily listening goal: ${goal.roundToInt()} min")
+        Slider(
+            value = goal,
+            onValueChange = { goal = (it / 5).roundToInt() * 5f },
+            onValueChangeFinished = { scope.launch { settings.setDailyGoalMinutes(goal.roundToInt()) } },
+            valueRange = 0f..120f,
+            steps = 23,
+            modifier = Modifier.testTag("daily-goal"),
+        )
+
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
                 Text("Download missing covers")
                 Text(
                     "For books with no cover image, search Apple Books and Open Library by the folder name",

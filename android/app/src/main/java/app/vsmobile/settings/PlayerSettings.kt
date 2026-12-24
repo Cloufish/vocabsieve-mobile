@@ -19,6 +19,10 @@ data class PlayerPrefs(
     val downloadCovers: Boolean = true,
     /** Name of the [app.vsmobile.ui.theme.ReaderFont] the transcript is drawn in. */
     val readerFont: String = "DEFAULT",
+    /** Go back a few seconds when playback resumes after a pause, more the longer the pause. */
+    val rewindOnResume: Boolean = true,
+    /** Minutes to listen each day, shown against "Listened today"; 0 is no goal. */
+    val dailyGoalMinutes: Int = 0,
 )
 
 class PlayerSettings(private val dataStore: DataStore<Preferences>) {
@@ -27,6 +31,8 @@ class PlayerSettings(private val dataStore: DataStore<Preferences>) {
     private val skipKey = intPreferencesKey("skip_seconds")
     private val speedKey = floatPreferencesKey("default_speed")
     private val autoPauseKey = booleanPreferencesKey("auto_pause_on_tap")
+    private val rewindOnResumeKey = booleanPreferencesKey("rewind_on_resume")
+    private val dailyGoalKey = intPreferencesKey("daily_goal_minutes")
     private val downloadCoversKey = booleanPreferencesKey("download_covers")
     private val readerFontKey = stringPreferencesKey("reader_font")
 
@@ -36,6 +42,8 @@ class PlayerSettings(private val dataStore: DataStore<Preferences>) {
             skipSeconds = p[skipKey] ?: 15,
             defaultSpeed = p[speedKey] ?: 1.0f,
             autoPauseOnTap = p[autoPauseKey] ?: true,
+            rewindOnResume = p[rewindOnResumeKey] ?: true,
+            dailyGoalMinutes = p[dailyGoalKey] ?: 0,
             downloadCovers = p[downloadCoversKey] ?: true,
             readerFont = p[readerFontKey] ?: "DEFAULT",
         )
@@ -69,6 +77,8 @@ class PlayerSettings(private val dataStore: DataStore<Preferences>) {
     suspend fun setSkipSeconds(s: Int) { dataStore.edit { it[skipKey] = s.coerceIn(5, 60) } }
     suspend fun setDefaultSpeed(x: Float) { dataStore.edit { it[speedKey] = x.coerceIn(0.5f, 3.0f) } }
     suspend fun setAutoPause(b: Boolean) { dataStore.edit { it[autoPauseKey] = b } }
+    suspend fun setRewindOnResume(b: Boolean) { dataStore.edit { it[rewindOnResumeKey] = b } }
+    suspend fun setDailyGoalMinutes(m: Int) { dataStore.edit { it[dailyGoalKey] = m.coerceIn(0, 600) } }
     suspend fun setDownloadCovers(b: Boolean) { dataStore.edit { it[downloadCoversKey] = b } }
     suspend fun setReaderFont(name: String) { dataStore.edit { it[readerFontKey] = name } }
 
