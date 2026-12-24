@@ -21,6 +21,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.unit.dp
+import org.junit.Assert.assertTrue
 import app.vsmobile.transcript.WordSpan
 import app.vsmobile.transcript.Cue
 import app.vsmobile.transcript.tokenize
@@ -72,6 +76,19 @@ class TranscriptViewTest {
         val seeks = mutableListOf<Int>()
         show(onSeek = { seeks += it })
         rule.onNodeWithTag("timestamp-1").performClick()
+        assertEquals(listOf(1), seeks)
+    }
+
+    @Test fun tappingTheStripBelowTheTimeOfALongLineSeeksToIt() {
+        val seeks = mutableListOf<Int>()
+        val long = List(6) { "Ablaufpläne verändern, Mittel verschieben, mit Projekten jonglieren." }.joinToString(" ")
+        rule.setContent {
+            TranscriptView(listOf(Cue(0, 1000, "Kurz.", false), Cue(13_000, 18_000, long, false)), currentIndex = 0, follow = FollowState(), onSeekToCue = { seeks += it }, onWordTap = { _, _, _ -> })
+        }
+        val strip = rule.onNodeWithTag("timestamp-1").getBoundsInRoot()
+        val time = rule.onNodeWithText("0:13", useUnmergedTree = true).getBoundsInRoot()
+        assertTrue("strip $strip should be taller than the time $time", strip.bottom - strip.top > time.bottom - time.top + 24.dp)
+        rule.onNodeWithTag("timestamp-1").performTouchInput { click(bottomCenter.copy(y = bottom - 2f)) }
         assertEquals(listOf(1), seeks)
     }
 

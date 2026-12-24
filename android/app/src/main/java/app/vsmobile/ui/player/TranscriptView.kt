@@ -25,6 +25,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -114,15 +115,21 @@ fun TranscriptView(
                     Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 1.dp).height(IntrinsicSize.Min)
                         .background(mark, RoundedCornerShape(6.dp)),
                 ) {
-                    Text(
-                        app.vsmobile.ui.theme.numerals(formatTime(cue.startMs)),
-                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                        color = MaterialTheme.colorScheme.outline,
-                        modifier = Modifier
-                            .testTag("timestamp-$index")
-                            .clickable { onSeekToCue(index) }
-                            .padding(horizontal = 8.dp, vertical = 10.dp),
-                    )
+                    // The whole strip beside the line, not just the time, jumps there.
+                    Box(
+                        Modifier
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(onClickLabel = "Play from here") { onSeekToCue(index) }
+                            .testTag("timestamp-$index"),
+                    ) {
+                        Text(
+                            app.vsmobile.ui.theme.numerals(formatTime(cue.startMs)),
+                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.outline,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                        )
+                    }
                     CueWords(
                         cue = cue, cueIndex = index, current = current,
                         selected = selected?.takeIf { it.cueIndex == index },
