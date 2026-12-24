@@ -32,3 +32,9 @@ class SleepState(clock: () -> Long) {
     /** Opening another book ends "end of chapter" (it was for the old book); a running countdown carries on. */
     fun onBookSwitch() { clearEndOfChapter() }
 }
+
+/** The sleep timer fades out over its last [SLEEP_FADE_MS]: full volume before, quieter each second, silent at 0. */
+const val SLEEP_FADE_MS = 10_000L
+
+fun sleepFadeVolume(remainingMs: Long?): Float =
+    if (remainingMs == null || remainingMs >= SLEEP_FADE_MS) 1f else (remainingMs.toFloat() / SLEEP_FADE_MS).coerceIn(0f, 1f)

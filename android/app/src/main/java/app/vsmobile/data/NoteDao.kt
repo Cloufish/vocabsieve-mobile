@@ -62,4 +62,8 @@ interface NoteDao {
     /** When each note mined since [since] (epoch ms) was added, for the daily card counts. */
     @Query("SELECT createdAt FROM notes WHERE createdAt >= :since")
     fun observeCreatedSince(since: Long): Flow<List<Long>>
+
+    /** The newest [limit] mined notes, for the card list. */
+    @Query("SELECT * FROM notes ORDER BY createdAt DESC, id DESC LIMIT :limit")
+    fun observeRecent(limit: Int): Flow<List<NoteEntity>>
 }

@@ -229,6 +229,10 @@ class PlaybackService : MediaSessionService() {
             sleep.timer.cancel()
             player.pause()
         }
+        // Fade out over the timer's last seconds instead of cutting off mid-sentence; back to full once it's done
+        // (or cancelled, or extended), so the next play isn't quiet.
+        val volume = if (player.isPlaying) sleepFadeVolume(sleep.timer.remainingMs()) else 1f
+        if (player.volume != volume) player.volume = volume
         publishSleepState()
     }
 

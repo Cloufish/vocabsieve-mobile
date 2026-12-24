@@ -183,6 +183,7 @@ fun AppNav(container: AppContainer) {
                             "settings/local" -> "Local resources"
                             "settings/profiles" -> "Profiles"
                             "status" -> "Anki status"
+                            "cards" -> "Cards added"
                             else -> "VocabSieve"
                         },
                     )
@@ -230,11 +231,20 @@ fun AppNav(container: AppContainer) {
                     val since = System.currentTimeMillis() - 400L * 86_400_000L
                     container.database.noteDao().observeCreatedSince(since).map { app.vsmobile.stats.cardsPerDay(it, java.time.ZoneId.systemDefault()) }
                 }.collectAsStateWithLifecycle(emptyMap())
-                LibraryScreen(vm, onOpenBook = { book -> nav.navigate("player/${Uri.encode(book.id)}") }, onMessage = showMessage, listenedTodayMs = listened, listeningDays = listeningDays, cardsByDay = cardsByDay, dailyGoalMinutes = playerPrefs?.dailyGoalMinutes ?: 0)
+                LibraryScreen(vm, onOpenBook = { book -> nav.navigate("player/${Uri.encode(book.id)}") }, onMessage = showMessage, listenedTodayMs = listened, listeningDays = listeningDays, cardsByDay = cardsByDay, dailyGoalMinutes = playerPrefs?.dailyGoalMinutes ?: 0, onOpenCards = { nav.navigate("cards") })
             }
             composable(PLAYER_ROUTE, arguments = listOf(navArgument("bookId") { type = NavType.StringType })) { entry ->
                 val bookId = entry.arguments?.getString("bookId").orEmpty()
                 PlayerScreen(playerViewModel(bookId, container, entry), playerSheets, container, onMessage = showMessage, onAdded = showAdded)
+            }
+            composable("cards") {
+                val notes by remember { container.database.noteDao().observeRecent(app.vsmobile.ui.stats.RECENT_CARDS_LIMIT) }.collectAsStateWithLifecycle(null)
+                app.vsmobile.ui.stats.RecentCardsScreen(notes, onOpenInAnki = { n ->
+                    scope.launch {
+                        val q = n.ankiNoteId?.let { "nid:$it" } ?: "\"${n.word.replace("\"", "")}\""
+                        container.anki.guiBrowse(q).onFailure { showMessage("Couldn't open Anki: ${it.message}") }
+                    }
+                })
             }
             composable("settings/player") { PlayerSettingsScreen(container.playerSettings, container.miningSettings, onMessage = showMessage, fonts = container.fonts) }
             composable("settings") {

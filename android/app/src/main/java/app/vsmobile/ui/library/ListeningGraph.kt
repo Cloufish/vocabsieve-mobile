@@ -76,11 +76,12 @@ fun ListeningGraph(days: Map<Long, Long>, today: Long, modifier: Modifier = Modi
 }
 
 @Composable
-fun ListeningStatsDialog(days: Map<Long, Long>, today: Long, onDismiss: () -> Unit, cards: Map<Long, Int> = emptyMap()) {
+fun ListeningStatsDialog(days: Map<Long, Long>, today: Long, onDismiss: () -> Unit, cards: Map<Long, Int> = emptyMap(), onOpenCards: (() -> Unit)? = null) {
     val s = streakSummary(days, today)
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        dismissButton = onOpenCards?.let { open -> { TextButton(onClick = open, modifier = Modifier.testTag("open-cards")) { Text("See cards") } } },
         title = { Text("Listening") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.Start) {

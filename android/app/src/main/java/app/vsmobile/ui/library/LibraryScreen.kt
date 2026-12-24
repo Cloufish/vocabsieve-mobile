@@ -101,6 +101,8 @@ fun LibraryScreen(
     cardsByDay: Map<Long, Int> = emptyMap(),
     /** Minutes to listen each day; 0 shows no goal. */
     dailyGoalMinutes: Int = 0,
+    /** Opens the list of cards added; null hides the button. */
+    onOpenCards: (() -> Unit)? = null,
     today: Long = java.time.LocalDate.now().toEpochDay(),
     modifier: Modifier = Modifier,
 ) {
@@ -192,7 +194,7 @@ fun LibraryScreen(
                     }
                 }
             }
-            if (showStats) ListeningStatsDialog(listeningDays, today, onDismiss = { showStats = false }, cards = cardsByDay)
+            if (showStats) ListeningStatsDialog(listeningDays, today, onDismiss = { showStats = false }, cards = cardsByDay, onOpenCards = onOpenCards?.let { open -> { showStats = false; open() } })
             PrimaryScrollableTabRow(selectedTabIndex = tab.ordinal, edgePadding = 8.dp) {
                 LibraryTab.entries.forEach { t ->
                     Tab(
