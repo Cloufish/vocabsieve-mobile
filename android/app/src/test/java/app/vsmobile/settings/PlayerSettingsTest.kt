@@ -39,6 +39,14 @@ class PlayerSettingsTest {
         assertEquals(listOf("content://b"), settings.prefs.first().libraryRoots)
     }
 
+    @Test fun goalReminderHourIsOffByDefaultAndValidated() = runTest {
+        assertEquals(-1, settings.prefs.first().goalReminderHour)
+        settings.setGoalReminderHour(20)
+        assertEquals(20, settings.prefs.first().goalReminderHour)
+        settings.setGoalReminderHour(25)
+        assertEquals(-1, settings.prefs.first().goalReminderHour)
+    }
+
     @Test fun skipSilenceIsOffUntilTurnedOn() = runTest {
         assertEquals(false, settings.prefs.first().skipSilence)
         settings.setSkipSilence(true)

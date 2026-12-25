@@ -62,6 +62,7 @@ val SETTINGS_INDEX: List<SettingsEntry> = listOf(
     e("Go back a little when resuming", SettingsPage.PLAYER, "rewind resume pause playback"),
     e("Skip silences", SettingsPage.PLAYER, "silence pause trim shorten faster playback"),
     e("Daily listening goal", SettingsPage.PLAYER, "goal minutes target streak listened today"),
+    e("Remind me in the evening if the goal isn't reached", SettingsPage.PLAYER, "reminder notification goal evening"),
     e("Webhook when the goal is reached", SettingsPage.PLAYER, "n8n webhook notify automation post goal reached"),
     e("Download missing covers", SettingsPage.PLAYER, "cover image"),
     e("Headset \"next\" button mines the current sentence", SettingsPage.PLAYER, "bluetooth headphones"),

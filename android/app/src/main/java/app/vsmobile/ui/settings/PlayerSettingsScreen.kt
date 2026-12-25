@@ -40,6 +40,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 @Composable
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 fun PlayerSettingsScreen(
     settings: PlayerSettings,
     miningSettings: MiningSettings,
@@ -150,6 +151,29 @@ fun PlayerSettingsScreen(
             steps = 23,
             modifier = Modifier.testTag("daily-goal"),
         )
+        // The evening reminder needs notifications; ask for them when an hour is picked (Android 13+).
+        val askNotifications = androidx.activity.compose.rememberLauncherForActivityResult(
+            androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+        ) { granted -> if (!granted) onMessage("Notifications are off, so the reminder can't appear") }
+        val context = LocalContext.current
+        Text("Remind me in the evening if the goal isn't reached")
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            (listOf(-1) + app.vsmobile.stats.REMINDER_HOURS).forEach { h ->
+                androidx.compose.material3.FilterChip(
+                    selected = prefs.goalReminderHour == h,
+                    enabled = prefs.dailyGoalMinutes > 0,
+                    onClick = {
+                        scope.launch { settings.setGoalReminderHour(h) }
+                        if (h >= 0 && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
+                            androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) !=
+                            android.content.pm.PackageManager.PERMISSION_GRANTED
+                        ) askNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                    },
+                    label = { if (h < 0) Text("Off") else Text(app.vsmobile.ui.theme.numerals("%d:00".format(h))) },
+                    modifier = Modifier.testTag("goal-reminder-$h"),
+                )
+            }
+        }
         if (onTestWebhook != null) {
             var url by remember { mutableStateOf<String?>(null) }
             var testResult by remember { mutableStateOf<String?>(null) }
