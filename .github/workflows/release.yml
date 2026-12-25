@@ -1,8 +1,9 @@
-# Pushing a tag like v0.11.16 builds the signed APK and publishes it as a GitHub release.
+# Pushing a tag like v0.11.16 builds the signed APK and publishes it as a GitHub release, when the signing secrets
+# below are set. Without them the run only notes that and succeeds: the APK signed on the PC is attached by hand.
 # The tag must match versionName in android/app/build.gradle.kts.
 # Runs only on GitHub-hosted machines (ubuntu-latest), never on a self-hosted runner.
 #
-# Needs these repository secrets (Settings > Secrets and variables > Actions):
+# Optional repository secrets (Settings > Secrets and variables > Actions):
 #   VS_KEYSTORE_B64   the release keystore, base64-encoded
 #   VS_LINEAGE_B64    lineage.bin (key rotation proof), base64-encoded
 #   VS_KEY_ALIAS      the key alias
@@ -35,6 +36,7 @@ jobs:
           fi
 
       - name: Check the signing secrets are set
+        id: secrets
         env:
           KEYSTORE: ${{ secrets.VS_KEYSTORE_B64 }}
           LINEAGE: ${{ secrets.VS_LINEAGE_B64 }}
@@ -43,22 +45,29 @@ jobs:
         run: |
           for name in KEYSTORE LINEAGE ALIAS PASSWORD; do
             if [ -z "${!name}" ]; then
-              echo "::error::A signing secret is missing (see the comment at the top of release.yml)"
-              exit 1
+              # No key on GitHub: the APK is signed on the PC and attached to the release by hand.
+              echo "::notice::Signing secrets not set, so nothing is built here (see the comment at the top of release.yml)"
+              echo "ready=false" >> "$GITHUB_OUTPUT"
+              exit 0
             fi
           done
+          echo "ready=true" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-java@v6
+        if: steps.secrets.outputs.ready == 'true'
         with:
           distribution: temurin
           java-version: "21"
 
       - uses: gradle/actions/setup-gradle@v6
+        if: steps.secrets.outputs.ready == 'true'
 
       - name: Unit tests
+        if: steps.secrets.outputs.ready == 'true'
         run: ./gradlew testDebugUnitTest
 
       - name: Write the signing files
+        if: steps.secrets.outputs.ready == 'true'
         env:
           KEYSTORE: ${{ secrets.VS_KEYSTORE_B64 }}
           LINEAGE: ${{ secrets.VS_LINEAGE_B64 }}
@@ -73,15 +82,21 @@ jobs:
           echo "SIGNING_DIR=$keys" >> "$GITHUB_ENV"
 
       - name: Build and sign
+        if: steps.secrets.outputs.ready == 'true'
         run: bash tools/sign-release.sh "$RUNNER_TEMP/VocabSieveMobile-${GITHUB_REF_NAME#v}.apk"
 
       - name: Remove the signing files
-        if: always()
+        if: always() && steps.secrets.outputs.ready == 'true'
         run: rm -rf "$RUNNER_TEMP/keys"
 
       - name: Publish the release
+        if: steps.secrets.outputs.ready == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP/VocabSieveMobile-${GITHUB_REF_NAME#v}.apk" \
-            --title "$GITHUB_REF_NAME" --generate-notes
+          apk="$RUNNER_TEMP/VocabSieveMobile-${GITHUB_REF_NAME#v}.apk"
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "$apk" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "$apk" --title "$GITHUB_REF_NAME" --generate-notes
+          fi
