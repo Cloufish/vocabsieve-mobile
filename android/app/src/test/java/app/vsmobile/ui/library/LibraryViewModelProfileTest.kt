@@ -9,6 +9,8 @@ import app.vsmobile.data.BookStateRepository
 import app.vsmobile.library.LibraryRepository
 import app.vsmobile.settings.PlayerSettings
 import app.vsmobile.settings.ProfileStore
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.map
@@ -30,6 +32,8 @@ import java.io.File
 class LibraryViewModelProfileTest {
     private lateinit var file: File
     private lateinit var db: AppDatabase
+    /** Cancelled before the database closes, so their flows don't read a closed database and fail a later test. */
+    private val vms = mutableListOf<LibraryViewModel>()
 
     @Before fun setUp() {
         Dispatchers.setMain(Dispatchers.Unconfined)
@@ -38,6 +42,7 @@ class LibraryViewModelProfileTest {
     }
 
     @After fun tearDown() {
+        vms.forEach { it.viewModelScope.cancel() }
         db.close()
         file.delete()
         Dispatchers.resetMain()
@@ -55,7 +60,7 @@ class LibraryViewModelProfileTest {
         store.switchTo(fr.id)
         player.addRoot("content://french-books")
         store.switchTo("1")
-        val vm = LibraryViewModel(LibraryRepository(ctx, player), player, BookStateRepository(db), store.active.map { it.id })
+        val vm = LibraryViewModel(LibraryRepository(ctx, player), player, BookStateRepository(db), store.active.map { it.id }).also { vms += it }
         waitUntil { vm.loaded.value }
         assertEquals(emptyList<String>(), vm.missingRoots.value)
         vm.setQuery("haus")
@@ -82,7 +87,7 @@ class LibraryViewModelProfileTest {
         player.addRoot("content://french-books")
         store.switchTo("1")
         var gate = kotlinx.coroutines.CompletableDeferred<Unit>().also { it.complete(Unit) }
-        val vm = LibraryViewModel(LibraryRepository(ctx, player, awaitReady = { gate.await() }), player, BookStateRepository(db), store.active.map { it.id })
+        val vm = LibraryViewModel(LibraryRepository(ctx, player, awaitReady = { gate.await() }), player, BookStateRepository(db), store.active.map { it.id }).also { vms += it }
         waitUntil { vm.loaded.value }
         assertEquals(listOf("content://german-books"), vm.missingRoots.value)
 
