@@ -35,6 +35,7 @@ class PlayerSheets {
     var deck by mutableStateOf(false)
     var bookmarks by mutableStateOf(false)
     var find by mutableStateOf(false)
+    var timing by mutableStateOf(false)
 }
 
 /**
@@ -111,6 +112,7 @@ fun PlayerBarMenu(sheets: PlayerSheets, pauseEachLine: Boolean = false, onToggle
             DropdownMenuItem(text = { Text("Deck for this book\u2026") }, onClick = { open = false; sheets.deck = true })
             DropdownMenuItem(text = { Text("Bookmarks") }, onClick = { open = false; sheets.bookmarks = true })
             DropdownMenuItem(text = { Text("Find in transcript") }, onClick = { open = false; sheets.find = true }, modifier = Modifier.testTag("find-in-transcript"))
+            DropdownMenuItem(text = { Text("Transcript timing\u2026") }, onClick = { open = false; sheets.timing = true }, modifier = Modifier.testTag("transcript-timing"))
             if (onTogglePauseEachLine != null) DropdownMenuItem(
                 text = { Text("Pause after each line") },
                 trailingIcon = { androidx.compose.material3.Checkbox(checked = pauseEachLine, onCheckedChange = null) },

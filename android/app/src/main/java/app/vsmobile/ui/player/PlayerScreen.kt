@@ -171,6 +171,10 @@ fun PlayerScreen(
             onDismiss = { sheets.bookmarks = false },
         )
     }
+    if (sheets.timing) {
+        val offset by vm.cueOffsetMs.collectAsStateWithLifecycle()
+        TimingDialog(offset, onChange = vm::setCueOffsetMs, onDismiss = { sheets.timing = false })
+    }
     if (sheets.find) {
         val t by vm.transcript.collectAsStateWithLifecycle()
         when (val ready = t) {

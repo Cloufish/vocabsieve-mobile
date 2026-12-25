@@ -24,6 +24,7 @@ import app.vsmobile.settings.PlayerSettings
 import app.vsmobile.tracking.WordColours
 import app.vsmobile.tracking.WordStates
 import app.vsmobile.transcript.Cue
+import app.vsmobile.transcript.shiftCues
 import app.vsmobile.transcript.Transcript
 import app.vsmobile.transcript.WordTap
 import app.vsmobile.transcript.readTranscript
@@ -78,6 +79,14 @@ class PlayerViewModel(
 
     private val bookFlow = book
 
+    /** This book's transcript timing correction, in ms; positive moves the text later. */
+    val cueOffsetMs: StateFlow<Long> = settings.cueOffsetMs(bookId)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 0L)
+
+    fun setCueOffsetMs(ms: Long) {
+        viewModelScope.launch { settings.setCueOffsetMs(bookId, ms) }
+    }
+
     /**
      * Reloads whenever the playing chapter of this book changes (latest wins). Collecting [PlayerConnection.state]
      * starts its polling, so it happens only through this WhileSubscribed flow, which the UI collects lifecycle-aware.
@@ -98,6 +107,8 @@ class PlayerViewModel(
                 }
             }
         }
+        // Moved by the book's timing correction; a change re-times the cues without re-reading the file.
+        .let { raw -> combine(raw, cueOffsetMs) { t, off -> if (t is TranscriptUi.Ready && off != 0L) t.copy(cues = shiftCues(t.cues, off)) else t } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TranscriptUi.Loading)
 
     /**
@@ -278,7 +289,7 @@ class PlayerViewModel(
         viewModelScope.launch {
             pauseForLookup()
             val chapter = b.chapters.firstOrNull { it.name == bookmark.chapterName } ?: b.chapters.getOrNull(bookmark.chapterIndex)
-            val cues = chapter?.srtUri?.let { (loadTranscript(it, stale = false) as? TranscriptUi.Ready)?.cues }
+            val cues = chapter?.srtUri?.let { (loadTranscript(it, stale = false) as? TranscriptUi.Ready)?.cues }?.let { shiftCues(it, cueOffsetMs.value) }
             val seconds = miningSettings.prefs.first().lastNSeconds
             openMining(bookmarkRequest(library.withEmbeddedCover(b), bookmark, cues, seconds, mode))
         }

@@ -39,6 +39,16 @@ class PlayerSettingsTest {
         assertEquals(listOf("content://b"), settings.prefs.first().libraryRoots)
     }
 
+    @Test fun cueOffsetIsPerBookAndLimited() = runTest {
+        settings.setCueOffsetMs("book-a", 400)
+        settings.setCueOffsetMs("book-b", -60_000)
+        assertEquals(400L, settings.cueOffsetMs("book-a").first())
+        assertEquals(-10_000L, settings.cueOffsetMs("book-b").first())
+        assertEquals(0L, settings.cueOffsetMs("book-c").first())
+        settings.setCueOffsetMs("book-a", 0)
+        assertEquals(0L, settings.cueOffsetMs("book-a").first())
+    }
+
     @Test fun clamping() = runTest {
         settings.setDefaultSpeed(5f)
         settings.setSkipSeconds(1)

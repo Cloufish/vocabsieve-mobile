@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -92,6 +93,14 @@ class PlayerSettings(private val dataStore: DataStore<Preferences>) {
     suspend fun setAutoPause(b: Boolean) { dataStore.edit { it[autoPauseKey] = b } }
     suspend fun setResumeAfterLookup(b: Boolean) { dataStore.edit { it[resumeAfterLookupKey] = b } }
     suspend fun setTimeShown(name: String) { dataStore.edit { it[timeShownKey] = name } }
+
+    /** How far [bookId]'s transcript is moved against the audio, in ms (see [app.vsmobile.transcript.shiftCues]). */
+    fun cueOffsetMs(bookId: String): Flow<Long> = dataStore.data.map { it[cueOffsetKey(bookId)] ?: 0L }
+    suspend fun setCueOffsetMs(bookId: String, ms: Long) {
+        val v = ms.coerceIn(-app.vsmobile.transcript.MAX_CUE_SHIFT_MS, app.vsmobile.transcript.MAX_CUE_SHIFT_MS)
+        dataStore.edit { if (v == 0L) it.remove(cueOffsetKey(bookId)) else it[cueOffsetKey(bookId)] = v }
+    }
+    private fun cueOffsetKey(bookId: String) = longPreferencesKey("cue_offset_$bookId")
     suspend fun setRewindOnResume(b: Boolean) { dataStore.edit { it[rewindOnResumeKey] = b } }
     suspend fun setDailyGoalMinutes(m: Int) { dataStore.edit { it[dailyGoalKey] = m.coerceIn(0, 600) } }
     suspend fun setGoalWebhookUrl(url: String) { dataStore.edit { p -> p[goalWebhookKey(activeId(p))] = url.trim() } }
