@@ -1,0 +1,87 @@
+# Pushing a tag like v0.11.16 builds the signed APK and publishes it as a GitHub release.
+# The tag must match versionName in android/app/build.gradle.kts.
+# Runs only on GitHub-hosted machines (ubuntu-latest), never on a self-hosted runner.
+#
+# Needs these repository secrets (Settings > Secrets and variables > Actions):
+#   VS_KEYSTORE_B64   the release keystore, base64-encoded
+#   VS_LINEAGE_B64    lineage.bin (key rotation proof), base64-encoded
+#   VS_KEY_ALIAS      the key alias
+#   VS_KEY_PASSWORD   the keystore and key password
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the tag matches versionName
+        run: |
+          version=$(sed -n 's/^ *versionName = "\(.*\)"/\1/p' app/build.gradle.kts)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match versionName $version"
+            exit 1
+          fi
+
+      - name: Check the signing secrets are set
+        env:
+          KEYSTORE: ${{ secrets.VS_KEYSTORE_B64 }}
+          LINEAGE: ${{ secrets.VS_LINEAGE_B64 }}
+          ALIAS: ${{ secrets.VS_KEY_ALIAS }}
+          PASSWORD: ${{ secrets.VS_KEY_PASSWORD }}
+        run: |
+          for name in KEYSTORE LINEAGE ALIAS PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::A signing secret is missing (see the comment at the top of release.yml)"
+              exit 1
+            fi
+          done
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Unit tests
+        run: ./gradlew testDebugUnitTest
+
+      - name: Write the signing files
+        env:
+          KEYSTORE: ${{ secrets.VS_KEYSTORE_B64 }}
+          LINEAGE: ${{ secrets.VS_LINEAGE_B64 }}
+          ALIAS: ${{ secrets.VS_KEY_ALIAS }}
+          PASSWORD: ${{ secrets.VS_KEY_PASSWORD }}
+        run: |
+          keys="$RUNNER_TEMP/keys"
+          mkdir -p "$keys"
+          echo "$KEYSTORE" | base64 --decode > "$keys/release.jks"
+          echo "$LINEAGE" | base64 --decode > "$keys/lineage.bin"
+          printf 'storeFile=release.jks\nkeyAlias=%s\npassword=%s\n' "$ALIAS" "$PASSWORD" > "$keys/signing.properties"
+          echo "SIGNING_DIR=$keys" >> "$GITHUB_ENV"
+
+      - name: Build and sign
+        run: bash tools/sign-release.sh "$RUNNER_TEMP/VocabSieveMobile-${GITHUB_REF_NAME#v}.apk"
+
+      - name: Remove the signing files
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/keys"
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP/VocabSieveMobile-${GITHUB_REF_NAME#v}.apk" \
+            --title "$GITHUB_REF_NAME" --generate-notes
