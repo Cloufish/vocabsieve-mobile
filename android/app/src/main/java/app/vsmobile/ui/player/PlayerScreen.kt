@@ -1,6 +1,7 @@
 package app.vsmobile.ui.player
 
 import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
@@ -205,7 +207,22 @@ private fun Controls(state: PlayerUiState, loaded: Boolean, hasNext: Boolean, vm
                 valueRange = 0f..duration.toFloat(),
                 modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
             )
-            Text(app.vsmobile.ui.theme.numerals(formatTime(state.durationMs)), style = MaterialTheme.typography.labelMedium)
+            // Tap: chapter length → time left in the chapter → time left in the book (both at the current speed).
+            val shown by vm.timeShown.collectAsStateWithLifecycle()
+            val book by vm.book.collectAsStateWithLifecycle()
+            val context = LocalContext.current
+            val lengths by androidx.compose.runtime.produceState<List<Long>?>(null, book?.id, book?.chapters) {
+                value = book?.let { app.vsmobile.library.chapterDurations(context, it, context.cacheDir) }
+            }
+            Text(
+                app.vsmobile.ui.theme.numerals(timeLabel(shown, seeking?.toLong() ?: state.positionMs, state.durationMs, state.speed, state.chapterIndex, lengths)),
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier
+                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
+                    .clickable(onClickLabel = "Change what the time shows") { vm.nextTimeShown() }
+                    .padding(horizontal = 4.dp, vertical = 14.dp)
+                    .testTag("time-shown"),
+            )
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
             ControlButton(app.vsmobile.R.drawable.ic_chapter_previous, "Previous chapter", enabled = loaded) { vm.seekChapter(state.chapterIndex - 1) }

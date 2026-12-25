@@ -288,6 +288,16 @@ class PlayerViewModel(
         _mining.value = MiningSession(++miningSerial, request)
     }
 
+
+    /** What the time right of the progress bar shows, kept across sessions. */
+    val timeShown: StateFlow<TimeShown> = settings.prefs
+        .map { p -> TimeShown.entries.firstOrNull { it.name == p.timeShown } ?: TimeShown.CHAPTER_LENGTH }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, TimeShown.CHAPTER_LENGTH)
+
+    fun nextTimeShown() {
+        val next = timeShown.value.next()
+        viewModelScope.launch { settings.setTimeShown(next.name) }
+    }
     private val lookupResume = LookupResume()
 
     /** Pauses for a lookup when the "pause after tapping" setting asks for it, remembering to resume on close. */
