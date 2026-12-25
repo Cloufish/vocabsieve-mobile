@@ -39,6 +39,12 @@ class PlayerSettingsTest {
         assertEquals(listOf("content://b"), settings.prefs.first().libraryRoots)
     }
 
+    @Test fun skipSilenceIsOffUntilTurnedOn() = runTest {
+        assertEquals(false, settings.prefs.first().skipSilence)
+        settings.setSkipSilence(true)
+        assertEquals(true, settings.prefs.first().skipSilence)
+    }
+
     @Test fun cueOffsetIsPerBookAndLimited() = runTest {
         settings.setCueOffsetMs("book-a", 400)
         settings.setCueOffsetMs("book-b", -60_000)

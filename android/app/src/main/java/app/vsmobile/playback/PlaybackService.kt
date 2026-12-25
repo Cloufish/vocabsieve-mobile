@@ -135,6 +135,7 @@ class PlaybackService : MediaSessionService() {
         player.addListener(playerListener)
         scope.launch { container.miningSettings.prefs.map { it.headsetNextMines }.distinctUntilChanged().collect { headsetNextMines = it } }
         scope.launch { container.playerSettings.prefs.map { it.rewindOnResume }.distinctUntilChanged().collect { rewindOnResume = it } }
+        scope.launch { container.playerSettings.prefs.map { it.skipSilence }.distinctUntilChanged().collect { player.skipSilenceEnabled = it } }
 
         val bookmarkButton = CommandButton.Builder(CommandButton.ICON_BOOKMARK_UNFILLED)
             .setDisplayName("Bookmark")

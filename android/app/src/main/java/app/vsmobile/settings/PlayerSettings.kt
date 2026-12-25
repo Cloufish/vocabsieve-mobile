@@ -26,6 +26,8 @@ data class PlayerPrefs(
     val readerFont: String = "DEFAULT",
     /** Go back a few seconds when playback resumes after a pause, more the longer the pause. */
     val rewindOnResume: Boolean = true,
+    /** Shorten long silences in the narration while playing (cards still use the full audio). */
+    val skipSilence: Boolean = false,
     /** Minutes to listen each day, shown against "Listened today"; 0 is no goal. */
     val dailyGoalMinutes: Int = 0,
     /** The active profile's address that gets a POST once a day when the goal is reached (an n8n Webhook node, say); blank is off. */
@@ -41,6 +43,7 @@ class PlayerSettings(private val dataStore: DataStore<Preferences>) {
     private val resumeAfterLookupKey = booleanPreferencesKey("resume_after_lookup")
     private val timeShownKey = stringPreferencesKey("time_shown")
     private val rewindOnResumeKey = booleanPreferencesKey("rewind_on_resume")
+    private val skipSilenceKey = booleanPreferencesKey("skip_silence")
     private val dailyGoalKey = intPreferencesKey("daily_goal_minutes")
     /** Per profile, like the library folders: each profile can notify its own workflow. */
     private fun goalWebhookKey(id: String?) = stringPreferencesKey(profileKey(id, "goal_webhook_url"))
@@ -56,6 +59,7 @@ class PlayerSettings(private val dataStore: DataStore<Preferences>) {
             resumeAfterLookup = p[resumeAfterLookupKey] ?: true,
             timeShown = p[timeShownKey] ?: "CHAPTER_LENGTH",
             rewindOnResume = p[rewindOnResumeKey] ?: true,
+            skipSilence = p[skipSilenceKey] ?: false,
             dailyGoalMinutes = p[dailyGoalKey] ?: 0,
             goalWebhookUrl = p[goalWebhookKey(activeId(p))] ?: "",
             downloadCovers = p[downloadCoversKey] ?: true,
@@ -102,6 +106,7 @@ class PlayerSettings(private val dataStore: DataStore<Preferences>) {
     }
     private fun cueOffsetKey(bookId: String) = longPreferencesKey("cue_offset_$bookId")
     suspend fun setRewindOnResume(b: Boolean) { dataStore.edit { it[rewindOnResumeKey] = b } }
+    suspend fun setSkipSilence(b: Boolean) { dataStore.edit { it[skipSilenceKey] = b } }
     suspend fun setDailyGoalMinutes(m: Int) { dataStore.edit { it[dailyGoalKey] = m.coerceIn(0, 600) } }
     suspend fun setGoalWebhookUrl(url: String) { dataStore.edit { p -> p[goalWebhookKey(activeId(p))] = url.trim() } }
     suspend fun setDownloadCovers(b: Boolean) { dataStore.edit { it[downloadCoversKey] = b } }

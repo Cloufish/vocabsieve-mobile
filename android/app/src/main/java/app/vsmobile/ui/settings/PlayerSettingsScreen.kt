@@ -129,6 +129,17 @@ fun PlayerSettingsScreen(
             Switch(checked = prefs.rewindOnResume, onCheckedChange = { b -> scope.launch { settings.setRewindOnResume(b) } }, modifier = Modifier.testTag("rewind-on-resume"))
         }
 
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Skip silences")
+                Text(
+                    "Shortens long pauses in the narration. Card audio is not changed",
+                    style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                )
+            }
+            Switch(checked = prefs.skipSilence, onCheckedChange = { b -> scope.launch { settings.setSkipSilence(b) } }, modifier = Modifier.testTag("skip-silence"))
+        }
+
         var goal by remember(prefs.dailyGoalMinutes) { mutableFloatStateOf(prefs.dailyGoalMinutes.toFloat()) }
         Text(if (goal.roundToInt() == 0) "Daily listening goal: none" else "Daily listening goal: ${goal.roundToInt()} min")
         Slider(

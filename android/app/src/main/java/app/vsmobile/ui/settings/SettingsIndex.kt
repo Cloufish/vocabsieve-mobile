@@ -60,6 +60,7 @@ val SETTINGS_INDEX: List<SettingsEntry> = listOf(
     e("Pause after tapping a word", SettingsPage.PLAYER, "playback"),
     e("Play on after the lookup closes or the card is added", SettingsPage.PLAYER, "resume continue playback lookup card added"),
     e("Go back a little when resuming", SettingsPage.PLAYER, "rewind resume pause playback"),
+    e("Skip silences", SettingsPage.PLAYER, "silence pause trim shorten faster playback"),
     e("Daily listening goal", SettingsPage.PLAYER, "goal minutes target streak listened today"),
     e("Webhook when the goal is reached", SettingsPage.PLAYER, "n8n webhook notify automation post goal reached"),
     e("Download missing covers", SettingsPage.PLAYER, "cover image"),
