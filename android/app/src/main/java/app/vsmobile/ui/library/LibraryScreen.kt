@@ -128,7 +128,7 @@ fun LibraryScreen(
     val matching = remember(allCollections, query, tab) {
         if (tab == LibraryTab.ALL) searchCollections(allCollections, query) else emptyList()
     }
-    val rows = remember(shown, favourites, grouped, matching) { libraryRows(shown, favourites, grouped, matching) }
+    val rows = remember(shown, favourites, grouped, matching, tab) { libraryRows(shown, favourites, grouped, matching, keepOrder = tab.byRecency && !grouped) }
     val entries = remember(rows) { withHeadings(rows) }
     val openBooks = remember(open, favourites) { open?.let { collectionBooks(it, favourites) } }
     val selecting = selection.isNotEmpty()

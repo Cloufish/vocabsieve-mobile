@@ -47,12 +47,14 @@ fun libraryRows(
     favourites: Set<String>,
     grouped: Boolean,
     matching: List<BookCollection> = emptyList(),
+    /** True when [shown] is already in the order to keep (most recently listened first), favourites included. */
+    keepOrder: Boolean = false,
 ): List<LibraryRow> {
     val rows = ArrayList<LibraryRow>()
     val seen = HashSet<String>()
     fun add(r: LibraryRow) { if (seen.add(r.key)) rows += r }
     val naturalTitle = compareBy<Book, String>(naturalOrder) { it.title }
-    val favs = shown.filter { it.id in favourites }.sortedWith(naturalTitle)
+    val favs = shown.filter { it.id in favourites }.let { if (keepOrder) it else it.sortedWith(naturalTitle) }
     if (!grouped) {
         for (c in matching) add(LibraryRow.CollectionItem(c))
         for (b in favs) add(LibraryRow.BookItem(b, true, b.collection != null))

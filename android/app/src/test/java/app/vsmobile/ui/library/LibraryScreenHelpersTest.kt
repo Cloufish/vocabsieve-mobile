@@ -36,6 +36,24 @@ class LibraryScreenHelpersTest {
         assertEquals(listOf(c), filterBooks(listOf(a, b, c), states, LibraryTab.FINISHED))
     }
 
+    @Test fun startedAndFinishedListMostRecentFirst() {
+        val a = Book("a", "A", emptyList(), null); val b = Book("b", "B", emptyList(), null)
+        val c = Book("c", "C", emptyList(), null); val d = Book("d", "D", emptyList(), null)
+        val states = mapOf(
+            "a" to app.vsmobile.data.BookState("a", 0, "x", 5, 1f, false, 100),
+            "b" to app.vsmobile.data.BookState("b", 0, "x", 5, 1f, false, 300),
+            "c" to app.vsmobile.data.BookState("c", 0, "x", 0, 1f, true, 50),
+            "d" to app.vsmobile.data.BookState("d", 0, "x", 0, 1f, true, 70),
+        )
+        assertEquals(listOf(b, a), filterBooks(listOf(a, b, c, d), states, LibraryTab.STARTED))
+        assertEquals(listOf(d, c), filterBooks(listOf(a, b, c, d), states, LibraryTab.FINISHED))
+        // Favourites keep that order too, ahead of the rest.
+        val rows = app.vsmobile.library.libraryRows(listOf(b, a), setOf("a", "b"), grouped = false, keepOrder = true)
+        assertEquals(listOf("b", "a"), rows.map { (it as app.vsmobile.library.LibraryRow.BookItem).book.id })
+        val byTitle = app.vsmobile.library.libraryRows(listOf(b, a), setOf("a", "b"), grouped = false)
+        assertEquals(listOf("a", "b"), byTitle.map { (it as app.vsmobile.library.LibraryRow.BookItem).book.id })
+    }
+
     @Test fun toggleSelectionAddsAndRemoves() {
         assertEquals(setOf("a", "b"), toggled(setOf("a"), "b"))
         assertEquals(setOf("a"), toggled(setOf("a", "b"), "b"))

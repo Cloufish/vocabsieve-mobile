@@ -193,14 +193,20 @@ internal fun toggled(selection: Set<String>, id: String): Set<String> =
 /** The library tabs: like a shelf of new, in-progress and finished books. */
 enum class LibraryTab(val label: String) { ALL("All"), NEW("New"), STARTED("Started"), FINISHED("Finished") }
 
-/** NEW: never opened (no saved state). STARTED: has a state and isn't finished. FINISHED: marked finished. Order is kept. */
+/**
+ * NEW: never opened (no saved state), in library order. STARTED: has a state and isn't finished, most recently listened
+ * first. FINISHED: marked finished, most recently finished first. ALL keeps the library order.
+ */
 internal fun filterBooks(books: List<Book>, states: Map<String, app.vsmobile.data.BookState>, tab: LibraryTab): List<Book> =
     when (tab) {
         LibraryTab.ALL -> books
         LibraryTab.NEW -> books.filter { it.id !in states }
-        LibraryTab.STARTED -> books.filter { states[it.id]?.finished == false }
-        LibraryTab.FINISHED -> books.filter { states[it.id]?.finished == true }
+        LibraryTab.STARTED -> books.filter { states[it.id]?.finished == false }.sortedByDescending { states[it.id]?.updatedAt ?: 0L }
+        LibraryTab.FINISHED -> books.filter { states[it.id]?.finished == true }.sortedByDescending { states[it.id]?.updatedAt ?: 0L }
     }
+
+/** Tabs whose books are listed by when they were last listened to. */
+internal val LibraryTab.byRecency: Boolean get() = this == LibraryTab.STARTED || this == LibraryTab.FINISHED
 
 private fun searchWords(query: String?): List<String> =
     query?.let(::fold)?.split(' ')?.filter { it.isNotBlank() }.orEmpty()
