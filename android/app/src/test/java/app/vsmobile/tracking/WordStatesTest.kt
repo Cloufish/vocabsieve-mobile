@@ -204,7 +204,6 @@ class WordStatesTest {
         val r = Rig()
         r.settings.update { it.copy(colourBy = ColourBy.SCORE) }
         r.anki.setEnabled(false)
-        r.store.recordSeen("de", "b", "c", 0, listOf("hund"))
         r.collect()
         assertEquals(WordState.UNKNOWN, r.settle()!!.states["Hund"])
         assertEquals(listOf("de"), r.keysCalls)
@@ -212,36 +211,22 @@ class WordStatesTest {
         assertEquals(6, lookups) // the six distinct words of the two cues
         r.store.recordLookup("de", "hund")
         assertEquals(WordState.LEARNING, r.settle()!!.states["Hund"])
-        r.settings.update { it.copy(colourBy = ColourBy.SCORE, threshold = 20) }
-        assertEquals(WordState.KNOWN, r.settle()!!.states["Hund"]) // 8 seen + 15 lookup
+        r.settings.update { it.copy(colourBy = ColourBy.SCORE, threshold = 15) }
+        assertEquals(WordState.KNOWN, r.settle()!!.states["Hund"]) // one lookup: 15
         assertEquals(listOf("de"), r.keysCalls)
         assertEquals("keys are not looked up again", lookups, r.keyLookups.get())
-    }
-
-    @Test fun doesNotEmitAfterRecordSeen() = runBlocking {
-        val r = Rig()
-        r.settings.update { it.copy(colourBy = ColourBy.SCORE) }
-        r.anki.setEnabled(false)
-        r.collect()
-        r.settle()
-        r.store.recordSeen("de", "b", "c", 0, listOf("hund"))
-        r.expectNoEmission()
     }
 
     @Test fun aCognateUsesTheCognateThreshold() = runBlocking {
         val r = Rig()
         r.settings.update { it.copy(colourBy = ColourBy.SCORE) }
         r.anki.setEnabled(false)
-        // seen 3 x 8 = 24 plus one lookup 15 = 39, plus mature context 30 would be too much: use weights for exactly 30
-        r.settings.update { it.copy(weights = it.weights.copy(seen = 10, lookup = 20)) }
-        r.store.recordSeen("de", "b", "c", 0, listOf("tragisch", "tragisch", "tragisch"))
-        r.collect()
-        val known = r.settle()!!.states
-        assertEquals(WordState.KNOWN, known["tragisch"]) // score 30 >= cognate threshold 25
-        r.settings.update { it.copy(knownLangs = listOf("ja")) }
-        assertEquals(WordState.UNKNOWN, r.settle()!!.states["tragisch"])
+        // One lookup worth 30: below the known threshold, above the cognate one (25).
+        r.settings.update { it.copy(weights = it.weights.copy(lookup = 30)) }
         r.store.recordLookup("de", "tragisch")
-        r.settings.update { it.copy(weights = it.weights.copy(seen = 8, lookup = 1)) }
+        r.collect()
+        assertEquals(WordState.KNOWN, r.settle()!!.states["tragisch"])
+        r.settings.update { it.copy(knownLangs = listOf("ja")) }
         assertEquals(WordState.LEARNING, r.settle()!!.states["tragisch"])
     }
 

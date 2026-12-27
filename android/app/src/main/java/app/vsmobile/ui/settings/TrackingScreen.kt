@@ -273,7 +273,6 @@ private fun TrackingContent(
         NumberField("threshold", "Known threshold score", prefs.threshold, 1..1000) { n -> save { it.copy(threshold = n) } }
         NumberField("cognate-threshold", "Known threshold score (cognate)", prefs.cognateThreshold, 1..1000) { n -> save { it.copy(cognateThreshold = n) } }
         val w = prefs.weights
-        NumberField("w-seen", "Score: seen", w.seen, 0..1000) { n -> save { it.copy(weights = it.weights.copy(seen = n)) } }
         NumberField("w-lookup", "Score: lookup (max 1 per day)", w.lookup, 0..1000) { n -> save { it.copy(weights = it.weights.copy(lookup = n)) } }
         NumberField("w-mature-tgt", "Score: mature Anki target word", w.matureTgt, 0..1000) { n -> save { it.copy(weights = it.weights.copy(matureTgt = n)) } }
         NumberField("w-mature-ctx", "Score: mature Anki card context", w.matureCtx, 0..1000) { n -> save { it.copy(weights = it.weights.copy(matureCtx = n)) } }

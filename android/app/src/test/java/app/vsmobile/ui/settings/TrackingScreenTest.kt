@@ -325,18 +325,18 @@ class TrackingScreenTest {
         show()
         listOf(
             "Known languages (use commas)", "Known data lifetime (seconds)", "Known threshold score", "Known threshold score (cognate)",
-            "Score: seen", "Score: lookup (max 1 per day)", "Score: mature Anki target word", "Score: mature Anki card context",
+            "Score: lookup (max 1 per day)", "Score: mature Anki target word", "Score: mature Anki card context",
             "Score: young Anki target word", "Score: young Anki card context",
         ).forEach { rule.onNodeWithText(it).performScrollTo().assertExists() }
     }
 
     @Test fun eachScoreFieldEditsItsOwnWeight() {
         show()
-        listOf("w-seen", "w-lookup", "w-mature-tgt", "w-mature-ctx", "w-young-tgt", "w-young-ctx").forEachIndexed { i, tag ->
+        listOf("w-lookup", "w-mature-tgt", "w-mature-ctx", "w-young-tgt", "w-young-ctx").forEachIndexed { i, tag ->
             type(tag, (i + 1).toString())
             blur()
         }
-        rule.waitUntil(5_000) { prefs().weights == ScoreWeights(1, 2, 3, 4, 5, 6) }
+        rule.waitUntil(5_000) { prefs().weights == ScoreWeights(ScoreWeights().seen, 1, 2, 3, 4, 5) }
     }
 
     @Test fun theColourSwitchHasALabelThatTogglesIt() {

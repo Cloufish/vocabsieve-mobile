@@ -33,33 +33,10 @@ class TrackingStoreTest {
 
     private fun refresh(p: String, at: Long = 1) = AnkiRefresh(p, at, 3, 2, "src")
 
-    @Test fun aCueCountsOnce() = runBlocking {
-        assertTrue(store.recordSeen("de", "b", "01", 1000, listOf("und", "haus", "und")))
-        assertFalse(store.recordSeen("de", "b", "01", 1000, listOf("und", "haus", "und")))
-        val r = store.records("de", "p")
-        assertEquals(2, r.getValue("und").seen)
-        assertEquals(1, r.getValue("haus").seen)
-    }
-
-    @Test fun otherCuesAndLanguagesCountSeparately() = runBlocking {
-        assertTrue(store.recordSeen("de", "b", "01", 1000, listOf("und")))
-        assertTrue(store.recordSeen("de", "b", "01", 2000, listOf("und")))
-        assertTrue(store.recordSeen("de", "b", "02", 1000, listOf("und")))
-        assertTrue(store.recordSeen("fr", "b", "01", 1000, listOf("und")))
-        assertEquals(3, store.records("de", "p").getValue("und").seen)
-        assertEquals(1, store.records("fr", "p").getValue("und").seen)
-    }
-
-    @Test fun anEmptyCueIsStillMarkedHeard() = runBlocking {
-        assertTrue(store.recordSeen("de", "b", "01", 1000, emptyList()))
-        assertFalse(store.recordSeen("de", "b", "01", 1000, emptyList()))
+    @Test fun wordsHeardInAnOlderVersionNoLongerCount() = runBlocking {
+        db.trackingDao().ensureSeen("de", "und")
+        db.trackingDao().addSeen("de", "und", 40)
         assertTrue(store.records("de", "p").isEmpty())
-    }
-
-    @Test fun recordSeenDoesNotBumpTheVersion() = runBlocking {
-        val v = store.version.value
-        store.recordSeen("de", "b", "01", 1, listOf("und"))
-        assertEquals(v, store.version.value)
     }
 
     @Test fun aLookupCountsOncePerDay() = runBlocking {
@@ -97,15 +74,15 @@ class TrackingStoreTest {
     }
 
     @Test fun recordsMergeLocalEvidenceWithTheProfilesAnkiCounts() = runBlocking {
-        store.recordSeen("de", "b", "01", 1, listOf("haus", "baum"))
+
         store.recordLookup("de", "haus")
         store.recordLookup("fr", "haus")
         store.replaceAnki(refresh("p"), mapOf("haus" to WordRecord(matureTgt = 2), "katze" to WordRecord(youngTgt = 1)))
         val r = store.records("de", "p")
-        assertEquals(WordRecord(seen = 1, lookups = 1, matureTgt = 2), r.getValue("haus"))
-        assertEquals(WordRecord(seen = 1), r.getValue("baum"))
+        assertEquals(WordRecord(lookups = 1, matureTgt = 2), r.getValue("haus"))
+
         assertEquals(WordRecord(youngTgt = 1), r.getValue("katze"))
-        assertEquals(3, r.size)
+        assertEquals(2, r.size)
     }
 
     @Test fun deleteOtherProfilesKeepsOnlyTheGivenOnes() = runBlocking {

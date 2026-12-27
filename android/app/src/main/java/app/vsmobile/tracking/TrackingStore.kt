@@ -5,7 +5,6 @@ import app.vsmobile.data.AnkiRefresh
 import app.vsmobile.data.AnkiWord
 import app.vsmobile.data.AppDatabase
 import app.vsmobile.data.LookupRow
-import app.vsmobile.data.SeenCue
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -16,19 +15,8 @@ class TrackingStore(private val db: AppDatabase, private val today: () -> Long) 
     private val dao = db.trackingDao()
     private val _version = MutableStateFlow(0)
 
-    /** Bumped by [recordLookup] (when new), [replaceAnki] and [addAnki], not by [recordSeen]: colours change only on these. */
+    /** Bumped by [recordLookup] (when new), [replaceAnki] and [addAnki]: colours change only on these. */
     val version: StateFlow<Int> = _version
-
-    /** Counts [keys] for the cue; false (and nothing changes) when the cue was counted before. */
-    suspend fun recordSeen(lang: String, bookId: String, chapter: String, startMs: Long, keys: List<String>): Boolean =
-        db.withTransaction {
-            if (dao.insertCue(SeenCue(lang, bookId, chapter, startMs)) == -1L) return@withTransaction false
-            for ((lemma, n) in keys.groupingBy { it }.eachCount()) {
-                dao.ensureSeen(lang, lemma)
-                dao.addSeen(lang, lemma, n)
-            }
-            true
-        }
 
     suspend fun recordLookup(lang: String, key: String) {
         if (dao.insertLookup(LookupRow(lang, key, today())) != -1L) _version.update { it + 1 }
@@ -37,7 +25,7 @@ class TrackingStore(private val db: AppDatabase, private val today: () -> Long) 
     /** Local evidence of [lang] merged with [profileId]'s Anki counts; with a null [profileId], the local evidence alone. */
     suspend fun records(lang: String, profileId: String?): Map<String, WordRecord> {
         val out = HashMap<String, WordRecord>()
-        for (s in dao.seen(lang)) out[s.lemma] = WordRecord(seen = s.n)
+        // Heard words (an older version counted them from the audiobook) are left out: only lookups and Anki count.
         for (l in dao.lookups(lang)) out[l.lemma] = (out[l.lemma] ?: WordRecord()).copy(lookups = l.n)
         for (a in if (profileId == null) emptyList() else dao.ankiWords(profileId)) {
             out[a.lemma] = (out[a.lemma] ?: WordRecord()).copy(
