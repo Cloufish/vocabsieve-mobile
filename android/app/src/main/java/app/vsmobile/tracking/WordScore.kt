@@ -30,13 +30,12 @@ fun wordScore(r: WordRecord, w: ScoreWeights): Long =
         r.youngTgt.toLong() * w.youngTgt + r.youngCtx.toLong() * w.youngCtx
 
 /**
- * Known: score at least [threshold]. Learning: below it, with a lookup or an Anki note of its own (a new one gives no points, but it is in Anki).
- * Unknown: the rest, including words that were only heard (one listen must not turn every word "learning") and words only in
- * the sentence of someone else's note (they add their context points, nothing more).
+ * Known: score at least [threshold]. Learning: below it, with a lookup or an Anki note (a new one gives no points, but it is in Anki). Unknown: the rest,
+ * including words that were only heard (one listen must not turn every word "learning").
  */
 fun wordState(r: WordRecord?, w: ScoreWeights, threshold: Int): WordState {
     if (r == null) return WordState.UNKNOWN
     if (wordScore(r, w) >= threshold) return WordState.KNOWN
-    val ankiOrLookup = r.lookups + r.matureTgt + r.youngTgt + r.newTgt
+    val ankiOrLookup = r.lookups + r.matureTgt + r.matureCtx + r.youngTgt + r.youngCtx + r.newTgt + r.newCtx
     return if (ankiOrLookup > 0) WordState.LEARNING else WordState.UNKNOWN
 }

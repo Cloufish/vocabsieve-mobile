@@ -23,8 +23,7 @@ class WordScoreTest {
         assertEquals(UNKNOWN, wordState(WordRecord(seen = 12), w, 100)) // 96, only heard
         assertEquals(KNOWN, wordState(WordRecord(seen = 13), w, 100)) // 104
         assertEquals(LEARNING, wordState(WordRecord(lookups = 1), w, 100))
-        assertEquals(UNKNOWN, wordState(WordRecord(matureCtx = 1, youngCtx = 1, newCtx = 1), w, 100)) // only in other notes' sentences: 50 points, not learning
-        assertEquals(KNOWN, wordState(WordRecord(matureCtx = 4), w, 100)) // context points still add up
+        assertEquals(LEARNING, wordState(WordRecord(matureCtx = 1), w, 100))
         assertEquals(KNOWN, wordState(WordRecord(youngTgt = 1), w, 25)) // cognate threshold
         assertEquals(UNKNOWN, wordState(WordRecord(), ScoreWeights(0, 0, 0, 0, 0, 0), 100))
     }

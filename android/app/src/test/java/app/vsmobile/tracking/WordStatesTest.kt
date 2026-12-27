@@ -42,14 +42,13 @@ class AnkiStateTest {
     @Test fun ownMatureNoteIsKnown() = assertEquals(WordState.KNOWN, ankiState(r(mt = 1)))
     @Test fun ownYoungNoteIsLearningEvenWithMatureContext() = assertEquals(WordState.LEARNING, ankiState(r(yt = 1, mc = 5)))
     @Test fun ownMatureAndYoungIsKnown() = assertEquals(WordState.KNOWN, ankiState(r(mt = 1, yt = 2)))
-    @Test fun wordsOnlyInTheSentenceOfANoteStayUnknown() {
-        assertEquals(WordState.UNKNOWN, ankiState(r(mc = 1)))
-        assertEquals(WordState.UNKNOWN, ankiState(r(yc = 3)))
-        assertEquals(WordState.UNKNOWN, ankiState(WordRecord(newCtx = 1)))
-        assertEquals(WordState.UNKNOWN, ankiState(WordRecord(matureCtx = 2, youngCtx = 2, newCtx = 2)))
-    }
+    @Test fun matureContextAloneIsKnown() = assertEquals(WordState.KNOWN, ankiState(r(mc = 1)))
+    @Test fun youngContextAloneIsLearning() = assertEquals(WordState.LEARNING, ankiState(r(yc = 1)))
+    @Test fun matureContextBeatsYoungContext() = assertEquals(WordState.KNOWN, ankiState(r(mc = 1, yc = 3)))
     @Test fun seenAndLookedUpOnlyIsUnknown() = assertEquals(WordState.UNKNOWN, ankiState(r(seen = 99, lookups = 9)))
     @Test fun newNoteIsLearningNotUnknown() = assertEquals(WordState.LEARNING, ankiState(WordRecord(newTgt = 1, matureCtx = 5)))
+    @Test fun newContextAloneIsLearning() = assertEquals(WordState.LEARNING, ankiState(WordRecord(newCtx = 1)))
+    @Test fun matureContextBeatsNewContext() = assertEquals(WordState.KNOWN, ankiState(WordRecord(matureCtx = 1, newCtx = 1)))
     @Test fun inScoreModeANewNoteIsLearningButGivesNoPoints() {
         assertEquals(WordState.LEARNING, wordState(WordRecord(newTgt = 9), ScoreWeights(), 1))
         assertEquals(0L, wordScore(WordRecord(newTgt = 9, newCtx = 9), ScoreWeights()))

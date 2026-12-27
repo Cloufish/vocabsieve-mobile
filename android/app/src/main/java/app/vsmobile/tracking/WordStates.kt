@@ -26,14 +26,13 @@ import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.withContext
 
-/**
- * The state of a word in Anki cards mode: its own mature note is known, a young or new one is learning. Only a note's word
- * field counts: the other words of its sentence say nothing about whether they were learnt. Unknown: no note of its own.
- */
+/** The state of a word in Anki cards mode: a mature note is known, a young or new one is learning; own notes before context. Unknown: not in Anki. */
 fun ankiState(r: WordRecord?): WordState = when {
     r == null -> WordState.UNKNOWN
     r.matureTgt > 0 -> WordState.KNOWN
     r.youngTgt > 0 || r.newTgt > 0 -> WordState.LEARNING
+    r.matureCtx > 0 -> WordState.KNOWN
+    r.youngCtx > 0 || r.newCtx > 0 -> WordState.LEARNING
     else -> WordState.UNKNOWN
 }
 
