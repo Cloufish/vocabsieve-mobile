@@ -17,6 +17,7 @@ class LibraryCacheTest {
             collection = CollectionRef("c", "Series", "content://a/cover.jpg"),
         ),
         Book("b2", "Other", emptyList(), coverUri = "content://b/cover.jpg"),
+        Book("content://root/Momo.epub", "Momo", emptyList(), null, epubUri = "content://root/Momo.epub"),
     )
 
     @Test fun booksSurviveARoundTrip() {

@@ -21,7 +21,11 @@ data class Book(
     val coverUri: String?,
     /** The folder this book shares with at least one other book; null when it is in no collection. */
     val collection: CollectionRef? = null,
-)
+    /** An e-book: this .epub file (and [chapters] is empty). Null for an audiobook. */
+    val epubUri: String? = null,
+) {
+    val isEbook: Boolean get() = epubUri != null
+}
 
 private val coverNames = listOf("cover.jpg", "cover.png", "folder.jpg", "folder.png")
 
@@ -29,7 +33,7 @@ private fun coverOf(files: List<FileNode>): FileNode? = coverNames.firstNotNullO
     files.firstOrNull { it.name.equals(wanted, ignoreCase = true) }
 }
 
-/** Each folder that directly contains mp3s is a book. Hidden folders (".x") are never scanned. */
+/** Each folder that directly contains mp3s is a book, and so is each .epub file. Hidden folders (".x") are never scanned. */
 fun scanLibrary(roots: List<FileNode>): List<Book> {
     val books = mutableListOf<Book>()
     for (root in roots) scanDirectory(root, root.uri, root.name, "", books)
@@ -66,8 +70,13 @@ private fun scanDirectory(dir: FileNode, rootUri: String, title: String, relPath
         own = out.size
         out += Book("$rootUri/$relPath", title, chapters, coverOf(files)?.uri)
     }
-    if (mp3s.isEmpty() && relPath.isNotEmpty()) discBook(children, files, rootUri, title, relPath)?.let { out += it; return out.lastIndex }
+    // Each .epub is an e-book of its own; together with the subfolders' books they make this folder a collection.
     val childBooks = ArrayList<Int>()
+    for (f in files.filter { it.name.endsWith(".epub", ignoreCase = true) }.sortedWith(compareBy(naturalOrder) { it.name })) {
+        childBooks += out.size
+        out += Book(if (relPath.isEmpty()) "$rootUri/${f.name}" else "$rootUri/$relPath/${f.name}", f.name.dropLast(5), emptyList(), null, epubUri = f.uri)
+    }
+    if (mp3s.isEmpty() && relPath.isNotEmpty() && childBooks.isEmpty()) discBook(children, files, rootUri, title, relPath)?.let { out += it; return out.lastIndex }
     for (sub in children) {
         if (!sub.isDirectory || sub.name.startsWith(".")) continue
         val idx = scanDirectory(sub, rootUri, sub.name, if (relPath.isEmpty()) sub.name else "$relPath/${sub.name}", out)

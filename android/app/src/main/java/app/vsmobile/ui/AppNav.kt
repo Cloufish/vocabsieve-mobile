@@ -55,6 +55,12 @@ import app.vsmobile.ui.player.PlayerScreen
 import app.vsmobile.ui.player.PlayerSheets
 import app.vsmobile.ui.player.PlayerViewModel
 import app.vsmobile.ui.player.playerViewModel
+import app.vsmobile.ui.reader.ReaderBarMenu
+import app.vsmobile.ui.reader.ReaderBarTitle
+import app.vsmobile.ui.reader.ReaderScreen
+import app.vsmobile.ui.reader.ReaderSheets
+import app.vsmobile.ui.reader.ReaderViewModel
+import app.vsmobile.ui.reader.readerViewModel
 import app.vsmobile.anki.AddContentApiGateway
 import app.vsmobile.anki.AnkiProblem
 import app.vsmobile.ui.anki.AnkiAccessDialog
@@ -89,6 +95,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 private const val PLAYER_ROUTE = "player/{bookId}"
+private const val READER_ROUTE = "reader/{bookId}"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -107,6 +114,9 @@ fun AppNav(container: AppContainer) {
     // The same for the player: its title, chapter list and menu sit in the app bar.
     val playerVm: PlayerViewModel? = backStack?.takeIf { route == PLAYER_ROUTE }?.let { playerViewModel(it.arguments?.getString("bookId").orEmpty(), container, it) }
     val playerSheets = remember(playerVm) { PlayerSheets() }
+    // The e-book reader's, likewise.
+    val readerVm: ReaderViewModel? = backStack?.takeIf { route == READER_ROUTE }?.let { readerViewModel(it.arguments?.getString("bookId").orEmpty(), container, it) }
+    val readerSheets = remember(readerVm) { ReaderSheets() }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val ankiStatus by container.statusMonitor.status.collectAsStateWithLifecycle()
@@ -173,6 +183,8 @@ fun AppNav(container: AppContainer) {
                         )
                     } else if (playerVm != null) {
                         PlayerBarTitle(playerVm)
+                    } else if (readerVm != null) {
+                        ReaderBarTitle(readerVm)
                     } else Text(
                         when (route) {
                             "settings" -> "Settings"
@@ -210,6 +222,9 @@ fun AppNav(container: AppContainer) {
                             onToggleTranscript = { scope.launch { container.playerSettings.setShowTranscript(!showTranscript) } },
                         )
                     }
+                    if (readerVm != null) {
+                        ReaderBarMenu(readerSheets, onAddBookmark = { readerVm.addBookmark(); showMessage("Bookmark added") })
+                    }
                     if (libraryVm != null) {
                         val searching = libraryVm.query.collectAsStateWithLifecycle().value != null
                         val refreshing by libraryVm.refreshing.collectAsStateWithLifecycle()
@@ -243,11 +258,15 @@ fun AppNav(container: AppContainer) {
                     val since = System.currentTimeMillis() - 400L * 86_400_000L
                     container.database.noteDao().observeCreatedSince(since).map { app.vsmobile.stats.cardsPerDay(it, java.time.ZoneId.systemDefault()) }
                 }.collectAsStateWithLifecycle(emptyMap())
-                LibraryScreen(vm, onOpenBook = { book -> nav.navigate("player/${Uri.encode(book.id)}") }, onMessage = showMessage, listenedTodayMs = listened, listeningDays = listeningDays, cardsByDay = cardsByDay, dailyGoalMinutes = playerPrefs?.dailyGoalMinutes ?: 0, onOpenCards = { nav.navigate("cards") })
+                LibraryScreen(vm, onOpenBook = { book -> nav.navigate((if (book.isEbook) "reader/" else "player/") + Uri.encode(book.id)) }, onMessage = showMessage, listenedTodayMs = listened, listeningDays = listeningDays, cardsByDay = cardsByDay, dailyGoalMinutes = playerPrefs?.dailyGoalMinutes ?: 0, onOpenCards = { nav.navigate("cards") })
             }
             composable(PLAYER_ROUTE, arguments = listOf(navArgument("bookId") { type = NavType.StringType })) { entry ->
                 val bookId = entry.arguments?.getString("bookId").orEmpty()
                 PlayerScreen(playerViewModel(bookId, container, entry), playerSheets, container, onMessage = showMessage, onAdded = showAdded)
+            }
+            composable(READER_ROUTE, arguments = listOf(navArgument("bookId") { type = NavType.StringType })) { entry ->
+                val bookId = entry.arguments?.getString("bookId").orEmpty()
+                ReaderScreen(readerViewModel(bookId, container, entry), readerSheets, container, onOpenSources = { nav.navigate("settings/sources") }, onMessage = showMessage, onAdded = showAdded)
             }
             composable("cards") {
                 val notes by remember { container.database.noteDao().observeRecent(app.vsmobile.ui.stats.RECENT_CARDS_LIMIT) }.collectAsStateWithLifecycle(null)

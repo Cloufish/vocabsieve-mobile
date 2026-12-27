@@ -90,3 +90,10 @@ fun durationLabel(ms: Long): String {
     val min = (ms / 60_000).coerceAtLeast(0)
     return if (min < 60) "${min}m" else "${min / 60}h %02dm".format(min % 60)
 }
+
+/**
+ * An e-book's progress. It has no speed, so the reader keeps the share of the book read (0..1) in [BookState.speed];
+ * a book only marked finished from the library has 1 there.
+ */
+fun ebookProgress(state: app.vsmobile.data.BookState): BookProgress =
+    BookProgress(if (state.finished) 1f else state.speed.coerceIn(0f, 1f), null, null)

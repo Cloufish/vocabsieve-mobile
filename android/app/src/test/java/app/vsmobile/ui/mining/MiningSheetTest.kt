@@ -216,6 +216,24 @@ class MiningSheetTest {
         rule.onNodeWithText("Forvo: Needs an API key").assertExists()
         rule.onNodeWithTag("add-note").assertIsEnabled()
     }
+
+    @Test fun aBookRequestHasNoAudioSectionAndWarnsWithoutAForvoKey() {
+        show(request = request().copy(textOnly = true))
+        rule.onAllNodesWithText("Audio").assertCountEquals(0)
+        rule.onNodeWithTag("no-forvo-note").assertExists()
+        rule.onNodeWithText(NO_FORVO_WARNING).assertExists()
+    }
+
+    @Test fun aBookRequestWithAForvoKeyShowsNoWarning() {
+        show(request = request().copy(textOnly = true), initial = MiningUiState(prefs = MiningPrefs(forvoKey = "k")))
+        rule.onAllNodesWithTag("no-forvo-note").assertCountEquals(0)
+    }
+
+    @Test fun anAudiobookRequestShowsTheAudioSectionAndNoForvoNote() {
+        show()
+        rule.onNodeWithText("Audio").assertExists()
+        rule.onAllNodesWithTag("no-forvo-note").assertCountEquals(0)
+    }
 }
 
 @RunWith(RobolectricTestRunner::class)

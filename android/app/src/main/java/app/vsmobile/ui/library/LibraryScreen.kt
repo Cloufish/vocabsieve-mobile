@@ -79,6 +79,8 @@ import app.vsmobile.library.bookProgress
 import app.vsmobile.library.chapterDurations
 import app.vsmobile.library.durationLabel
 import app.vsmobile.library.embeddedCover
+import app.vsmobile.library.epubCover
+import app.vsmobile.library.ebookProgress
 import app.vsmobile.library.onlineCover
 import app.vsmobile.ui.settings.rememberRootPicker
 import app.vsmobile.ui.settings.rootLabel
@@ -468,7 +470,7 @@ private fun BookRow(
         value = chapterDurations(context, book, context.cacheDir)
     }
     val progress = state?.let {
-        bookProgress(it.chapterIndex, it.chapterName, it.positionMs, it.finished, book.chapters, durations)
+        if (book.isEbook) ebookProgress(it) else bookProgress(it.chapterIndex, it.chapterName, it.positionMs, it.finished, book.chapters, durations)
     }
     Row(
         Modifier.fillMaxWidth()
@@ -492,11 +494,17 @@ private fun BookRow(
             if (showCollection) book.collection?.let {
                 Text(it.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Text(
-                srtSummary(book),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (book.isEbook) Icon(
+                    painterResource(R.drawable.ic_book), contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp).padding(end = 2.dp).testTag("ebook-icon"),
+                )
+                Text(
+                    srtSummary(book),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             Spacer(Modifier.weight(1f, fill = false).height(8.dp))
             Text(
                 app.vsmobile.ui.theme.numerals(timeLine(progress, finished, durations?.sum())),
@@ -537,6 +545,7 @@ internal fun timeLine(progress: app.vsmobile.library.BookProgress?, finished: Bo
 }
 
 internal fun srtSummary(book: Book): String {
+    if (book.isEbook) return "E-book"
     val ready = book.chapters.count { it.status != TranscriptStatus.MISSING }
     val stale = book.chapters.count { it.status == TranscriptStatus.STALE }
     return "$ready/${book.chapters.size} transcripts" + if (stale > 0) ", $stale stale" else ""
@@ -549,12 +558,13 @@ internal fun initials(title: String): String =
 internal fun Cover(book: Book, downloadCovers: Boolean, size: androidx.compose.ui.unit.Dp = 88.dp, targetPx: Int = 240) {
     val context = LocalContext.current
     val bitmap by produceState<Bitmap?>(null, book.coverUri, downloadCovers, targetPx) {
-        // Folder image first; then the picture embedded in the first mp3; then (if allowed) one found online.
+        // Folder image first; then the picture embedded in the first mp3 (or named by the EPUB); then (if allowed) one found online.
         // Resolved here, per row, so the library scan stays fast.
         val uri = book.coverUri?.let(Uri::parse)
             ?: book.chapters.firstOrNull()?.let { ch ->
                 embeddedCover(context, Uri.parse(ch.mp3Uri), context.cacheDir, book.id)?.let(Uri::fromFile)
             }
+            ?: book.epubUri?.let { epubCover(context, Uri.parse(it), context.cacheDir, book.id)?.let(Uri::fromFile) }
             ?: (if (downloadCovers) onlineCover(book.title, context.cacheDir, book.id, series = book.collection?.name)?.let(Uri::fromFile) else null)
             ?: return@produceState
         value = withContext(Dispatchers.IO) { loadThumbnail(context, uri, targetPx) }

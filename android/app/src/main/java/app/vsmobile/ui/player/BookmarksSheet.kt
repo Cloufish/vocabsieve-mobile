@@ -39,6 +39,8 @@ fun BookmarksSheet(
     onOpen: (Bookmark) -> Unit,
     onDelete: (Long) -> Unit,
     onDismiss: () -> Unit,
+    /** The line under each bookmark's text; the chapter and time by default. */
+    subtitle: (Bookmark) -> String = { "${it.chapterName} \u00B7 ${formatTime(it.positionMs)}" },
 ) {
     val list by bookmarks.collectAsStateWithLifecycle(initialValue = emptyList())
     ModalBottomSheet(onDismissRequest = onDismiss) {
@@ -46,14 +48,14 @@ fun BookmarksSheet(
             Text("No bookmarks yet", modifier = Modifier.padding(24.dp), style = MaterialTheme.typography.bodyLarge)
         }
         LazyColumn(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
-            items(list, key = { it.id }) { b -> BookmarkRow(b, onOpen = { onOpen(b) }, onDelete = { onDelete(b.id) }) }
+            items(list, key = { it.id }) { b -> BookmarkRow(b, subtitle(b), onOpen = { onOpen(b) }, onDelete = { onDelete(b.id) }) }
         }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun BookmarkRow(b: Bookmark, onOpen: () -> Unit, onDelete: () -> Unit) {
+private fun BookmarkRow(b: Bookmark, subtitle: String, onOpen: () -> Unit, onDelete: () -> Unit) {
     val state = rememberSwipeToDismissBoxState()
     LaunchedEffect(state.currentValue) {
         if (state.currentValue != SwipeToDismissBoxValue.Settled) onDelete()
@@ -66,7 +68,7 @@ private fun BookmarkRow(b: Bookmark, onOpen: () -> Unit, onDelete: () -> Unit) {
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(bookmarkTitle(b), style = MaterialTheme.typography.bodyLarge, maxLines = 3)
-                Text(app.vsmobile.ui.theme.numerals("${b.chapterName} \u00B7 ${formatTime(b.positionMs)}"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
+                Text(app.vsmobile.ui.theme.numerals(subtitle), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
             }
             TextButton(onClick = onDelete, modifier = Modifier.testTag("bookmark-delete-${b.id}")) { Text("Delete") }
         }

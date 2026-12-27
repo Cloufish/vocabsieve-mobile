@@ -59,6 +59,7 @@ const val GROUP1_FALLBACK_NOTICE =
     "No Group 1 dictionary installed yet (import local dictionaries in Settings) — showing Wiktionary (English)"
 const val CLIP_FAILED_MESSAGE = "Couldn't cut audio clip"
 const val NUDGE_MS = 500L
+const val NO_FORVO_WARNING = "No Forvo key: cards from books get no pronunciation audio"
 
 /** The Pronunciation row: [selected] indexes [items] (null is "None"); the sheet plays [playUrl] whenever [playRequest] rises. */
 data class PronState(
@@ -92,6 +93,8 @@ data class MiningRequest(
     val prefilledWord: String? = null,
     /** Where [selection] starts in the cue text ([sentence] as first shown), so the Sentence field bolds that very span; null when unknown. */
     val selectionStart: Int? = null,
+    /** From an e-book: there is no audio to cut, so the card gets no clip and the sheet shows no Audio section. */
+    val textOnly: Boolean = false,
 ) {
     /** Two or more words selected (a phrase): no lemma, and the word field starts as the phrase itself. */
     val isMultiWord: Boolean get() = app.vsmobile.transcript.tokenize(selection).count { it.isWord } >= 2
@@ -488,6 +491,7 @@ class MiningViewModel(
     }
 
     private fun recut() {
+        if (request.textOnly) return
         val previous = cutJob
         cutJob = viewModelScope.launch {
             previous?.cancelAndJoin()

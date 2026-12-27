@@ -181,7 +181,7 @@ private fun nearestWord(rects: Map<Int, Rect>, p: Offset, maxDistance: Float = F
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CueWords(
+internal fun CueWords(
     cue: Cue,
     cueIndex: Int,
     current: Boolean,

@@ -311,4 +311,16 @@ class LibraryScreenTest {
         rule.onNodeWithText("Teil 31").assertIsDisplayed()
         rule.onAllNodesWithText("Solo Buch").assertCountEquals(0)
     }
+
+    @Test fun anEbookRowSaysSoAndShowsTheShareRead() {
+        val ebook = Book("root/Momo.epub", "Momo", emptyList(), null, epubUri = "content://x/Momo.epub")
+        show(books = listOf(ebook), started = listOf(ebook))
+        runBlocking { states.savePosition(ebook.id, 2, "Kapitel 3", 12, 0.5f) }
+        rule.waitUntil(10_000) { vm.states.value[ebook.id]?.speed == 0.5f }
+        rule.onNodeWithText("E-book").assertIsDisplayed()
+        rule.onAllNodesWithTag("ebook-icon", useUnmergedTree = true).assertCountEquals(1)
+        rule.onNodeWithText("50%").assertIsDisplayed()
+        rule.onNodeWithText("Momo").performClick()
+        assertEquals(listOf(ebook.id), opened)
+    }
 }

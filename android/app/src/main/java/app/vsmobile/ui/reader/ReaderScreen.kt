@@ -1,0 +1,391 @@
+package app.vsmobile.ui.reader
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import app.vsmobile.AppContainer
+import app.vsmobile.R
+import app.vsmobile.epub.EpubDoc
+import app.vsmobile.lang.TokenizerMode
+import app.vsmobile.lang.languageInfo
+import app.vsmobile.settings.InterfacePrefs
+import app.vsmobile.tracking.WordState
+import app.vsmobile.transcript.Cue
+import app.vsmobile.transcript.WordSpan
+import app.vsmobile.ui.mining.BookDeckDialogHost
+import app.vsmobile.ui.mining.MiningSheet
+import app.vsmobile.ui.mining.MiningViewModel
+import app.vsmobile.ui.mining.MiningViewModelFactory
+import app.vsmobile.ui.mining.NO_FORVO_WARNING
+import app.vsmobile.ui.player.BookmarksSheet
+import app.vsmobile.ui.player.CueWords
+import app.vsmobile.ui.player.highlighted
+import app.vsmobile.ui.player.tapDictionaryOf
+import app.vsmobile.ui.theme.ScaledText
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+
+/** What the app bar's menu opens on the reader screen. */
+class ReaderSheets {
+    var deck by mutableStateOf(false)
+    var bookmarks by mutableStateOf(false)
+    var find by mutableStateOf(false)
+}
+
+/** The reader's view model in [owner], shared by the screen and the app bar. */
+@Composable
+fun readerViewModel(bookId: String, container: AppContainer, owner: ViewModelStoreOwner): ReaderViewModel {
+    val context = LocalContext.current
+    return viewModel(
+        viewModelStoreOwner = owner,
+        key = "reader:$bookId",
+        factory = ReaderViewModel.Factory(
+            bookId,
+            ReaderDeps(
+                books = container.libraryRepository.books,
+                loaded = container.libraryRepository.loaded,
+                ensureLoaded = container.libraryRepository::ensureLoaded,
+                open = { uri ->
+                    context.applicationContext.contentResolver.openInputStream(android.net.Uri.parse(uri))
+                        ?: throw java.io.FileNotFoundException("The book's file is gone")
+                },
+                withCover = container.libraryRepository::withEmbeddedCover,
+                bookStates = container.bookStateRepository,
+                forvoKey = container.miningSettings.prefs.map { it.forvoKey }.distinctUntilChanged(),
+                wordColours = container.wordStates::forCues,
+                tapDictionary = { tapDictionaryOf(container) },
+            ),
+        ),
+    )
+}
+
+@Composable
+fun ReaderScreen(
+    vm: ReaderViewModel,
+    sheets: ReaderSheets,
+    container: AppContainer,
+    onOpenSources: () -> Unit,
+    onMessage: (String) -> Unit = {},
+    modifier: Modifier = Modifier,
+    onAdded: (text: String, browseQuery: String) -> Unit = { t, _ -> onMessage(t) },
+) {
+    val context = LocalContext.current
+    val book by vm.book.collectAsStateWithLifecycle()
+    val loaded by vm.loaded.collectAsStateWithLifecycle()
+    val doc by vm.doc.collectAsStateWithLifecycle()
+    val position by vm.position.collectAsStateWithLifecycle()
+    val wordColours by vm.wordColours.collectAsStateWithLifecycle()
+    val banner by vm.forvoBanner.collectAsStateWithLifecycle()
+    val mining by vm.mining.collectAsStateWithLifecycle()
+    val interfacePrefs by remember(container) { container.interfaceSettings.prefs }.collectAsStateWithLifecycle(InterfacePrefs())
+    val readerFont by remember(container) { container.playerSettings.prefs.map { it.readerFont }.distinctUntilChanged() }.collectAsStateWithLifecycle("DEFAULT")
+    val fontVersion by container.fonts.version.collectAsStateWithLifecycle()
+    val fontFamily = remember(readerFont, fontVersion) { container.fonts.family(app.vsmobile.ui.theme.ReaderFont.of(readerFont)) }
+    val tokenizerMode by remember(container) { container.profileStore.active.map { languageInfo(it.lang).tokenizer } }
+        .collectAsStateWithLifecycle(TokenizerMode.SPACED)
+
+    val b = book
+    if (b == null) {
+        Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            if (!loaded) CircularProgressIndicator() else Text("Book not found")
+        }
+        return
+    }
+    ScaledText(interfacePrefs.textScale) {
+        val typography = MaterialTheme.typography
+        MaterialTheme(typography = typography.copy(bodyLarge = typography.bodyLarge.copy(fontFamily = fontFamily))) {
+            ReaderContent(
+                doc = doc,
+                position = position,
+                forvoBanner = banner,
+                onDismissBanner = vm::dismissForvoBanner,
+                onOpenSources = onOpenSources,
+                onScrolled = vm::onScrolled,
+                onReachedEnd = vm::onReachedEnd,
+                onChapter = { vm.goTo(it) },
+                onWordTap = { p, t, w -> vm.onWordTap(p, t, w, tokenizerMode) },
+                onSelection = { vm.onSelection(it, tokenizerMode) },
+                tokenizerMode = tokenizerMode,
+                wordStates = wordColours?.states,
+                ankiLabels = wordColours?.anki ?: true,
+                modifier = modifier,
+            )
+        }
+    }
+
+    mining?.let { session ->
+        val miningVm: MiningViewModel = viewModel(
+            key = "mining:${session.serial}",
+            factory = MiningViewModelFactory(session.request, container, context),
+        )
+        MiningSheet(miningVm, interfacePrefs.textScale, interfacePrefs.freqDisplay, onDismiss = vm::dismissMining, onMessage = onMessage, onAdded = onAdded)
+    }
+    if (sheets.deck) BookDeckDialogHost(b, container, onDismiss = { sheets.deck = false }, onMessage = onMessage)
+    if (sheets.bookmarks) {
+        BookmarksSheet(
+            vm.bookmarks,
+            onOpen = { sheets.bookmarks = false; vm.openBookmark(it) },
+            onDelete = vm::deleteBookmark,
+            onDismiss = { sheets.bookmarks = false },
+            subtitle = { bookmarkSubtitle(it.chapterName, it.positionMs.toInt()) },
+        )
+    }
+    if (sheets.find) {
+        when (val d = doc) {
+            is ReaderUi.Ready -> BookFindSheet(d.doc, onPick = { h -> sheets.find = false; vm.goTo(h.chapter, h.paragraph) }, onDismiss = { sheets.find = false })
+            else -> LaunchedEffect(Unit) { sheets.find = false }
+        }
+    }
+}
+
+/** Under a bookmark in an e-book: "Chapter 3 · paragraph 12". */
+internal fun bookmarkSubtitle(chapterName: String, paragraph: Int): String = "$chapterName \u00B7 paragraph ${paragraph + 1}"
+
+/** The reader's page: the Forvo banner, then the open chapter as one scrolling column of tappable paragraphs. */
+@Composable
+internal fun ReaderContent(
+    doc: ReaderUi,
+    position: ReaderPosition,
+    forvoBanner: Boolean,
+    onDismissBanner: () -> Unit,
+    onOpenSources: () -> Unit,
+    onScrolled: (Int) -> Unit,
+    onReachedEnd: () -> Unit,
+    onChapter: (Int) -> Unit,
+    onWordTap: (paragraph: Int, tokenIndex: Int, word: String) -> Unit,
+    onSelection: (WordSpan) -> Unit,
+    modifier: Modifier = Modifier,
+    tokenizerMode: TokenizerMode = TokenizerMode.SPACED,
+    wordStates: Map<String, WordState>? = null,
+    ankiLabels: Boolean = true,
+) {
+    Column(modifier.fillMaxSize()) {
+        if (forvoBanner) ForvoBanner(onDismissBanner, onOpenSources)
+        when (doc) {
+            ReaderUi.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            is ReaderUi.Failed -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(doc.message, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(24.dp).testTag("reader-error"))
+            }
+            is ReaderUi.Ready -> Chapter(
+                doc.doc, position, onScrolled, onReachedEnd, onChapter, onWordTap, onSelection, tokenizerMode, wordStates, ankiLabels,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ForvoBanner(onDismiss: () -> Unit, onOpenSources: () -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth().testTag("forvo-banner")) {
+        Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(NO_FORVO_WARNING, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            TextButton(onClick = onOpenSources, modifier = Modifier.testTag("forvo-setup")) { Text("Set up") }
+            IconButton(onClick = onDismiss, modifier = Modifier.testTag("forvo-dismiss")) {
+                Icon(painterResource(R.drawable.ic_close), contentDescription = "Dismiss")
+            }
+        }
+    }
+}
+
+@Composable
+private fun Chapter(
+    doc: EpubDoc,
+    position: ReaderPosition,
+    onScrolled: (Int) -> Unit,
+    onReachedEnd: () -> Unit,
+    onChapter: (Int) -> Unit,
+    onWordTap: (paragraph: Int, tokenIndex: Int, word: String) -> Unit,
+    onSelection: (WordSpan) -> Unit,
+    tokenizerMode: TokenizerMode,
+    wordStates: Map<String, WordState>?,
+    ankiLabels: Boolean,
+) {
+    val chapter = doc.chapters[position.chapter]
+    // A fresh list per chapter, opening at the saved paragraph: the old chapter's scroll offset never leaks in.
+    val listState = remember(position.chapter) { LazyListState(position.paragraph) }
+    var selected by remember { mutableStateOf<WordSpan?>(null) }
+    val isLast = position.chapter == doc.chapters.lastIndex
+    // The book opened, or a chapter, bookmark or Find result was picked: go there.
+    LaunchedEffect(position.jump) {
+        if (position.jump > 0) listState.scrollToItem(position.paragraph)
+    }
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.firstVisibleItemIndex }.distinctUntilChanged().collect { i ->
+            onScrolled(i.coerceAtMost(chapter.paragraphs.lastIndex))
+        }
+    }
+    LaunchedEffect(listState, isLast) {
+        if (isLast) snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index }
+            .distinctUntilChanged()
+            .collect { last -> if (last != null && last >= chapter.paragraphs.lastIndex) onReachedEnd() }
+    }
+    LazyColumn(Modifier.fillMaxSize().testTag("reader-list"), state = listState) {
+        itemsIndexed(chapter.paragraphs, key = { i, _ -> "${position.chapter}:$i" }) { i, text ->
+            CueWords(
+                cue = Cue(0, 0, text, false), cueIndex = i, current = false,
+                selected = selected?.takeIf { it.cueIndex == i },
+                onSelected = { selected = it },
+                onWordTap = onWordTap, onSelection = onSelection,
+                tokenizerMode = tokenizerMode, wordStates = wordStates, ankiLabels = ankiLabels,
+                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp),
+            )
+        }
+        item(key = "end") {
+            Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                if (isLast) {
+                    Text("The end", style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("the-end"))
+                } else {
+                    val next = doc.chapters[position.chapter + 1].title
+                    OutlinedButton(onClick = { onChapter(position.chapter + 1) }, modifier = Modifier.testTag("next-chapter")) {
+                        Text("Next: $next", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The app bar's title on the reader screen: the book and chapter; tapping it lists the chapters. */
+@Composable
+fun ReaderBarTitle(vm: ReaderViewModel) {
+    val book by vm.book.collectAsStateWithLifecycle()
+    val doc by vm.doc.collectAsStateWithLifecycle()
+    val position by vm.position.collectAsStateWithLifecycle()
+    val b = book ?: return
+    val chapters = (doc as? ReaderUi.Ready)?.doc?.chapters?.map { it.title }.orEmpty()
+    ReaderChapterTitle(b.title, chapters, position.chapter, onPick = { vm.goTo(it) })
+}
+
+@Composable
+internal fun ReaderChapterTitle(bookTitle: String, chapters: List<String>, selected: Int, onPick: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Row(
+            Modifier.heightIn(min = 48.dp).clickable(enabled = chapters.isNotEmpty(), onClickLabel = "Choose a chapter", role = Role.DropdownList) { open = true }
+                .testTag("reader-title"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                app.vsmobile.ui.player.playerTitle(bookTitle, chapters.getOrNull(selected).orEmpty()),
+                style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (chapters.isNotEmpty()) Text(" \u25BE", style = MaterialTheme.typography.titleMedium)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            chapters.forEachIndexed { i, title ->
+                DropdownMenuItem(
+                    text = { Text(title) },
+                    onClick = { open = false; onPick(i) },
+                    modifier = Modifier.testTag("reader-chapter-$i"),
+                )
+            }
+        }
+    }
+}
+
+/** The app bar's ⋮ menu on the reader screen. */
+@Composable
+fun ReaderBarMenu(sheets: ReaderSheets, onAddBookmark: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }) { Icon(painterResource(R.drawable.ic_more), contentDescription = "Book menu") }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(text = { Text("Add bookmark") }, onClick = { open = false; onAddBookmark() }, modifier = Modifier.testTag("add-bookmark"))
+            DropdownMenuItem(text = { Text("Bookmarks") }, onClick = { open = false; sheets.bookmarks = true })
+            DropdownMenuItem(text = { Text("Find in book") }, onClick = { open = false; sheets.find = true }, modifier = Modifier.testTag("find-in-book"))
+            DropdownMenuItem(text = { Text("Deck for this book\u2026") }, onClick = { open = false; sheets.deck = true })
+        }
+    }
+}
+
+/** Up to [radius] characters either side of the first match of [query] in [text], with "…" where it was cut. */
+internal fun snippet(text: String, query: String, radius: Int = 80): String {
+    val at = app.vsmobile.ui.player.fold(text).indexOf(app.vsmobile.ui.player.fold(query.trim()))
+    if (at < 0 || text.length <= radius * 2) return text
+    val from = (at - radius).coerceAtLeast(0)
+    val to = (at + query.trim().length + radius).coerceAtMost(text.length)
+    return (if (from > 0) "\u2026" else "") + text.substring(from, to) + (if (to < text.length) "\u2026" else "")
+}
+
+/** Find a word or phrase in the whole book; tapping a result opens it there. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BookFindSheet(doc: EpubDoc, onPick: (BookHit) -> Unit, onDismiss: () -> Unit) {
+    var query by remember { mutableStateOf("") }
+    val hits = remember(doc, query) { findInBook(doc, query) }
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            label = { Text("Find in book") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("find-query"),
+        )
+        if (query.isNotBlank()) {
+            Text(
+                app.vsmobile.ui.theme.numerals(
+                    when (hits.size) {
+                        1 -> "1 paragraph"
+                        200 -> "200+ paragraphs"
+                        else -> "${hits.size} paragraphs"
+                    },
+                ),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+        }
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp).padding(bottom = 24.dp)) {
+            items(hits, key = { "${it.chapter}:${it.paragraph}" }) { h ->
+                Column(
+                    Modifier.fillMaxWidth().clickable { onPick(h) }.padding(horizontal = 16.dp, vertical = 10.dp).testTag("find-hit-${h.chapter}-${h.paragraph}"),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(doc.chapters[h.chapter].title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.outline, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(highlighted(snippet(h.text, query), query), style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+    }
+}

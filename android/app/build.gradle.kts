@@ -19,8 +19,8 @@ android {
         applicationId = "app.vsmobile"
         minSdk = 29
         targetSdk = 36
-        versionCode = 42
-        versionName = "0.11.18"
+        versionCode = 43
+        versionName = "0.12.0"
     }
 
     signingConfigs {

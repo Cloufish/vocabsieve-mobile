@@ -29,7 +29,7 @@ import java.text.Normalizer
 import java.util.Locale
 
 /** Lowercased and without accents, so "uber" finds "über" and "ecole" finds "École". */
-private fun fold(s: String): String =
+internal fun fold(s: String): String =
     Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").lowercase(Locale.ROOT)
 
 /** Indexes of the cues whose text contains [query] (ignoring case and accents); none for a blank query. */
@@ -40,7 +40,7 @@ fun findCues(cues: List<Cue>, query: String): List<Int> {
 }
 
 /** [text] with the first match of [query] in bold. Folding keeps lengths for the Latin, Greek and Cyrillic letters this targets. */
-private fun highlighted(text: String, query: String): AnnotatedString {
+internal fun highlighted(text: String, query: String): AnnotatedString {
     val folded = fold(text)
     val q = fold(query.trim())
     val at = if (q.isEmpty() || folded.length != text.length) -1 else folded.indexOf(q)

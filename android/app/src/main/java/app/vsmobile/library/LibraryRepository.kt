@@ -95,6 +95,7 @@ class LibraryRepository(
     /** [book] with its first chapter's embedded picture as cover when it has no cover file; resolved lazily, off the scan. */
     suspend fun withEmbeddedCover(book: Book): Book {
         if (book.coverUri != null) return book
+        book.epubUri?.let { return book.withCover(epubCover(context, Uri.parse(it), context.cacheDir, book.id)) }
         val first = book.chapters.firstOrNull()?.mp3Uri ?: return book
         return book.withCover(embeddedCover(context, Uri.parse(first), context.cacheDir, book.id))
     }

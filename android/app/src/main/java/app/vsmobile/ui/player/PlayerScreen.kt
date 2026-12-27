@@ -345,7 +345,7 @@ private fun SpeedDialog(speed: Float, onPick: (Float) -> Unit, onDismiss: () -> 
  * The active profile's language and a key check over its Group 1 and Group 2 local dictionaries (complete imports
  * only; Wiktionary, Lingva and other remote sources are never asked).
  */
-private suspend fun tapDictionaryOf(container: AppContainer): TapDictionary {
+internal suspend fun tapDictionaryOf(container: AppContainer): TapDictionary {
     // Two reads of the settings store: re-read if a profile switch slipped in between, so the language and the
     // dictionary names always come from the same profile.
     var profile = container.profileStore.active.first()

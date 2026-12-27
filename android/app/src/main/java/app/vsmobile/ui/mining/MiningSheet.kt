@@ -219,7 +219,10 @@ fun MiningSheetContent(
             )
         }
 
-        AudioSection(state, actions)
+        if (!request.textOnly) AudioSection(state, actions)
+        else if (state.prefs.forvoKey.isBlank()) {
+            Text(NO_FORVO_WARNING, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("no-forvo-note"))
+        }
         if (state.pron.enabled) PronunciationRow(state.pron, actions)
 
         OutlinedTextField(

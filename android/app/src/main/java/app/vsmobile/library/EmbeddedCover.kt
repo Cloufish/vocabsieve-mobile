@@ -64,3 +64,13 @@ suspend fun embeddedCover(
 /** [this] with [cover] as its cover, unless it already has one. */
 fun Book.withCover(cover: File?): Book =
     if (coverUri != null || cover == null) this else copy(coverUri = Uri.fromFile(cover).toString())
+
+/** The cover image the EPUB at [epubUri] names, cached like [embeddedCover]; null if it names none or can't be read. */
+suspend fun epubCover(context: Context, epubUri: Uri, cacheDir: File, key: String): File? =
+    embeddedCover(context, epubUri, cacheDir, key, reader = { uri ->
+        try {
+            app.vsmobile.epub.readEpubCover { context.contentResolver.openInputStream(uri) ?: throw java.io.FileNotFoundException(uri.toString()) }
+        } catch (e: Exception) {
+            null
+        }
+    })

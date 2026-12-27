@@ -1,0 +1,101 @@
+package app.vsmobile.ui.reader
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasTestTag
+import app.vsmobile.epub.EpubChapter
+import app.vsmobile.epub.EpubDoc
+import app.vsmobile.ui.mining.NO_FORVO_WARNING
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class ReaderScreenTest {
+    @get:Rule val rule = createComposeRule()
+
+    private val doc = EpubDoc(
+        "Momo", "Michael Ende",
+        listOf(
+            EpubChapter("Erstes Kapitel", listOf("Momo wohnte in einer Ruine.", "Sie hatte viele Freunde.")),
+            EpubChapter("Zweites Kapitel", listOf("Die grauen Herren kamen.")),
+        ),
+        null,
+    )
+
+    private val taps = mutableListOf<Triple<Int, Int, String>>()
+    private val chapters = mutableListOf<Int>()
+    private var reachedEnd = 0
+    private var dismissed = 0
+    private var sources = 0
+
+    private fun show(ui: ReaderUi = ReaderUi.Ready(doc), position: ReaderPosition = ReaderPosition(0, 0, 1), banner: Boolean = false) {
+        rule.setContent {
+            var pos by remember { mutableStateOf(position) }
+            ReaderContent(
+                doc = ui, position = pos, forvoBanner = banner,
+                onDismissBanner = { dismissed++ }, onOpenSources = { sources++ },
+                onScrolled = {}, onReachedEnd = { reachedEnd++ },
+                onChapter = { chapters += it; pos = ReaderPosition(it, 0, pos.jump + 1) },
+                onWordTap = { p, t, w -> taps += Triple(p, t, w) }, onSelection = {},
+            )
+        }
+    }
+
+    @Test fun showsTheChapterAndATapLooksTheWordUp() {
+        show()
+        rule.onNodeWithText("Ruine").assertIsDisplayed()
+        rule.onNodeWithTag("word-0-6").performClick()
+        assertEquals(listOf(Triple(0, 6, "einer")), taps)
+    }
+
+    @Test fun theEndOfAChapterLeadsToTheNextAndTheLastSaysTheEnd() {
+        show()
+        rule.onNodeWithTag("reader-list").performScrollToNode(hasTestTag("next-chapter"))
+        rule.onNodeWithText("Next: Zweites Kapitel").performClick()
+        rule.waitForIdle()
+        assertEquals(listOf(1), chapters)
+        rule.onNodeWithTag("the-end").assertIsDisplayed()
+        assertTrue(reachedEnd > 0)
+    }
+
+    @Test fun theForvoBannerOffersSetupAndDismiss() {
+        show(banner = true)
+        rule.onNodeWithText(NO_FORVO_WARNING).assertIsDisplayed()
+        rule.onNodeWithTag("forvo-setup").performClick()
+        rule.onNodeWithTag("forvo-dismiss").performClick()
+        assertEquals(1, sources)
+        assertEquals(1, dismissed)
+    }
+
+    @Test fun noBannerWhenAKeyIsSet() {
+        show(banner = false)
+        rule.onAllNodesWithTag("forvo-banner").assertCountEquals(0)
+    }
+
+    @Test fun aBookThatCantBeOpenedSaysWhy() {
+        show(ui = ReaderUi.Failed("This book is protected (DRM) and can't be opened"))
+        rule.onNodeWithText("This book is protected (DRM) and can't be opened").assertIsDisplayed()
+    }
+
+    @Test fun theTitleListsTheChapters() {
+        val picked = mutableListOf<Int>()
+        rule.setContent { ReaderChapterTitle("Momo", doc.chapters.map { it.title }, 0, onPick = { picked += it }) }
+        rule.onNodeWithText("Momo – Erstes Kapitel").performClick()
+        rule.onNodeWithTag("reader-chapter-1").performClick()
+        assertEquals(listOf(1), picked)
+    }
+}

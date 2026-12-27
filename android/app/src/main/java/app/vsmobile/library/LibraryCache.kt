@@ -37,7 +37,7 @@ class LibraryCache(private val file: File) {
     }
 
     companion object {
-        private const val VERSION = 1
+        private const val VERSION = 2
 
         internal fun encode(roots: List<String>, books: List<Book>): String = buildJsonObject {
             put("v", VERSION)
@@ -48,6 +48,7 @@ class LibraryCache(private val file: File) {
                         put("id", b.id)
                         put("title", b.title)
                         put("cover", b.coverUri)
+                        b.epubUri?.let { put("epub", it) }
                         b.collection?.let { c -> put("collection", buildJsonObject { put("id", c.id); put("name", c.name); put("cover", c.coverUri) }) }
                         put("chapters", buildJsonArray {
                             b.chapters.forEach { ch ->
@@ -69,6 +70,7 @@ class LibraryCache(private val file: File) {
                     id = b.s("id")!!,
                     title = b.s("title")!!,
                     coverUri = b.s("cover"),
+                    epubUri = b.s("epub"),
                     collection = (b["collection"] as? JsonObject)?.let { c -> CollectionRef(c.s("id")!!, c.s("name")!!, c.s("cover")) },
                     chapters = (b["chapters"] as JsonArray).map { c ->
                         val ch = c.jsonObject

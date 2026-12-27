@@ -823,6 +823,19 @@ class MiningViewModelTest {
         assertEquals(1, enqueued.size)
         assertFalse(vm.state.value.adding)
     }
+
+    @Test fun aBookRequestCutsNothingAndAddsTheNoteWithoutAClip() = runTest {
+        val vm = vm(req = request.copy(book = Book("e1", "Momo", emptyList(), null, epubUri = "content://x/momo.epub"), textOnly = true))
+        advanceUntilIdle()
+        assertTrue(cuts.isEmpty())
+        assertNull(vm.state.value.clipError)
+        vm.nudgeStart(500)
+        advanceUntilIdle()
+        assertTrue(cuts.isEmpty())
+        vm.addNote()
+        advanceUntilIdle()
+        assertNull(enqueued.single().draft.clipFile)
+    }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
