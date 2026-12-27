@@ -98,10 +98,37 @@ class TranscriptViewTest {
         rule.onAllNodesWithText("Follow").assertCountEquals(0)
         rule.runOnUiThread { follow.onUserScroll() }
         rule.waitForIdle()
+        rule.waitForIdle()
         rule.onAllNodesWithText("Follow").assertCountEquals(1)
         rule.onNodeWithText("Follow").performClick()
         rule.waitForIdle()
         rule.onAllNodesWithText("Follow").assertCountEquals(0)
+    }
+
+    @Test fun whilePlayingItFollowsAgainAFewSecondsAfterTheLastScroll() {
+        val follow = FollowState()
+        rule.mainClock.autoAdvance = false
+        rule.setContent { TranscriptView(cues, currentIndex = 0, follow = follow, onSeekToCue = {}, onWordTap = { _, _, _ -> }, followAfterMs = 5_000, playing = true) }
+        rule.runOnUiThread { follow.onUserScroll() }
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(3_000)
+        assertEquals(false, follow.following)
+        rule.runOnUiThread { follow.onUserScroll() } // scrolling again starts the wait again
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(4_000)
+        assertEquals(false, follow.following)
+        rule.mainClock.advanceTimeBy(2_000)
+        assertEquals(true, follow.following)
+    }
+
+    @Test fun whilePausedItWaitsForFollow() {
+        val follow = FollowState()
+        rule.mainClock.autoAdvance = false
+        rule.setContent { TranscriptView(cues, currentIndex = 0, follow = follow, onSeekToCue = {}, onWordTap = { _, _, _ -> }, followAfterMs = 5_000, playing = false) }
+        rule.runOnUiThread { follow.onUserScroll() }
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(20_000)
+        assertEquals(false, follow.following)
     }
 
     @Test fun longPressAndDragSelectsAdjacentWordsAndReportsTheSpanOnRelease() {

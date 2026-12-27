@@ -4,43 +4,74 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
+import app.vsmobile.settings.GERMAN
+import app.vsmobile.settings.activeId
+import app.vsmobile.settings.profileKey
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
-/** How long was listened per day (real time, not book time), kept for [KEEP_DAYS] days. */
+/**
+ * How long was listened per day (real time, not book time), per profile: the active one when the time was counted. Kept for
+ * [KEEP_DAYS] days. Versions before this kept one shared total; that history counts as profile "German"'s (id 1), the
+ * profile every install started with.
+ */
 class ListeningStats(
     private val dataStore: DataStore<Preferences>,
     /** Today as a local epoch day. */
     private val today: () -> Long,
 ) {
-    /** Milliseconds listened on [day]. */
-    fun listenedMs(day: Long): Flow<Long> = dataStore.data.map { it[key(day)] ?: 0L }
+    /** The active profile's milliseconds listened on [day]. */
+    fun listenedMs(day: Long): Flow<Long> = dataStore.data.map { p -> daysOf(p, activeId(p))[day] ?: 0L }
 
-    /** Milliseconds listened per epoch day, for the days kept. */
-    val byDay: Flow<Map<Long, Long>> = dataStore.data.map { p ->
-        p.asMap().mapNotNull { (k, v) -> k.name.takeIf { it.startsWith(PREFIX) }?.removePrefix(PREFIX)?.toLongOrNull()?.let { d -> d to (v as? Long ?: 0L) } }.toMap()
-    }
+    /** The active profile's milliseconds listened per epoch day, for the days kept. */
+    val byDay: Flow<Map<Long, Long>> = dataStore.data.map { p -> daysOf(p, activeId(p)) }
 
-    /** Milliseconds listened today, as of each change. */
-    val todayMs: Flow<Long> = dataStore.data.map { it[key(today())] ?: 0L }
+    /** The active profile's milliseconds listened today, as of each change. */
+    val todayMs: Flow<Long> = dataStore.data.map { p -> daysOf(p, activeId(p))[today()] ?: 0L }
 
+    /** Adds [ms] to the active profile's [day]. */
     suspend fun add(ms: Long, day: Long = today()) {
         if (ms <= 0) return
         dataStore.edit { p ->
-            p[key(day)] = (p[key(day)] ?: 0L) + ms
-            // Old days are of no use any more.
-            p.asMap().keys.filter { k -> k.name.startsWith(PREFIX) && (k.name.removePrefix(PREFIX).toLongOrNull() ?: day) < day - KEEP_DAYS }
-                .forEach { p.remove(it) }
+            val key = longPreferencesKey(profileKey(activeId(p), "$PREFIX$day"))
+            p[key] = (p[key] ?: 0L) + ms
+            // Old days are of no use any more, whichever profile they belong to.
+            p.asMap().keys.filter { k -> dayOf(k.name)?.let { it < day - KEEP_DAYS } == true }.forEach { p.remove(it) }
         }
     }
-
-    private fun key(day: Long) = longPreferencesKey("$PREFIX$day")
 
     companion object {
         private const val PREFIX = "listened_ms_"
         const val KEEP_DAYS = 400L
+
+        /** The profile the shared history of older versions belongs to. */
+        private val SHARED_HISTORY_OWNER = GERMAN.id
+
+        /** The day of a listening key of any profile ("listened_ms_20000", "p_2_listened_ms_20000"), else null. */
+        private fun dayOf(name: String): Long? {
+            val rest = if (name.startsWith("p_")) name.substringAfter('_').substringAfter('_', "") else name
+            return rest.takeIf { it.startsWith(PREFIX) }?.removePrefix(PREFIX)?.toLongOrNull()
+        }
+
+        /** [id]'s days: its own keys, plus the old shared ones for [SHARED_HISTORY_OWNER] (and in legacy mode, [id] null). */
+        internal fun daysOf(p: Preferences, id: String?): Map<Long, Long> {
+            val own = if (id == null) null else profileKey(id, PREFIX)
+            val shared = id == null || id == SHARED_HISTORY_OWNER
+            val out = HashMap<Long, Long>()
+            for ((k, v) in p.asMap()) {
+                val ms = v as? Long ?: continue
+                val name = k.name
+                val day = when {
+                    own != null && name.startsWith(own) -> name.removePrefix(own).toLongOrNull()
+                    shared && name.startsWith(PREFIX) -> name.removePrefix(PREFIX).toLongOrNull()
+                    else -> null
+                } ?: continue
+                out[day] = (out[day] ?: 0L) + ms
+            }
+            return out
+        }
     }
 }
 

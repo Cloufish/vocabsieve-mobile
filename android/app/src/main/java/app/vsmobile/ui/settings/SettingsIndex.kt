@@ -59,6 +59,8 @@ val SETTINGS_INDEX: List<SettingsEntry> = listOf(
     e("Library folders", SettingsPage.PLAYER, "audiobooks add remove library"),
     e("Pause after tapping a word", SettingsPage.PLAYER, "playback"),
     e("Play on after the lookup closes or the card is added", SettingsPage.PLAYER, "resume continue playback lookup card added"),
+    e("Go back to the word's line after the lookup", SettingsPage.PLAYER, "rewind sentence line lookup replay back"),
+    e("Follow playback again after scrolling the transcript", SettingsPage.PLAYER, "auto follow scroll transcript seconds"),
     e("Go back a little when resuming", SettingsPage.PLAYER, "rewind resume pause playback"),
     e("Skip silences", SettingsPage.PLAYER, "silence pause trim shorten faster playback"),
     e("Daily listening goal", SettingsPage.PLAYER, "goal minutes target streak listened today"),

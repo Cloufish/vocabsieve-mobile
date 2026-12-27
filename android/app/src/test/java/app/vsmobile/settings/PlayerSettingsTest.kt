@@ -1,6 +1,7 @@
 package app.vsmobile.settings
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.edit
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -16,10 +17,11 @@ class PlayerSettingsTest {
     private lateinit var file: File
     private lateinit var settings: PlayerSettings
     private lateinit var profiles: ProfileStore
+    private lateinit var ds: androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>
 
     @Before fun setUp() {
         file = File.createTempFile("prefs", ".preferences_pb").also { it.delete() }
-        val ds = PreferenceDataStoreFactory.create(produceFile = { file })
+        ds = PreferenceDataStoreFactory.create(produceFile = { file })
         settings = PlayerSettings(ds)
         profiles = ProfileStore(ds)
     }
@@ -105,5 +107,34 @@ class PlayerSettingsTest {
         settings.removeRoot("content://de")
         profiles.switchTo(fr.id)
         assertEquals(listOf("content://fr2"), settings.prefs.first().libraryRoots)
+    }
+
+    @Test fun lookupRewindFollowAndTranscriptSettingsRoundTrip() = runTest {
+        val d = settings.prefs.first()
+        assertEquals(true, d.rewindAfterLookup)
+        assertEquals(5, d.followAfterSeconds)
+        assertEquals(true, d.showTranscript)
+        settings.setRewindAfterLookup(false)
+        settings.setFollowAfterSeconds(99)
+        settings.setShowTranscript(false)
+        val p = settings.prefs.first()
+        assertEquals(false, p.rewindAfterLookup)
+        assertEquals(60, p.followAfterSeconds)
+        assertEquals(false, p.showTranscript)
+    }
+
+    @Test fun theDailyGoalIsPerProfileAndTheOldSharedOneIsKept() = runTest {
+        profiles.migrateIfNeeded()
+        // An older version's shared goal: every profile that never set its own still has it.
+        ds.edit { it[androidx.datastore.preferences.core.intPreferencesKey("daily_goal_minutes")] = 60 }
+        assertEquals(60, settings.prefs.first().dailyGoalMinutes)
+        settings.setDailyGoalMinutes(45)
+        assertEquals(45, settings.prefs.first().dailyGoalMinutes)
+        profiles.create("French", "fr", switchTo = true)
+        assertEquals(60, settings.prefs.first().dailyGoalMinutes)
+        settings.setDailyGoalMinutes(20)
+        assertEquals(20, settings.prefs.first().dailyGoalMinutes)
+        profiles.switchTo("1")
+        assertEquals(45, settings.prefs.first().dailyGoalMinutes)
     }
 }

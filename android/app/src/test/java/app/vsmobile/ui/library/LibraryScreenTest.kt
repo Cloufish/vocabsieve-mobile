@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -80,7 +81,7 @@ class LibraryScreenTest {
         Dispatchers.resetMain()
     }
 
-    private fun show(books: List<Book> = panem + solo, finished: List<Book> = emptyList(), started: List<Book> = emptyList(), tab: LibraryTab? = LibraryTab.ALL) {
+    private fun show(books: List<Book> = panem + solo, finished: List<Book> = emptyList(), started: List<Book> = emptyList(), tab: LibraryTab? = LibraryTab.ALL, listened: Long? = null) {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val player = PlayerSettings(PreferenceDataStoreFactory.create(produceFile = { file }))
         repo = LibraryRepository(ctx, player)
@@ -90,7 +91,7 @@ class LibraryScreenTest {
             for (b in started) states.savePosition(b.id, 0, "c", 1000, 1f)
         }
         vm = LibraryViewModel(repo, player, states, emptyFlow())
-        rule.setContent { if (tab == null) LibraryScreen(vm, onOpenBook = { opened += it.id }, onMessage = {}) else LibraryScreen(vm, onOpenBook = { opened += it.id }, onMessage = {}, initialTab = tab) }
+        rule.setContent { if (tab == null) LibraryScreen(vm, onOpenBook = { opened += it.id }, onMessage = {}, listenedTodayMs = listened) else LibraryScreen(vm, onOpenBook = { opened += it.id }, onMessage = {}, initialTab = tab, listenedTodayMs = listened, dailyGoalMinutes = 30) }
         rule.waitUntil(10_000) { vm.loaded.value }
         repo.publish(books)
         rule.waitUntil(10_000) { vm.books.value.isNotEmpty() && vm.states.value.size == finished.size + started.size }
@@ -101,6 +102,27 @@ class LibraryScreenTest {
     @Test fun theLibraryOpensOnTheStartedTab() {
         show(started = listOf(solo), tab = null)
         rule.onNodeWithText("Started (1)").assertIsSelected()
+    }
+
+    @Test fun aCollectionWithEveryBookFinishedIsGreyedOut() {
+        show(finished = panem)
+        rule.onNodeWithText("3 books · ✓ All finished").assertIsDisplayed()
+        rule.onAllNodesWithTag("cover-dimmed", useUnmergedTree = true).assertCountEquals(1)
+    }
+
+    @Test fun aCollectionWithSomeBooksLeftIsNotGreyedOut() {
+        show(finished = listOf(panem[0], panem[1]))
+        rule.onNodeWithText("3 books · 2 finished").assertIsDisplayed()
+        rule.onAllNodesWithTag("cover-dimmed", useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    @Test fun listenedTodayShowsInsideAnOpenCollectionToo() {
+        show(listened = 12 * 60_000L)
+        rule.onNodeWithTag("listened-today", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithText("Die Tribute von Panem").performClick()
+        rule.onNodeWithText("Back").assertIsDisplayed()
+        rule.onNodeWithTag("listened-today", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("daily-goal-progress", useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test fun aCollectionRowShowsItsNameAndCounts() {

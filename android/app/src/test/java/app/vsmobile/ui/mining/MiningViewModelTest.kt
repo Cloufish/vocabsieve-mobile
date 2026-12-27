@@ -22,6 +22,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -66,6 +68,8 @@ class MiningViewModelTest {
     private var enqueueFailure: Exception? = null
     private var conn = Conn.CONNECTED
     private var lookupDelayMs = 0L
+    /** Lookups that include one of these sources take a minute, like a translation that times out. */
+    private var slowSources = emptySet<String>()
     private val deletedWords = mutableListOf<String>()
     private var deleteResult: Result<Int> = Result.success(1)
     private var miningPrefs = MiningPrefs()
@@ -104,6 +108,7 @@ class MiningViewModelTest {
             freqRank = { _, list, word, lemmatize -> freqCalls += Triple(list, word, lemmatize); if (word == "boom") throw java.io.IOException("db"); freqRanks[word] },
             lookup = { p, names, word, _, _: LemmaPolicy, useLemma, pf ->
                 if (lookupDelayMs > 0) kotlinx.coroutines.delay(lookupDelayMs)
+                if (names.any { it in slowSources }) kotlinx.coroutines.delay(60_000)
                 policiesSeen += pf
                 lookupProfiles += p
                 lookups += LookupCall(names, word, useLemma)
@@ -334,6 +339,20 @@ class MiningViewModelTest {
         vm.addNote()
         advanceUntilIdle()
         assertEquals("to <i>run</i>", enqueued.single().draft.definition1)
+    }
+
+    @Test fun addingWhileOnlyTheTranslationIsLoadingDoesNotWaitForIt() = runTest {
+        slowSources = setOf(app.vsmobile.dict.LingvaSource.NAME)
+        val vm = vm()
+        runCurrent()
+        assertTrue(vm.state.value.group2Loading)
+        vm.addNote()
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals("to <i>run</i>", enqueued.single().draft.definition1)
+        assertEquals("", enqueued.single().draft.definition2)
+        val close = vm.events.first() as MiningEvent.Close
+        assertTrue(close.text, close.text!!.contains("Translation not attached"))
     }
 
     @Test fun addNoteEnqueuesTheFormattedDraft() = runTest {

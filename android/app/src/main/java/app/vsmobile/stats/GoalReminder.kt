@@ -79,19 +79,19 @@ class GoalReminderReceiver : BroadcastReceiver() {
 }
 
 /** Posts the reminder, unless notifications aren't allowed. */
-internal fun postGoalReminder(context: Context, text: String) {
+internal fun postGoalReminder(context: Context, text: String, title: String = "Daily listening goal") {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
     ) return
     val manager = context.getSystemService(NotificationManager::class.java) ?: return
-    manager.createNotificationChannel(NotificationChannel(GoalReminderReceiver.CHANNEL, "Listening goal reminder", NotificationManager.IMPORTANCE_DEFAULT))
+    manager.createNotificationChannel(NotificationChannel(GoalReminderReceiver.CHANNEL, "Listening goal", NotificationManager.IMPORTANCE_DEFAULT))
     val open = PendingIntent.getActivity(
         context, 0, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
     val n = NotificationCompat.Builder(context, GoalReminderReceiver.CHANNEL)
         .setSmallIcon(R.drawable.ic_launcher_monochrome)
-        .setContentTitle("Daily listening goal")
+        .setContentTitle(title)
         .setContentText(text)
         .setContentIntent(open)
         .setAutoCancel(true)

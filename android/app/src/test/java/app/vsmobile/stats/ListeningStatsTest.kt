@@ -1,6 +1,9 @@
 package app.vsmobile.stats
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
+import app.vsmobile.settings.ProfileStore
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
@@ -29,6 +32,46 @@ class ListeningStatsTest {
         day = 101
         assertEquals(0L, s.todayMs.first())
         assertEquals(90_000L, s.listenedMs(100).first())
+    }
+
+    @Test fun eachProfileCountsItsOwnTimeAndTheOldSharedHistoryIsGermans() = runTest {
+        val store = PreferenceDataStoreFactory.create(scope = backgroundScope, produceFile = { File(tmp.root, "p.preferences_pb") })
+        val day = 100L
+        // An older version's shared total, written before there were profiles.
+        store.edit { it[longPreferencesKey("listened_ms_99")] = 40 * 60_000L; it[longPreferencesKey("listened_ms_100")] = 10 * 60_000L }
+        val profiles = ProfileStore(store)
+        profiles.migrateIfNeeded() // German (id 1)
+        val s = ListeningStats(store) { day }
+        assertEquals(10 * 60_000L, s.todayMs.first())
+        s.add(5 * 60_000L)
+        assertEquals(15 * 60_000L, s.todayMs.first())
+        val french = profiles.create("French", "fr", switchTo = true)
+        assertEquals(0L, s.todayMs.first())
+        assertEquals(emptyMap<Long, Long>(), s.byDay.first())
+        s.add(7 * 60_000L)
+        assertEquals(7 * 60_000L, s.todayMs.first())
+        profiles.switchTo("1")
+        assertEquals(15 * 60_000L, s.todayMs.first())
+        assertEquals(mapOf(99L to 40 * 60_000L, 100L to 15 * 60_000L), s.byDay.first())
+        profiles.switchTo(french.id)
+        assertEquals(mapOf(100L to 7 * 60_000L), s.byDay.first())
+    }
+
+    @Test fun oldDaysOfEveryProfileAreDropped() = runTest {
+        val store = PreferenceDataStoreFactory.create(scope = backgroundScope, produceFile = { File(tmp.root, "q.preferences_pb") })
+        var day = 100L
+        val profiles = ProfileStore(store)
+        profiles.migrateIfNeeded()
+        val s = ListeningStats(store) { day }
+        s.add(1_000)
+        val french = profiles.create("French", "fr", switchTo = true)
+        s.add(1_000)
+        day = 100 + ListeningStats.KEEP_DAYS + 1
+        s.add(1_000)
+        assertEquals(0L, s.listenedMs(100).first())
+        profiles.switchTo("1")
+        assertEquals(0L, s.listenedMs(100).first())
+        assertEquals(listOf("p_${french.id}_listened_ms_${day}"), store.data.first().asMap().keys.map { it.name }.filter { "listened" in it })
     }
 
     @Test fun daysOlderThanTheKeptRangeAreDropped() = runTest {

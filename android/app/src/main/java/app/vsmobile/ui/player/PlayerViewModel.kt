@@ -237,7 +237,7 @@ class PlayerViewModel(
         val cue = ready.cues.getOrNull(cueIndex) ?: return
         val b = book.value ?: return
         viewModelScope.launch {
-            pauseForLookup()
+            pauseForLookup(LookupResume.LineStart(connection.state.value.chapterIndex, cue.startMs))
             val (selection, prefilled) = if (matchCjk) cjkSelection(cue.text, mode, tokenIndex, word) else word to null
             val tap = WordTap(connection.state.value.chapterIndex, cueIndex, cue, tokenIndex, selection)
             openMining(miningRequestFor(library.withEmbeddedCover(b), tap, mode, prefilled))
@@ -311,16 +311,22 @@ class PlayerViewModel(
     }
     private val lookupResume = LookupResume()
 
-    /** Pauses for a lookup when the "pause after tapping" setting asks for it, remembering to resume on close. */
-    private suspend fun pauseForLookup() {
+    /**
+     * Pauses for a lookup when the "pause after tapping" setting asks for it, remembering to resume on close. [line]: where
+     * the tapped word's line starts, to go back to on close.
+     */
+    private suspend fun pauseForLookup(line: LookupResume.LineStart? = null) {
         val prefs = settings.prefs.first()
-        if (lookupResume.onOpen(connection.state.value.isPlaying, prefs.autoPauseOnTap, prefs.resumeAfterLookup)) connection.pause()
+        if (lookupResume.onOpen(connection.state.value.isPlaying, prefs.autoPauseOnTap, prefs.resumeAfterLookup, line, prefs.rewindAfterLookup)) connection.pause()
     }
 
-    /** Closing the sheet (adding the card closes it too) plays on if the lookup paused the book. */
+    /** Closing the sheet (adding the card closes it too) goes back to the word's line and plays on if the lookup paused the book. */
     fun dismissMining() {
         _mining.value = null
-        if (lookupResume.onClose()) connection.play()
+        val close = lookupResume.onClose()
+        // Not when the chapter changed meanwhile (the book played into the next one): that line is gone.
+        close.rewindTo?.takeIf { it.chapterIndex == connection.state.value.chapterIndex }?.let { connection.seekTo(it.ms) }
+        if (close.play) connection.play()
     }
 
     class Factory(

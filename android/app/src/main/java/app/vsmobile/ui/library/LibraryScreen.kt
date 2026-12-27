@@ -176,25 +176,27 @@ fun LibraryScreen(
                 onFavourite = { viewModel.favouriteSelected(true) },
                 onUnfavourite = { viewModel.favouriteSelected(false) },
             )
-        } else if (open == null && loaded && books.isNotEmpty()) {
-            if (listenedTodayMs != null) {
-                val streak = app.vsmobile.stats.streakSummary(listeningDays, today).current
-                Column(Modifier.clickable { showStats = true }.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                    Text(
-                        app.vsmobile.ui.theme.numerals(app.vsmobile.stats.listenedTodayLine(listenedTodayMs, dailyGoalMinutes, cardsByDay[today], streak)),
-                        style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.testTag("listened-today"),
+        }
+        // Above the tabs, and above an open collection too.
+        if (!selecting && listenedTodayMs != null && ((open == null && loaded && books.isNotEmpty()) || (open != null && openBooks != null))) {
+            val streak = app.vsmobile.stats.streakSummary(listeningDays, today).current
+            Column(Modifier.clickable { showStats = true }.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                Text(
+                    app.vsmobile.ui.theme.numerals(app.vsmobile.stats.listenedTodayLine(listenedTodayMs, dailyGoalMinutes, cardsByDay[today], streak)),
+                    style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("listened-today"),
+                )
+                if (dailyGoalMinutes > 0) {
+                    androidx.compose.material3.LinearProgressIndicator(
+                        progress = { (listenedTodayMs.toFloat() / (dailyGoalMinutes * 60_000f)).coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp).height(3.dp).testTag("daily-goal-progress"),
+                        drawStopIndicator = {},
                     )
-                    if (dailyGoalMinutes > 0) {
-                        androidx.compose.material3.LinearProgressIndicator(
-                            progress = { (listenedTodayMs.toFloat() / (dailyGoalMinutes * 60_000f)).coerceIn(0f, 1f) },
-                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp).height(3.dp).testTag("daily-goal-progress"),
-                            drawStopIndicator = {},
-                        )
-                    }
                 }
             }
-            if (showStats) ListeningStatsDialog(listeningDays, today, onDismiss = { showStats = false }, cards = cardsByDay, onOpenCards = onOpenCards?.let { open -> { showStats = false; open() } })
+        }
+        if (showStats) ListeningStatsDialog(listeningDays, today, onDismiss = { showStats = false }, cards = cardsByDay, onOpenCards = onOpenCards?.let { open -> { showStats = false; open() } })
+        if (!selecting && open == null && loaded && books.isNotEmpty()) {
             PrimaryScrollableTabRow(selectedTabIndex = tab.ordinal, edgePadding = 8.dp) {
                 LibraryTab.entries.forEach { t ->
                     Tab(
@@ -388,7 +390,7 @@ private fun SelectionBar(
 private fun CoverColumn(cover: Book, downloadCovers: Boolean, dimmed: Boolean, selected: Boolean, badge: Boolean, strip: @Composable () -> Unit = {}) {
     Column(Modifier.width(88.dp)) {
         Box {
-            Box(Modifier.alpha(if (dimmed && !selected) 0.6f else 1f)) { Cover(cover, downloadCovers) }
+            Box(Modifier.alpha(if (dimmed && !selected) 0.6f else 1f).then(if (dimmed) Modifier.testTag("cover-dimmed") else Modifier)) { Cover(cover, downloadCovers) }
             if (badge) {
                 // Decorative: the row's own text says how many books the folder holds.
                 Box(
@@ -434,12 +436,12 @@ private fun CollectionRow(
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
-        CoverColumn(cover, downloadCovers, dimmed = false, selected = selected, badge = true)
+        val n = collection.books.size
+        CoverColumn(cover, downloadCovers, dimmed = n > 0 && finished >= n, selected = selected, badge = true)
         Column(Modifier.padding(start = 12.dp).weight(1f)) {
             Text(collection.name, style = MaterialTheme.typography.titleMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
-            val n = collection.books.size
             Text(
-                "$n books" + if (finished > 0) " · $finished finished" else "",
+                collectionLine(n, finished),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -544,9 +546,9 @@ internal fun initials(title: String): String =
     title.split(' ', '-', '_').filter { it.isNotEmpty() }.take(2).joinToString("") { it.first().uppercase() }
 
 @Composable
-private fun Cover(book: Book, downloadCovers: Boolean) {
+internal fun Cover(book: Book, downloadCovers: Boolean, size: androidx.compose.ui.unit.Dp = 88.dp, targetPx: Int = 240) {
     val context = LocalContext.current
-    val bitmap by produceState<Bitmap?>(null, book.coverUri, downloadCovers) {
+    val bitmap by produceState<Bitmap?>(null, book.coverUri, downloadCovers, targetPx) {
         // Folder image first; then the picture embedded in the first mp3; then (if allowed) one found online.
         // Resolved here, per row, so the library scan stays fast.
         val uri = book.coverUri?.let(Uri::parse)
@@ -555,15 +557,15 @@ private fun Cover(book: Book, downloadCovers: Boolean) {
             }
             ?: (if (downloadCovers) onlineCover(book.title, context.cacheDir, book.id, series = book.collection?.name)?.let(Uri::fromFile) else null)
             ?: return@produceState
-        value = withContext(Dispatchers.IO) { loadThumbnail(context, uri, 240) }
+        value = withContext(Dispatchers.IO) { loadThumbnail(context, uri, targetPx) }
     }
     val shape = RoundedCornerShape(6.dp)
     val bmp = bitmap
     if (bmp != null) {
-        Image(bmp.asImageBitmap(), contentDescription = null, modifier = Modifier.size(88.dp).clip(shape), contentScale = ContentScale.Crop)
+        Image(bmp.asImageBitmap(), contentDescription = null, modifier = Modifier.size(size).clip(shape), contentScale = ContentScale.Crop)
     } else {
         Box(
-            Modifier.size(88.dp).clip(shape).background(MaterialTheme.colorScheme.secondaryContainer),
+            Modifier.size(size).clip(shape).background(MaterialTheme.colorScheme.secondaryContainer),
             contentAlignment = Alignment.Center,
         ) {
             Text(initials(book.title), style = MaterialTheme.typography.headlineSmall)
@@ -580,4 +582,11 @@ private fun loadThumbnail(context: android.content.Context, uri: Uri, targetPx: 
     context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
 } catch (e: Exception) {
     null
+}
+
+/** Under a collection's name: "3 books", "3 books · 1 finished", "3 books · ✓ All finished". */
+internal fun collectionLine(books: Int, finished: Int): String = when {
+    books > 0 && finished >= books -> "$books books · ✓ All finished"
+    finished > 0 -> "$books books · $finished finished"
+    else -> "$books books"
 }

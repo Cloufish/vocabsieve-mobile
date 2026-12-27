@@ -8,6 +8,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -121,6 +122,11 @@ fun AppNav(container: AppContainer) {
             if (r == SnackbarResult.ActionPerformed) container.anki.guiBrowse(query).onFailure { showMessage("Couldn't open AnkiDroid: ${it.message}") }
         }
     }
+    // The daily goal reached while the app is on screen; otherwise it comes as a notification.
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { container.goalCelebration.messages.collect { showMessage(it) } }
+    }
     val profileFailed: (Throwable) -> Unit = { e -> showMessage("Couldn't save the profile: ${e.message}") }
     // Imports finish in the app scope, on any screen: the outcome is shown here, whichever screen is up.
     val importMessage by container.importManager.message.collectAsStateWithLifecycle()
@@ -196,7 +202,14 @@ fun AppNav(container: AppContainer) {
                         hasConfigIssues = !ankiStatus.configIssues.isNullOrEmpty() || ankiStatus.configError != null,
                         onClick = { if (route != "status") nav.navigate("status") },
                     )
-                    if (playerVm != null) PlayerBarMenu(playerSheets, playerVm.pauseEachLine.collectAsStateWithLifecycle().value, playerVm::togglePauseEachLine)
+                    if (playerVm != null) {
+                        val showTranscript by remember { container.playerSettings.prefs.map { it.showTranscript } }.collectAsStateWithLifecycle(true)
+                        PlayerBarMenu(
+                            playerSheets, playerVm.pauseEachLine.collectAsStateWithLifecycle().value, playerVm::togglePauseEachLine,
+                            showTranscript = showTranscript,
+                            onToggleTranscript = { scope.launch { container.playerSettings.setShowTranscript(!showTranscript) } },
+                        )
+                    }
                     if (libraryVm != null) {
                         val searching = libraryVm.query.collectAsStateWithLifecycle().value != null
                         val refreshing by libraryVm.refreshing.collectAsStateWithLifecycle()

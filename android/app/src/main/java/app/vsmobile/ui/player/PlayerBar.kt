@@ -104,11 +104,22 @@ private fun statusLabel(s: TranscriptStatus) = when (s) {
 
 /** The app bar's ⋮ menu on the player screen. */
 @Composable
-fun PlayerBarMenu(sheets: PlayerSheets, pauseEachLine: Boolean = false, onTogglePauseEachLine: (() -> Unit)? = null) {
+fun PlayerBarMenu(
+    sheets: PlayerSheets,
+    pauseEachLine: Boolean = false,
+    onTogglePauseEachLine: (() -> Unit)? = null,
+    showTranscript: Boolean = true,
+    onToggleTranscript: (() -> Unit)? = null,
+) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }) { Icon(painterResource(app.vsmobile.R.drawable.ic_more), contentDescription = "Book menu") }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            if (onToggleTranscript != null) DropdownMenuItem(
+                text = { Text(if (showTranscript) "Hide transcript" else "Show transcript") },
+                onClick = { open = false; onToggleTranscript() },
+                modifier = Modifier.testTag("toggle-transcript"),
+            )
             DropdownMenuItem(text = { Text("Deck for this book\u2026") }, onClick = { open = false; sheets.deck = true })
             DropdownMenuItem(text = { Text("Bookmarks") }, onClick = { open = false; sheets.bookmarks = true })
             DropdownMenuItem(text = { Text("Find in transcript") }, onClick = { open = false; sheets.find = true }, modifier = Modifier.testTag("find-in-transcript"))

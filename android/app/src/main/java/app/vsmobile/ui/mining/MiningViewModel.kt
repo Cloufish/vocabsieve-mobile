@@ -30,6 +30,9 @@ import app.vsmobile.settings.AnkiPrefs
 import app.vsmobile.settings.MiningPrefs
 import app.vsmobile.status.Conn
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -44,6 +47,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -236,6 +240,9 @@ class MiningViewModel(
     /** True once the user typed in the word field: a looked-up headword must not overwrite it. */
     private var wordFromUser = false
     private var lookupJob: Job? = null
+
+    /** The running lookup's Group 1 answered (set before its state update, so a collector of the state sees both). */
+    @Volatile private var group1Ready = false
     private var cutJob: Job? = null
     /** Completed in init together with the prefs; every lookup of the session uses this one profile. */
     private val profile = kotlinx.coroutines.CompletableDeferred<MiningProfile>()
@@ -397,6 +404,7 @@ class MiningViewModel(
 
     private fun startLookup(delayMs: Long, prepare: (suspend () -> Unit)? = null) {
         lookupJob?.cancel()
+        group1Ready = false
         lookupJob = viewModelScope.launch {
             if (delayMs > 0) delay(delayMs)
             prepare?.invoke()
@@ -422,6 +430,7 @@ class MiningViewModel(
                     names = listOf(WIKTIONARY_SOURCE)
                     results = lookupSafe(names, word, tokens, prefs.lemmaPolicy, useLemma)
                 }
+                group1Ready = true
                 _state.update {
                     it.copy(
                         group1 = results, group1Index = firstFoundIndex(results), group1Notice = notice,
@@ -601,8 +610,20 @@ class MiningViewModel(
     }
 
     private suspend fun add(force: Boolean) {
-        // "+" tapped before the dictionaries answered: wait for them (not forever) so the definitions are on the note.
-        withTimeoutOrNull(LOOKUP_WAIT_MS) { lookupJob?.join() }
+        // "+" tapped before the dictionaries answered: wait for them (not forever) so the definitions are on the note. Group 2
+        // (Google Translate by default) is only waited for while Group 1 has no definition: a slow translation must not hold
+        // up a card that already has one.
+        withTimeoutOrNull(LOOKUP_WAIT_MS) {
+            val job = lookupJob ?: return@withTimeoutOrNull
+            coroutineScope {
+                val enough = async { _state.first { group1Ready && hasGroup1Definition(it) } }
+                select<Unit> {
+                    job.onJoin {}
+                    enough.onAwait {}
+                }
+                enough.cancel()
+            }
+        }
         cutJob?.join()
         val s = _state.value
         val anki = deps.ankiPrefs()
@@ -619,6 +640,7 @@ class MiningViewModel(
             _events.trySend(MiningEvent.Message(noDefinitionMessage(word, defFields.map { it.first })))
             return
         }
+        val translationNote = if (s.prefs.group2Enabled && s.group2Loading && s.def2Edit == null && anki.fields.definition2.isNotEmpty()) "Translation not attached: it was still being looked up" else null
         // A recording that can't be fetched never blocks the note: it is added without it and the reason is told.
         var pronNote: String? = null
         val pron = s.pron.selected?.let { s.pron.items.getOrNull(it) }
@@ -683,7 +705,8 @@ class MiningViewModel(
         }
         // Sent or about to be sent: the note can be looked up by its word. Not while Anki is off or unreachable.
         val browse = if (conn == Conn.CONNECTED && !unreachable && anki.fields.word.isNotEmpty()) sameWordQuery(anki.noteType, anki.fields.word, word) else null
-        _events.trySend(MiningEvent.Close(if (pronNote != null) "$text — $pronNote" else text, browse))
+        val notes = listOfNotNull(translationNote, pronNote)
+        _events.trySend(MiningEvent.Close(if (notes.isNotEmpty()) "$text — ${notes.joinToString(" — ")}" else text, browse))
     }
 }
 
@@ -739,3 +762,6 @@ suspend fun saveBookDeck(dao: BookPrefsDao, bookId: String, deck: String?, deckN
         "Couldn't save deck: ${e.message ?: e.javaClass.simpleName}"
     }
 }
+
+/** Group 1's chosen definition (or the user's edit of it) has text for the note. */
+internal fun hasGroup1Definition(s: MiningUiState): Boolean = definitionOf(s.group1.getOrNull(s.group1Index), s.def1Edit).second.isNotBlank()

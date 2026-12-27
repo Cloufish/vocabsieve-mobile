@@ -22,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -84,6 +85,10 @@ fun TranscriptView(
     wordStates: Map<String, WordState>? = null,
     /** Describes states by Anki cards ("mature") instead of by score ("known"). */
     ankiLabels: Boolean = false,
+    /** After a manual scroll, follow playback again once it has played this long since the last scroll; 0: only "Follow" does. */
+    followAfterMs: Long = 0,
+    /** The book is playing: the wait above only runs then, so reading back while paused isn't interrupted. */
+    playing: Boolean = false,
 ) {
     val listState = rememberLazyListState()
     var selected by remember { mutableStateOf<WordSpan?>(null) }
@@ -94,6 +99,13 @@ fun TranscriptView(
                 if (source == NestedScrollSource.UserInput && available != Offset.Zero) follow.onUserScroll()
                 return Offset.Zero
             }
+        }
+    }
+
+    LaunchedEffect(follow.following, follow.scrolls, playing, followAfterMs) {
+        if (!follow.following && playing && followAfterMs > 0) {
+            delay(followAfterMs)
+            follow.onFollowTapped()
         }
     }
 

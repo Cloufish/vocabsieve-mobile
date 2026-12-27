@@ -153,6 +153,9 @@ class AppContainer(context: Context) {
         cardsToday = { database.noteDao().observeCreatedSince(LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()).first().size },
         today = { LocalDate.now().toEpochDay() }, clock = System::currentTimeMillis,
     ).also { it.start(appScope) }
+    val goalCelebration = app.vsmobile.stats.GoalCelebration(dataStore, listeningStats, playerSettings, today = { LocalDate.now().toEpochDay() }) { text ->
+        app.vsmobile.stats.postGoalReminder(appContext, text, title = app.vsmobile.stats.GOAL_REACHED)
+    }.also { it.start(appScope) }
     val cognates = Cognates { appContext.assets.open(it) }
 
     suspend fun wordKeysFor(lang: String): WordKeys = WordKeys(languageInfo(lang), lemmatizers.forLanguage(lang))

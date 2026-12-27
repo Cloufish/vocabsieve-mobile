@@ -105,11 +105,13 @@ class GoalWebhookTest {
         val es = profiles.create("Spanish", "es", switchTo = true)
         assertEquals("", settings.prefs.first().goalWebhookUrl)
         settings.setGoalWebhookUrl("https://n8n.example/spanish")
+        settings.setDailyGoalMinutes(10) // goals and listening time are per profile too
         stats.add(10 * 60_000L)
         hook.check()
         hook.check()
         profiles.switchTo("1")
         assertEquals("https://n8n.example/german", settings.prefs.first().goalWebhookUrl)
+        stats.add(10 * 60_000L)
         hook.check()
         hook.check()
         assertEquals(listOf("https://n8n.example/spanish", "https://n8n.example/german"), sent.map { it.first })

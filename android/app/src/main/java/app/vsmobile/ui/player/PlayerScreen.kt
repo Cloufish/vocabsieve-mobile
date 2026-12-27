@@ -22,6 +22,16 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.IconToggleButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.background
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -57,7 +67,6 @@ import kotlinx.coroutines.flow.map
 import kotlin.math.roundToInt
 
 private val speedPresets = listOf(0.75f, 1.0f, 1.1f, 1.2f, 1.3f, 1.5f, 1.75f, 2.0f)
-private val sleepMinutes = listOf(5, 10, 15, 30, 60)
 
 /** The player's view model in [owner], shared by the screen and the app bar. */
 @Composable
@@ -101,6 +110,10 @@ fun PlayerScreen(
     val fontVersion by container.fonts.version.collectAsStateWithLifecycle()
     val fontFamily = remember(readerFont, fontVersion) { container.fonts.family(app.vsmobile.ui.theme.ReaderFont.of(readerFont)) }
     val follow = remember { FollowState() }
+    // The transcript (or the cover instead), and how soon it follows playback again after a manual scroll.
+    val view by remember(container) {
+        container.playerSettings.prefs.map { PlayerView(it.showTranscript, it.followAfterSeconds, it.downloadCovers) }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(PlayerView())
     val tokenizerMode by remember(container) { container.profileStore.active.map { languageInfo(it.lang).tokenizer } }
         .collectAsStateWithLifecycle(TokenizerMode.SPACED)
 
@@ -113,7 +126,12 @@ fun PlayerScreen(
         return
     }
     val ready = state.bookId == b.id
-    val chapterIndex = if (ready) state.chapterIndex else 0
+    // The screen stays on while the book plays here, as when reading along.
+    val androidView = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(androidView, state.isPlaying) {
+        androidView.keepScreenOn = state.isPlaying
+        onDispose { androidView.keepScreenOn = false }
+    }
 
     Column(modifier.fillMaxSize()) {
         state.connectionError?.let {
@@ -123,7 +141,12 @@ fun PlayerScreen(
             Text("Playback error: $it", color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp))
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            when (val t = transcript) {
+            if (!view.showTranscript) {
+                // Transcript hidden: the cover alone, as a plain audiobook player shows it.
+                Column(Modifier.fillMaxSize().padding(24.dp).testTag("cover-only"), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                    app.vsmobile.ui.library.Cover(b, view.downloadCovers, size = 280.dp, targetPx = 840)
+                }
+            } else when (val t = transcript) {
                 TranscriptUi.Loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
                 is TranscriptUi.Missing -> Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                     Text("No transcript (${t.expectedName} not found)", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(24.dp))
@@ -139,6 +162,8 @@ fun PlayerScreen(
                             cues = t.cues,
                             currentIndex = currentIndex,
                             follow = follow,
+                            followAfterMs = view.followAfterSeconds * 1000L,
+                            playing = state.isPlaying,
                             onSeekToCue = vm::seekToCue,
                             onWordTap = { c, t, w -> vm.onWordTap(c, t, w, tokenizerMode) },
                             onSelection = { vm.onSelection(it, tokenizerMode) },
@@ -152,7 +177,7 @@ fun PlayerScreen(
                 }
             }
         }
-        Controls(state, loaded = ready, hasNext = chapterIndex < b.chapters.size - 1, vm = vm)
+        Controls(state, loaded = ready, vm = vm)
     }
 
     mining?.let { session ->
@@ -195,21 +220,33 @@ private fun StatusMessage(text: String) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Controls(state: PlayerUiState, loaded: Boolean, hasNext: Boolean, vm: PlayerViewModel) {
+internal fun Controls(state: PlayerUiState, loaded: Boolean, vm: PlayerViewModel) {
     var seeking by remember { mutableStateOf<Float?>(null) }
     var showSpeed by remember { mutableStateOf(false) }
-    var showSleep by remember { mutableStateOf(false) }
     val duration = state.durationMs.coerceAtLeast(1)
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(app.vsmobile.ui.theme.numerals(formatTime(seeking?.toLong() ?: state.positionMs)), style = MaterialTheme.typography.labelMedium)
+            val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
             Slider(
                 value = (seeking ?: state.positionMs.toFloat()).coerceIn(0f, duration.toFloat()),
                 onValueChange = { seeking = it },
                 onValueChangeFinished = { seeking?.let { vm.seekTo(it.toLong()) }; seeking = null },
                 valueRange = 0f..duration.toFloat(),
-                modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                interactionSource = interaction,
+                // A small dot on a thin line: the tall bar of the default thumb looked like a marker in the text.
+                thumb = {
+                    Box(
+                        Modifier.size(14.dp).background(MaterialTheme.colorScheme.primary, androidx.compose.foundation.shape.CircleShape)
+                            .testTag("seek-thumb"),
+                    )
+                },
+                track = { s ->
+                    SliderDefaults.Track(sliderState = s, modifier = Modifier.height(4.dp), thumbTrackGapSize = 0.dp, drawStopIndicator = null)
+                },
+                modifier = Modifier.weight(1f).height(32.dp).padding(horizontal = 8.dp),
             )
             // Tap: chapter length → time left in the chapter → time left in the book (both at the current speed).
             val shown by vm.timeShown.collectAsStateWithLifecycle()
@@ -224,31 +261,42 @@ private fun Controls(state: PlayerUiState, loaded: Boolean, hasNext: Boolean, vm
                 modifier = Modifier
                     .clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
                     .clickable(onClickLabel = "Change what the time shows") { vm.nextTimeShown() }
-                    .padding(horizontal = 4.dp, vertical = 14.dp)
+                    .padding(horizontal = 4.dp, vertical = 8.dp)
                     .testTag("time-shown"),
             )
         }
+        // One row: speed, the line and skip buttons around play, bookmark and repeat. Chapters are in the title's list.
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-            ControlButton(app.vsmobile.R.drawable.ic_chapter_previous, "Previous chapter", enabled = loaded) { vm.seekChapter(state.chapterIndex - 1) }
-            ControlButton(app.vsmobile.R.drawable.ic_skip_back, "Skip back") { vm.skip(-1) }
+            TextButton(
+                onClick = { showSpeed = true },
+                contentPadding = PaddingValues(horizontal = 4.dp),
+                modifier = Modifier.widthIn(min = 44.dp).semantics { contentDescription = "Speed ${formatSpeed(state.speed)}" }.testTag("speed"),
+            ) { Text(app.vsmobile.ui.theme.numerals(formatSpeed(state.speed).replace("x", "\u00D7")), style = MaterialTheme.typography.labelLarge) }
             ControlButton(app.vsmobile.R.drawable.ic_line_previous, "Previous line") { vm.previousSentence() }
-            FilledIconButton(onClick = vm::playPause, enabled = loaded, modifier = Modifier.size(64.dp)) {
+            ControlButton(app.vsmobile.R.drawable.ic_skip_back, "Skip back") { vm.skip(-1) }
+            FilledIconButton(onClick = vm::playPause, enabled = loaded, modifier = Modifier.size(56.dp)) {
                 Icon(
                     painterResource(if (state.isPlaying) app.vsmobile.R.drawable.ic_pause else app.vsmobile.R.drawable.ic_play),
                     contentDescription = if (state.isPlaying) "Pause" else "Play",
-                    modifier = Modifier.size(32.dp),
+                    modifier = Modifier.size(30.dp),
                 )
             }
-            ControlButton(app.vsmobile.R.drawable.ic_line_next, "Next line") { vm.nextSentence() }
             ControlButton(app.vsmobile.R.drawable.ic_skip_forward, "Skip forward") { vm.skip(1) }
-            ControlButton(app.vsmobile.R.drawable.ic_chapter_next, "Next chapter", enabled = loaded && hasNext) { vm.seekChapter(state.chapterIndex + 1) }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            TextButton(onClick = { showSpeed = true }) { Text(app.vsmobile.ui.theme.numerals(formatSpeed(state.speed))) }
-            TextButton(onClick = { showSleep = true }) { Text(app.vsmobile.ui.theme.numerals(sleepLabel(state))) }
-            TextButton(onClick = vm::bookmark) { Text("Bookmark") }
+            ControlButton(app.vsmobile.R.drawable.ic_line_next, "Next line") { vm.nextSentence() }
+            ControlButton(app.vsmobile.R.drawable.ic_bookmark_add, "Bookmark this line") { vm.bookmark() }
             val loop by vm.loop.collectAsStateWithLifecycle()
-            TextButton(onClick = vm::toggleLoop, enabled = loaded, modifier = Modifier.testTag("loop")) { Text(if (loop != null) "Repeating \u21BB" else "Repeat") }
+            IconToggleButton(
+                checked = loop != null,
+                onCheckedChange = { vm.toggleLoop() },
+                enabled = loaded,
+                colors = IconButtonDefaults.iconToggleButtonColors(
+                    checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    checkedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                ),
+                modifier = Modifier.size(44.dp).testTag("loop"),
+            ) {
+                Icon(painterResource(app.vsmobile.R.drawable.ic_repeat), contentDescription = if (loop != null) "Stop repeating this line" else "Repeat this line", modifier = Modifier.size(24.dp))
+            }
         }
         val pauseEachLine by vm.pauseEachLine.collectAsStateWithLifecycle()
         if (pauseEachLine) {
@@ -258,19 +306,12 @@ private fun Controls(state: PlayerUiState, loaded: Boolean, hasNext: Boolean, vm
         }
     }
     if (showSpeed) SpeedDialog(state.speed, onPick = vm::setSpeed, onDismiss = { showSpeed = false })
-    if (showSleep) SleepDialog(vm, onDismiss = { showSleep = false })
-}
-
-private fun sleepLabel(s: PlayerUiState): String = when {
-    s.sleepRemainingMs != null -> "Sleep ${formatTime(s.sleepRemainingMs)}"
-    s.sleepEndOfChapter -> "Sleep: end of chapter"
-    else -> "Sleep"
 }
 
 @Composable
 private fun ControlButton(icon: Int, label: String, enabled: Boolean = true, onClick: () -> Unit) {
-    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(48.dp)) {
-        Icon(painterResource(icon), contentDescription = label, modifier = Modifier.size(26.dp))
+    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(44.dp)) {
+        Icon(painterResource(icon), contentDescription = label, modifier = Modifier.size(24.dp))
     }
 }
 
@@ -299,23 +340,6 @@ private fun SpeedDialog(speed: Float, onPick: (Float) -> Unit, onDismiss: () -> 
     )
 }
 
-@Composable
-private fun SleepDialog(vm: PlayerViewModel, onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
-        title = { Text("Sleep timer") },
-        text = {
-            Column {
-                sleepMinutes.forEach { m ->
-                    TextButton(onClick = { vm.setSleep(m * 60_000L); onDismiss() }) { Text("$m minutes") }
-                }
-                TextButton(onClick = { vm.setSleepEndOfChapter(); onDismiss() }) { Text("End of chapter") }
-                TextButton(onClick = { vm.setSleep(null); onDismiss() }) { Text("Off") }
-            }
-        },
-    )
-}
 
 /**
  * The active profile's language and a key check over its Group 1 and Group 2 local dictionaries (complete imports
@@ -337,3 +361,6 @@ private suspend fun tapDictionaryOf(container: AppContainer): TapDictionary {
     val dao = container.database.dictDao()
     return TapDictionary(lang) { key -> ids.isNotEmpty() && dao.hasKey(ids, key) }
 }
+
+/** The player's layout settings: transcript or cover, seconds before following again (0: wait for a tap), online covers. */
+private data class PlayerView(val showTranscript: Boolean = true, val followAfterSeconds: Int = 5, val downloadCovers: Boolean = true)

@@ -121,6 +121,29 @@ fun PlayerSettingsScreen(
 
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
+                Text("Go back to the word's line after the lookup")
+                Text(
+                    "When the book was playing as you tapped the word",
+                    style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                )
+            }
+            Switch(checked = prefs.rewindAfterLookup, onCheckedChange = { b -> scope.launch { settings.setRewindAfterLookup(b) } }, modifier = Modifier.testTag("rewind-after-lookup"))
+        }
+
+        Text("Follow playback again after scrolling the transcript")
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(0, 3, 5, 10, 30).forEach { s ->
+                androidx.compose.material3.FilterChip(
+                    selected = prefs.followAfterSeconds == s,
+                    onClick = { scope.launch { settings.setFollowAfterSeconds(s) } },
+                    label = { Text(if (s == 0) "Only on Follow" else "$s s") },
+                    modifier = Modifier.testTag("follow-after-$s"),
+                )
+            }
+        }
+
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
                 Text("Go back a little when resuming")
                 Text(
                     "After a pause of 10 s or more: 2 s back, 5 s after a minute, 10 s after an hour",
@@ -142,7 +165,7 @@ fun PlayerSettingsScreen(
         }
 
         var goal by remember(prefs.dailyGoalMinutes) { mutableFloatStateOf(prefs.dailyGoalMinutes.toFloat()) }
-        Text(if (goal.roundToInt() == 0) "Daily listening goal: none" else "Daily listening goal: ${goal.roundToInt()} min")
+        Text(if (goal.roundToInt() == 0) "Daily listening goal for this profile: none" else "Daily listening goal for this profile: ${goal.roundToInt()} min")
         Slider(
             value = goal,
             onValueChange = { goal = (it / 5).roundToInt() * 5f },
