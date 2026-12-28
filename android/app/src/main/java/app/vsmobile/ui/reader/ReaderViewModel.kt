@@ -93,11 +93,9 @@ class ReaderViewModel(private val bookId: String, private val deps: ReaderDeps) 
     val forvoBanner: StateFlow<Boolean> = combine(deps.forvoKey, bannerDismissed) { key, dismissed -> key.isBlank() && !dismissed }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
-    /** Colours for the open chapter's words. */
+    /** Colours for the whole book's words, since scrolling runs on from one chapter into the next. */
     @OptIn(ExperimentalCoroutinesApi::class)
-    val wordColours: StateFlow<WordColours?> = combine(_doc, _position.map { it.chapter }.distinctUntilChanged()) { d, ch ->
-        (d as? ReaderUi.Ready)?.doc?.chapters?.getOrNull(ch)?.paragraphs
-    }
+    val wordColours: StateFlow<WordColours?> = _doc.map { d -> (d as? ReaderUi.Ready)?.doc?.chapters?.flatMap { it.paragraphs } }
         .distinctUntilChanged()
         .flatMapLatest { ps -> if (ps == null) flowOf(null) else deps.wordColours(ps.map { Cue(0, 0, it, false) }) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)

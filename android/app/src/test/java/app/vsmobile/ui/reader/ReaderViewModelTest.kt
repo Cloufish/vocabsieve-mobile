@@ -25,6 +25,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import org.junit.After
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -44,6 +45,7 @@ class ReaderViewModelTest {
     private var bytes = sampleEpub()
     private val forvoKey = MutableStateFlow("")
     private var opens = 0
+    private var colouredCues: List<app.vsmobile.transcript.Cue>? = null
 
     @Before fun setUp() {
         Dispatchers.setMain(Dispatchers.Unconfined)
@@ -74,7 +76,7 @@ class ReaderViewModelTest {
                 withCover = { it },
                 bookStates = repo,
                 forvoKey = forvoKey,
-                wordColours = { flowOf(null) },
+                wordColours = { colouredCues = it; flowOf(null) },
                 tapDictionary = { dict },
                 io = Dispatchers.Unconfined,
             ),
@@ -161,6 +163,19 @@ class ReaderViewModelTest {
         waitUntil { vm.mining.value != null }
         assertEquals("Ich", vm.mining.value!!.request.selection)
         assertEquals("Ich habe also die Zeichnung gezeigt & gefragt.", vm.mining.value!!.request.sentence)
+    }
+
+    @Test fun wordColoursCoverTheWholeBook() = runBlocking {
+        val vm = vm()
+        val job = kotlinx.coroutines.CoroutineScope(Dispatchers.Unconfined).launch { vm.wordColours.collect {} }
+        try {
+            waitUntil { colouredCues != null }
+            val texts = colouredCues!!.map { it.text }
+            assertEquals(5, texts.size)
+            assertTrue(texts.toString(), "Ich habe also die Zeichnung gezeigt & gefragt." in texts)
+        } finally {
+            job.cancel()
+        }
     }
 
     @Test fun aSelectionTakesItsWordsFromTheParagraph() = runBlocking {

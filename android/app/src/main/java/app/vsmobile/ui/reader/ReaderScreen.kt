@@ -288,15 +288,17 @@ private fun Book(
             if (c > 0) item(key = "d:$c", contentType = "divider") { ChapterDivider(c, doc.chapters.size) }
             itemsIndexed(chapter.paragraphs, key = { i, _ -> "$c:$i" }, contentType = { _, _ -> "paragraph" }) { i, text ->
                 val n = items.bookParagraph(c, i)
-                CueWords(
-                    cue = Cue(0, 0, text, false), cueIndex = n, current = false,
-                    selected = selected?.takeIf { it.cueIndex == n },
-                    onSelected = { selected = it },
-                    onWordTap = { _, t, w -> onWordTap(c, i, t, w) },
-                    onSelection = { span -> onSelection(c, span.copy(cueIndex = i)) },
-                    tokenizerMode = tokenizerMode, wordStates = wordStates, ankiLabels = ankiLabels,
-                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp),
-                )
+                ChapterHeading(isHeading(chapter.title, i, text)) {
+                    CueWords(
+                        cue = Cue(0, 0, text, false), cueIndex = n, current = false,
+                        selected = selected?.takeIf { it.cueIndex == n },
+                        onSelected = { selected = it },
+                        onWordTap = { _, t, w -> onWordTap(c, i, t, w) },
+                        onSelection = { span -> onSelection(c, span.copy(cueIndex = i)) },
+                        tokenizerMode = tokenizerMode, wordStates = wordStates, ankiLabels = ankiLabels,
+                        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp),
+                    )
+                }
             }
         }
         // A screen tall, so even a short last chapter can scroll up to the top when picked.
@@ -307,6 +309,21 @@ private fun Book(
         }
     }
 }
+
+/** A chapter's first paragraph that repeats its title, which the reader sets larger as the chapter's heading. */
+internal fun isHeading(chapterTitle: String, paragraph: Int, text: String): Boolean =
+    paragraph == 0 && text.trim().equals(chapterTitle.trim(), ignoreCase = true)
+
+/** [content] in a larger size when [heading]: words stay tappable, only the type grows. */
+@Composable
+private fun ChapterHeading(heading: Boolean, content: @Composable () -> Unit) {
+    if (!heading) return content()
+    val t = MaterialTheme.typography
+    val big = t.bodyLarge.copy(fontSize = t.bodyLarge.fontSize * HEADING_SCALE, lineHeight = t.bodyLarge.lineHeight * HEADING_SCALE)
+    MaterialTheme(typography = t.copy(bodyLarge = big)) { content() }
+}
+
+private const val HEADING_SCALE = 1.4f
 
 /** The break before a chapter: a rule and "Chapter 2 of 12". */
 @Composable

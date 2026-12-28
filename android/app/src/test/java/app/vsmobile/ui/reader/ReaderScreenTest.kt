@@ -147,6 +147,21 @@ class ReaderScreenTest {
         assertEquals(1 to 0, scrolled.last())
     }
 
+    @Test fun aFirstParagraphThatRepeatsTheTitleIsSetLarger() {
+        assertTrue(isHeading("Erstes Kapitel", 0, " Erstes Kapitel "))
+        assertFalse(isHeading("Erstes Kapitel", 1, "Erstes Kapitel"))
+        assertFalse(isHeading("Erstes Kapitel", 0, "Momo wohnte in einer Ruine."))
+        val titled = EpubDoc("Momo", null, listOf(EpubChapter("Erstes Kapitel", listOf("Erstes Kapitel", "Momo wohnte in einer Ruine."))), null)
+        show(ui = ReaderUi.Ready(titled))
+        assertTrue(fontSize("Erstes") > fontSize("Momo") * 1.3f)
+    }
+
+    private fun fontSize(text: String): Float {
+        val out = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        rule.onNodeWithText(text).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action!!(out)
+        return out.first().layoutInput.style.fontSize.value
+    }
+
     @Test fun aWordInALaterChapterIsTappedWithItsChapter() {
         show()
         // "Die grauen Herren kamen." is chapter 2's first paragraph, the book's third: word "Herren" is token 4.
