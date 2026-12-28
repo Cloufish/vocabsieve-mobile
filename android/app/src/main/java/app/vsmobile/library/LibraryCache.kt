@@ -15,11 +15,18 @@ import kotlinx.serialization.json.put
 import java.io.File
 
 /**
- * The last scan's books, kept on disk so the library shows at once on the next start; a fresh scan still runs and
- * replaces it. The cache is tied to the roots it was made from, so another profile's folders never show.
+ * The last scan's books for each set of library folders, kept on disk so the library shows at once on the next start
+ * and on a switch to another profile; a fresh scan still runs and replaces it. Each entry is tied to the roots it was
+ * made from, so another profile's folders never show. Only the [MAX_ENTRIES] most recently written sets are kept.
  */
-class LibraryCache(private val file: File) {
-    fun read(roots: List<String>): List<Book>? = try {
+class LibraryCache(
+    private val dir: File,
+    /** The one file versions before 0.12.9 kept, read when [dir] has nothing for the roots. */
+    private val legacy: File? = null,
+) {
+    fun read(roots: List<String>): List<Book>? = readFile(fileFor(roots), roots) ?: legacy?.let { readFile(it, roots) }
+
+    private fun readFile(file: File, roots: List<String>): List<Book>? = try {
         if (!file.exists()) null else decode(file.readText(), roots)
     } catch (e: Exception) {
         null
@@ -27,17 +34,33 @@ class LibraryCache(private val file: File) {
 
     fun write(roots: List<String>, books: List<Book>) {
         try {
-            file.parentFile?.mkdirs()
+            dir.mkdirs()
+            val file = fileFor(roots)
             val tmp = File(file.path + ".tmp")
             tmp.writeText(encode(roots, books))
             if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+            prune(keep = file)
         } catch (e: Exception) {
             // Best effort: without a cache the next start just scans.
         }
     }
 
+    /** Each set of roots has its own file; the name only has to be stable, [decode] still checks the roots. */
+    private fun fileFor(roots: List<String>): File {
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(roots.joinToString("\n").toByteArray())
+        return File(dir, PREFIX + digest.take(8).joinToString("") { "%02x".format(it) } + ".json")
+    }
+
+    /** Drops the oldest entries past [MAX_ENTRIES]: sets of folders no profile uses any more. */
+    private fun prune(keep: File) {
+        val entries = dir.listFiles { f -> f.name.startsWith(PREFIX) && f.name.endsWith(".json") }?.toList() ?: return
+        entries.filter { it != keep }.sortedByDescending { it.lastModified() }.drop(MAX_ENTRIES - 1).forEach { it.delete() }
+    }
+
     companion object {
         private const val VERSION = 2
+        private const val PREFIX = "roots-"
+        const val MAX_ENTRIES = 8
 
         internal fun encode(roots: List<String>, books: List<Book>): String = buildJsonObject {
             put("v", VERSION)
