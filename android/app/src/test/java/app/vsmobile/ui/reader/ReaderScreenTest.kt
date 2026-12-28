@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -15,7 +16,9 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasTestTag
 import app.vsmobile.epub.EpubChapter
 import app.vsmobile.epub.EpubDoc
+import app.vsmobile.library.Book
 import app.vsmobile.ui.mining.NO_FORVO_WARNING
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -53,6 +56,30 @@ class ReaderScreenTest {
                 onWordTap = { p, t, w -> taps += Triple(p, t, w) }, onSelection = {},
             )
         }
+    }
+
+    @Test fun theScreenStaysOnWhileReadingUntilALongIdle() {
+        var view: android.view.View? = null
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            view = LocalView.current
+            ReaderContent(
+                doc = ReaderUi.Ready(doc), position = ReaderPosition(0, 0, 1), forvoBanner = false,
+                onDismissBanner = {}, onOpenSources = {}, onScrolled = {}, onReachedEnd = {},
+                onChapter = {}, onWordTap = { _, _, _ -> }, onSelection = {},
+            )
+        }
+        rule.mainClock.advanceTimeBy(1_000)
+        assertTrue(view!!.keepScreenOn)
+        rule.mainClock.advanceTimeBy(SCREEN_ON_IDLE_MS + 1_000)
+        assertFalse(view!!.keepScreenOn)
+    }
+
+    @Test fun theTitleIsTheBooksOwnElseTheFileName() {
+        val book = Book("root/momo_v2.epub", "momo_v2", emptyList(), null, epubUri = "content://x/momo_v2.epub")
+        assertEquals("Momo", readerTitle(book, ReaderUi.Ready(doc)))
+        assertEquals("momo_v2", readerTitle(book, ReaderUi.Ready(doc.copy(title = "  "))))
+        assertEquals("momo_v2", readerTitle(book, ReaderUi.Loading))
     }
 
     @Test fun showsTheChapterAndATapLooksTheWordUp() {

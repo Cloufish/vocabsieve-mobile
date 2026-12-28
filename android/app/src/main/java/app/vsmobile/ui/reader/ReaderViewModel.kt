@@ -9,6 +9,7 @@ import app.vsmobile.data.Bookmark
 import app.vsmobile.epub.EpubDoc
 import app.vsmobile.epub.EpubException
 import app.vsmobile.epub.parseEpub
+import java.util.concurrent.atomic.AtomicReference
 import app.vsmobile.epub.readerRequest
 import app.vsmobile.lang.TokenizerMode
 import app.vsmobile.library.Book
@@ -113,8 +114,9 @@ class ReaderViewModel(private val bookId: String, private val deps: ReaderDeps) 
             val b = book.filterNotNull().first()
             val uri = b.epubUri
             if (uri == null) { _doc.value = ReaderUi.Failed("This book has no EPUB file"); return@launch }
-            val doc = try {
-                withContext(deps.io) { parseEpub { deps.open(uri) } }
+            val cached = lastDoc.get()?.takeIf { it.first == uri }?.second
+            val doc = cached ?: try {
+                withContext(deps.io) { parseEpub { deps.open(uri) } }.also { lastDoc.set(uri to it) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: EpubException) {
@@ -246,6 +248,9 @@ class ReaderViewModel(private val bookId: String, private val deps: ReaderDeps) 
     companion object {
         /** The Forvo banner's "dismiss" lasts until the app is closed. */
         internal val bannerDismissed = MutableStateFlow(false)
+        /** The book opened last, parsed, so going back to it from the library is quick. One book: a parsed novel can be large. */
+        private val lastDoc = AtomicReference<Pair<String, EpubDoc>?>(null)
+        internal fun forgetLastDoc() = lastDoc.set(null)
         const val BOOKMARK_TEXT_CHARS = 200
     }
 }

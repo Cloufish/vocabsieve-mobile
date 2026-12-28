@@ -43,12 +43,14 @@ class ReaderViewModelTest {
     private val book = Book("root/Prinz.epub", "Prinz", emptyList(), null, epubUri = "content://x/Prinz.epub")
     private var bytes = sampleEpub()
     private val forvoKey = MutableStateFlow("")
+    private var opens = 0
 
     @Before fun setUp() {
         Dispatchers.setMain(Dispatchers.Unconfined)
         db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).allowMainThreadQueries().build()
         repo = BookStateRepository(db)
         ReaderViewModel.bannerDismissed.value = false
+        ReaderViewModel.forgetLastDoc()
     }
 
     @After fun tearDown() {
@@ -56,6 +58,7 @@ class ReaderViewModelTest {
         db.close()
         Dispatchers.resetMain()
         ReaderViewModel.bannerDismissed.value = false
+        ReaderViewModel.forgetLastDoc()
     }
 
     private suspend fun waitUntil(cond: suspend () -> Boolean) = withTimeout(10_000) { while (!cond()) delay(5) }
@@ -67,7 +70,7 @@ class ReaderViewModelTest {
                 books = MutableStateFlow(listOf(book)),
                 loaded = MutableStateFlow(true),
                 ensureLoaded = {},
-                open = { bytes.inputStream() },
+                open = { opens++; bytes.inputStream() },
                 withCover = { it },
                 bookStates = repo,
                 forvoKey = forvoKey,
@@ -93,6 +96,14 @@ class ReaderViewModelTest {
         // Four paragraphs in chapter 1, one in chapter 2: two of five lie before.
         assertEquals(0.4f, s.speed, 0.001f)
         assertFalse(s.finished)
+    }
+
+    @Test fun openingTheSameBookAgainReadsTheFileOnce() = runBlocking {
+        vm()
+        val first = opens
+        val again = vm()
+        assertTrue(again.doc.value is ReaderUi.Ready)
+        assertEquals(first, opens)
     }
 
     @Test fun reopeningReturnsToTheSavedChapterAndParagraphFindingTheChapterByTitle() = runBlocking {

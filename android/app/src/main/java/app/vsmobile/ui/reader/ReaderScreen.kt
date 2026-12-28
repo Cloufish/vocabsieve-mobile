@@ -27,6 +27,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,6 +37,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -63,6 +65,7 @@ import app.vsmobile.ui.player.CueWords
 import app.vsmobile.ui.player.highlighted
 import app.vsmobile.ui.player.tapDictionaryOf
 import app.vsmobile.ui.theme.ScaledText
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
@@ -200,6 +203,14 @@ internal fun ReaderContent(
     wordStates: Map<String, WordState>? = null,
     ankiLabels: Boolean = true,
 ) {
+    // Reading moves the page rarely, so the screen stays on; after a long while without scrolling it may sleep again.
+    val view = LocalView.current
+    LaunchedEffect(view, position.chapter, position.paragraph) {
+        view.keepScreenOn = true
+        delay(SCREEN_ON_IDLE_MS)
+        view.keepScreenOn = false
+    }
+    DisposableEffect(view) { onDispose { view.keepScreenOn = false } }
     Column(modifier.fillMaxSize()) {
         if (forvoBanner) ForvoBanner(onDismissBanner, onOpenSources)
         when (doc) {
@@ -285,6 +296,13 @@ private fun Chapter(
     }
 }
 
+/** How long the reader keeps the screen on without the page moving. */
+internal const val SCREEN_ON_IDLE_MS = 10 * 60_000L
+
+/** The title the reader shows: the book's own title from the EPUB, else the file's name. */
+internal fun readerTitle(book: app.vsmobile.library.Book, doc: ReaderUi): String =
+    (doc as? ReaderUi.Ready)?.doc?.title?.trim()?.takeIf { it.isNotEmpty() } ?: book.title
+
 /** The app bar's title on the reader screen: the book and chapter; tapping it lists the chapters. */
 @Composable
 fun ReaderBarTitle(vm: ReaderViewModel) {
@@ -293,7 +311,7 @@ fun ReaderBarTitle(vm: ReaderViewModel) {
     val position by vm.position.collectAsStateWithLifecycle()
     val b = book ?: return
     val chapters = (doc as? ReaderUi.Ready)?.doc?.chapters?.map { it.title }.orEmpty()
-    ReaderChapterTitle(b.title, chapters, position.chapter, onPick = { vm.goTo(it) })
+    ReaderChapterTitle(readerTitle(b, doc), chapters, position.chapter, onPick = { vm.goTo(it) })
 }
 
 @Composable

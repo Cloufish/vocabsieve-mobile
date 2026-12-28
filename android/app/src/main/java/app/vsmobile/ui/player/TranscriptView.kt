@@ -240,29 +240,83 @@ internal fun CueWords(
             },
     ) {
         var word = 0
-        tokens.forEachIndexed { tokenIndex, token ->
-            if (token.isWord) {
-                val w = word++
-                val inSelection = selected != null && w in minOf(selected.fromToken, selected.toToken)..maxOf(selected.fromToken, selected.toToken)
-                val state = wordStates?.get(token.text)
-                Text(
-                    token.text,
-                    style = style,
-                    fontWeight = weight,
-                    // On the selection's background the word colours could miss 4.5:1, so a selected word is plain.
-                    color = if (inSelection) onHighlight else wordColor(state, dark, normal),
-                    modifier = Modifier
-                        .testTag("word-$cueIndex-$tokenIndex")
-                        .onGloballyPositioned { rects[w] = Rect(it.positionInParent(), it.size.toSize()) }
-                        .background(if (inSelection) highlight else Color.Transparent)
-                        .semantics {
-                            if (state != null) stateDescription = wordStateLabel(state, ankiLabels)
-                            onClick(label = "Look up") { onWordTap(cueIndex, tokenIndex, token.text); true }
-                        },
-                )
-            } else {
-                Text(token.text, style = style, fontWeight = weight)
+        for (piece in layoutPieces(tokens)) {
+            when (piece) {
+                is LinePiece.Gap -> Text(piece.text, style = style, fontWeight = weight)
+                is LinePiece.Word -> Row {
+                    // The punctuation touching a word moves to the next line with it: no "„" left at a line's end.
+                    if (piece.before.isNotEmpty()) Text(piece.before, style = style, fontWeight = weight)
+                    val tokenIndex = piece.tokenIndex
+                    val token = tokens[tokenIndex]
+                    val w = word++
+                    val inSelection = selected != null && w in minOf(selected.fromToken, selected.toToken)..maxOf(selected.fromToken, selected.toToken)
+                    val state = wordStates?.get(token.text)
+                    Text(
+                        token.text,
+                        style = style,
+                        fontWeight = weight,
+                        // On the selection's background the word colours could miss 4.5:1, so a selected word is plain.
+                        color = if (inSelection) onHighlight else wordColor(state, dark, normal),
+                        modifier = Modifier
+                            .testTag("word-$cueIndex-$tokenIndex")
+                            .onGloballyPositioned {
+                                // In the FlowRow's space, where the taps arrive: the word's place in its group plus the group's.
+                                val group = it.parentLayoutCoordinates?.positionInParent() ?: Offset.Zero
+                                rects[w] = Rect(group + it.positionInParent(), it.size.toSize())
+                            }
+                            .background(if (inSelection) highlight else Color.Transparent)
+                            .semantics {
+                                if (state != null) stateDescription = wordStateLabel(state, ankiLabels)
+                                onClick(label = "Look up") { onWordTap(cueIndex, tokenIndex, token.text); true }
+                            },
+                    )
+                    if (piece.after.isNotEmpty()) Text(piece.after, style = style, fontWeight = weight)
+                }
             }
         }
     }
+}
+
+/** A line laid out for wrapping: words with the punctuation that touches them, and the gaps between, where lines may break. */
+internal sealed interface LinePiece {
+    /** [tokenIndex] is the word's token; [before] and [after] are the punctuation glued to it ("„", "?“,"). */
+    data class Word(val tokenIndex: Int, val before: String, val after: String) : LinePiece
+    data class Gap(val text: String) : LinePiece
+}
+
+/**
+ * [tokens] (as [tokenize] gives them) grouped so a line breaks only at spaces: punctuation before a space goes with the
+ * word before it, punctuation after a space with the word after it. The pieces' texts together are the line's text.
+ */
+internal fun layoutPieces(tokens: List<app.vsmobile.transcript.Token>): List<LinePiece> {
+    val out = ArrayList<LinePiece>()
+    var pending = "" // punctuation waiting for the next word
+    fun glueAfter(s: String): Boolean {
+        val last = out.lastOrNull() as? LinePiece.Word ?: return false
+        out[out.lastIndex] = last.copy(after = last.after + s)
+        return true
+    }
+    for ((i, t) in tokens.withIndex()) {
+        if (t.isWord) {
+            out += LinePiece.Word(i, pending, "")
+            pending = ""
+            continue
+        }
+        val text = t.text
+        val head = text.takeWhile { !it.isWhitespace() }
+        if (head.length == text.length) {
+            // No space: after a word it belongs to that word ("du?"), at the start of the line to the next one ("„Wer").
+            if (pending.isEmpty() && glueAfter(text)) continue
+            pending += text
+            continue
+        }
+        if (pending.isNotEmpty()) { out += LinePiece.Gap(pending); pending = "" }
+        val rest = text.substring(head.length)
+        if (head.isNotEmpty() && !glueAfter(head)) out += LinePiece.Gap(head)
+        val tail = rest.takeLastWhile { !it.isWhitespace() }
+        out += LinePiece.Gap(rest.dropLast(tail.length))
+        pending = tail
+    }
+    if (pending.isNotEmpty()) out += LinePiece.Gap(pending)
+    return out
 }
