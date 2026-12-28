@@ -31,6 +31,17 @@ private fun file(name: String, t: Long = 0) = FakeNode(name, lastModified = t)
 class LibraryScannerTest {
     private fun root(vararg kids: FakeNode) = FakeNode("Audio", kids.toList(), parentUri = "content://tree")
 
+    @Test fun aScanThatIsNoLongerWantedStopsAtTheNextFolder() {
+        val second = dir("Zwei", file("01.mp3"))
+        val third = dir("Drei", file("01.mp3"))
+        var folders = 0
+        // Wanted for the root and the first book folder only, as if the profile switched meanwhile.
+        val books = scanLibrary(listOf(root(dir("Eins", file("01.mp3")), second, third)), keepGoing = { folders++ < 2 })
+        assertEquals(listOf("Eins"), books.map { it.title })
+        assertEquals(0, second.childrenCalls)
+        assertEquals(0, third.childrenCalls)
+    }
+
     @Test fun eachFolderWithMp3sIsABookInNaturalOrder() {
         val books = scanLibrary(listOf(root(dir("Der Marsianer", file("Kapitel 10.mp3"), file("Kapitel 2.mp3")))))
         assertEquals(1, books.size)

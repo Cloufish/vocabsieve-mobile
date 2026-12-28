@@ -86,10 +86,12 @@ class LibraryViewModel(
         // profile switch rescans whenever the new profile's roots differ.
         viewModelScope.launch {
             var first = true
-            // After the first emission the roots changed (a switch, or an add/remove): drop the old books at once.
+            // After the first emission the roots changed (a switch, or an add/remove): drop the old books at once. Each
+            // rescan runs on its own, so a switch takes effect while the previous profile's scan is still running.
             settings.prefs.map { it.libraryRoots }.distinctUntilChanged().collect {
-                repo.rescan(clear = !first)
+                val clear = !first
                 first = false
+                launch { repo.rescan(clear = clear) }
             }
         }
         // Search text and selected books belong to the previous profile's library.

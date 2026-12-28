@@ -33,15 +33,19 @@ private fun coverOf(files: List<FileNode>): FileNode? = coverNames.firstNotNullO
     files.firstOrNull { it.name.equals(wanted, ignoreCase = true) }
 }
 
-/** Each folder that directly contains mp3s is a book, and so is each .epub file. Hidden folders (".x") are never scanned. */
-fun scanLibrary(roots: List<FileNode>): List<Book> {
+/**
+ * Each folder that directly contains mp3s is a book, and so is each .epub file. Hidden folders (".x") are never scanned.
+ * When [keepGoing] turns false the scan stops at the next folder and returns what it has; the caller throws that away.
+ */
+fun scanLibrary(roots: List<FileNode>, keepGoing: () -> Boolean = { true }): List<Book> {
     val books = mutableListOf<Book>()
-    for (root in roots) scanDirectory(root, root.uri, root.name, "", books)
+    for (root in roots) scanDirectory(root, root.uri, root.name, "", books, keepGoing)
     return books.sortedWith(compareBy(naturalOrder) { it.title })
 }
 
 /** Returns the index in [out] of this folder's own book, or -1 if it is no book (or unreadable). */
-private fun scanDirectory(dir: FileNode, rootUri: String, title: String, relPath: String, out: MutableList<Book>): Int {
+private fun scanDirectory(dir: FileNode, rootUri: String, title: String, relPath: String, out: MutableList<Book>, keepGoing: () -> Boolean = { true }): Int {
+    if (!keepGoing()) return -1
     val children = try {
         dir.children()
     } catch (e: Exception) {
@@ -81,7 +85,7 @@ private fun scanDirectory(dir: FileNode, rootUri: String, title: String, relPath
     if (mp3s.isEmpty() && relPath.isNotEmpty() && childBooks.isEmpty()) discBook(children, files, rootUri, title, relPath)?.let { out += it; return out.lastIndex }
     for (sub in children) {
         if (!sub.isDirectory || sub.name.startsWith(".")) continue
-        val idx = scanDirectory(sub, rootUri, sub.name, if (relPath.isEmpty()) sub.name else "$relPath/${sub.name}", out)
+        val idx = scanDirectory(sub, rootUri, sub.name, if (relPath.isEmpty()) sub.name else "$relPath/${sub.name}", out, keepGoing)
         if (idx >= 0) childBooks += idx
     }
     if (relPath.isNotEmpty() && childBooks.size >= 2) {

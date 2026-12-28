@@ -6,10 +6,14 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import app.vsmobile.data.AppDatabase
 import app.vsmobile.data.BookStateRepository
+import app.vsmobile.library.Book
+import app.vsmobile.library.FileNode
+import app.vsmobile.library.LibraryCache
 import app.vsmobile.library.LibraryRepository
 import app.vsmobile.settings.PlayerSettings
 import app.vsmobile.settings.ProfileStore
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -26,6 +30,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -35,7 +41,10 @@ class LibraryViewModelProfileTest {
     /** Cancelled before the database closes, so their flows don't read a closed database and fail a later test. */
     private val vms = mutableListOf<LibraryViewModel>()
 
+    private lateinit var cacheDir: File
+
     @Before fun setUp() {
+        cacheDir = kotlin.io.path.createTempDirectory("library-cache").toFile()
         Dispatchers.setMain(Dispatchers.Unconfined)
         file = File.createTempFile("library", ".preferences_pb").also { it.delete() }
         db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).allowMainThreadQueries().build()
@@ -45,6 +54,7 @@ class LibraryViewModelProfileTest {
         vms.forEach { it.viewModelScope.cancel() }
         db.close()
         file.delete()
+        cacheDir.deleteRecursively()
         Dispatchers.resetMain()
     }
 
@@ -73,6 +83,62 @@ class LibraryViewModelProfileTest {
         waitUntil { vm.query.value == null }
         assertNull(vm.query.value)
         assertEquals(emptySet<String>(), vm.selection.value)
+    }
+
+    /** A folder for [openRoot]: one book folder holding one mp3. [hold] runs before its contents are listed. */
+    private class Root(val id: String, val book: String, val hold: () -> Unit = {}) : FileNode {
+        override val name = id
+        override val uri = "content://$id"
+        override val isDirectory = true
+        override val lastModified = 0L
+        override fun children(): List<FileNode> {
+            hold()
+            return listOf(Leaf(book, "$uri/$book", true) { listOf(Leaf("01.mp3", "$uri/$book/01.mp3", false)) })
+        }
+    }
+
+    private class Leaf(override val name: String, override val uri: String, override val isDirectory: Boolean, val kids: () -> List<FileNode> = { emptyList() }) : FileNode {
+        override val lastModified = 0L
+        override fun children() = kids()
+    }
+
+    @Test fun aSwitchWhileTheOldProfilesScanStillRunsShowsTheNewProfilesBooksAtOnce() = runBlocking {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val ds = PreferenceDataStoreFactory.create(produceFile = { file })
+        val store = ProfileStore(ds)
+        val player = PlayerSettings(ds)
+        store.migrateIfNeeded()
+        player.addRoot("content://german")
+        val fr = store.create("French", "fr")
+        store.switchTo(fr.id)
+        player.addRoot("content://french")
+        store.switchTo("1")
+        val cache = LibraryCache(cacheDir)
+        cache.write(listOf("content://german"), listOf(Book("content://german/Buch", "Buch", emptyList(), null)))
+        cache.write(listOf("content://french"), listOf(Book("content://french/Livre", "Livre", emptyList(), null)))
+        val scanning = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        val roots = mapOf(
+            "content://german" to Root("german", "Buch") { scanning.complete(Unit); release.await(10, TimeUnit.SECONDS) },
+            "content://french" to Root("french", "Livre"),
+        )
+        val repo = LibraryRepository(ctx, player, cache = cache, openRoot = { roots[it] })
+        val vm = LibraryViewModel(repo, player, BookStateRepository(db), store.active.map { it.id }).also { vms += it }
+        try {
+            // German's startup scan shows its cached books, then stays busy in its folder.
+            withTimeout(10_000) { scanning.await() }
+            assertEquals(listOf("Buch"), vm.books.value.map { it.title })
+
+            store.switchTo(fr.id)
+
+            // French's last scan shows while German's scan is still running.
+            waitUntil { vm.books.value.map { it.title } == listOf("Livre") }
+        } finally {
+            release.countDown()
+        }
+        // German's scan ends without showing its books in the French profile, and French's own scan follows.
+        waitUntil { vm.books.value.firstOrNull()?.chapters?.isNotEmpty() == true }
+        assertEquals(listOf("Livre"), vm.books.value.map { it.title })
     }
 
     @Test fun aSwitchClearsTheOldLibraryUntilTheNewScanCompletes() = runBlocking {
