@@ -225,11 +225,25 @@ class LibraryScannerTest {
         assertNull("a single book in a folder is no collection", books.first { it.title == "Der Prozess" }.collection)
     }
 
-    @Test fun anAudiobookFolderWithItsEpubKeepsBothApart() {
+    @Test fun anAudiobookFolderWithItsEpubIsACollectionOfBoth() {
         val books = scanLibrary(listOf(root(dir("Momo", file("01.mp3"), file("Momo.epub")))))
         assertEquals(2, books.size)
         assertEquals("content://tree/Audio/Momo", books.single { !it.isEbook }.id)
         assertEquals("content://tree/Audio/Momo/Momo.epub", books.single { it.isEbook }.id)
+        assertTrue(books.all { it.collection?.name == "Momo" && it.collection?.id == "content://tree/Audio/Momo" })
+    }
+
+    @Test fun anAudiobookWithItsEpubInsideASeriesStaysItsOwnCollection() {
+        val books = scanLibrary(listOf(root(dir("Reihe", dir("Band 1", file("01.mp3"), file("Band 1.epub")), dir("Band 2", file("01.mp3"))))))
+        assertEquals(3, books.size)
+        assertEquals(listOf("Band 1", "Band 1"), books.filter { it.collection?.name == "Band 1" }.map { it.title })
+        // Band 2 alone is no collection: one book under "Reihe" is no series.
+        assertNull(books.single { it.id.endsWith("Band 2") }.collection)
+    }
+
+    @Test fun anAudiobookFolderWithoutEpubsIsNoCollection() {
+        val books = scanLibrary(listOf(root(dir("Momo", file("01.mp3"), file("01.srt")))))
+        assertNull(books.single().collection)
     }
 
     @Test fun severalEpubsInAFolderMakeACollection() {

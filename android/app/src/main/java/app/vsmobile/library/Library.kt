@@ -70,12 +70,14 @@ private fun scanDirectory(dir: FileNode, rootUri: String, title: String, relPath
         own = out.size
         out += Book("$rootUri/$relPath", title, chapters, coverOf(files)?.uri)
     }
-    // Each .epub is an e-book of its own; together with the subfolders' books they make this folder a collection.
+    // Each .epub is an e-book of its own; together with this folder's audiobook and the subfolders' books they make this
+    // folder a collection.
     val childBooks = ArrayList<Int>()
     for (f in files.filter { it.name.endsWith(".epub", ignoreCase = true) }.sortedWith(compareBy(naturalOrder) { it.name })) {
         childBooks += out.size
         out += Book(if (relPath.isEmpty()) "$rootUri/${f.name}" else "$rootUri/$relPath/${f.name}", f.name.dropLast(5), emptyList(), null, epubUri = f.uri)
     }
+    if (own >= 0 && childBooks.isNotEmpty()) childBooks.add(0, own)
     if (mp3s.isEmpty() && relPath.isNotEmpty() && childBooks.isEmpty()) discBook(children, files, rootUri, title, relPath)?.let { out += it; return out.lastIndex }
     for (sub in children) {
         if (!sub.isDirectory || sub.name.startsWith(".")) continue
@@ -85,6 +87,8 @@ private fun scanDirectory(dir: FileNode, rootUri: String, title: String, relPath
     if (relPath.isNotEmpty() && childBooks.size >= 2) {
         val ref = CollectionRef("$rootUri/$relPath", title, coverOf(files)?.uri)
         for (i in childBooks) out[i] = out[i].copy(collection = ref)
+        // The audiobook is in this folder's collection now, not a book the parent folder's collection could take.
+        if (own in childBooks) return -1
     }
     return own
 }
