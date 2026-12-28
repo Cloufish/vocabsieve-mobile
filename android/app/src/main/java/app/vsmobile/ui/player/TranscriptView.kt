@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -179,7 +178,6 @@ private fun nearestWord(rects: Map<Int, Rect>, p: Offset, maxDistance: Float = F
  * One cue's words. A tap on a word reports it; a long press starts a selection that a drag extends over the
  * adjacent words (clamped to this cue), and releasing reports it.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CueWords(
     cue: Cue,
@@ -196,7 +194,7 @@ internal fun CueWords(
 ) {
     val tokens = remember(cue.text, tokenizerMode) { tokenize(cue.text, tokenizerMode) }
     val wordTokenIndices = remember(tokens) { tokens.indices.filter { tokens[it].isWord } }
-    // Word number -> its box inside this FlowRow, filled in as the words are laid out.
+    // Word number -> its box inside this WordFlow, filled in as the words are laid out.
     val rects = remember(cue.text, tokenizerMode) { HashMap<Int, Rect>() }
     val slop = with(LocalDensity.current) { TAP_SLOP.toPx() }
     val highlight = MaterialTheme.colorScheme.primaryContainer
@@ -207,7 +205,7 @@ internal fun CueWords(
     // Not bold for the current line: a weight change would reflow the text under the reader's eyes.
     val weight = FontWeight.Normal
 
-    FlowRow(
+    WordFlow(
         modifier
             .padding(end = 8.dp, top = 8.dp, bottom = 8.dp)
             .testTag("cue-$cueIndex")
@@ -242,7 +240,10 @@ internal fun CueWords(
         var word = 0
         for (piece in layoutPieces(tokens)) {
             when (piece) {
-                is LinePiece.Gap -> Text(piece.text, style = style, fontWeight = weight)
+                // Spaces apart: one at a line's start or end takes no room.
+                is LinePiece.Gap -> for ((run, blank) in gapRuns(piece.text)) {
+                    Text(run, style = style, fontWeight = weight, modifier = if (blank) Modifier.spaceRun() else Modifier)
+                }
                 is LinePiece.Word -> Row {
                     // The punctuation touching a word moves to the next line with it: no "„" left at a line's end.
                     if (piece.before.isNotEmpty()) Text(piece.before, style = style, fontWeight = weight)
@@ -260,7 +261,7 @@ internal fun CueWords(
                         modifier = Modifier
                             .testTag("word-$cueIndex-$tokenIndex")
                             .onGloballyPositioned {
-                                // In the FlowRow's space, where the taps arrive: the word's place in its group plus the group's.
+                                // In the WordFlow's space, where the taps arrive: the word's place in its group plus the group's.
                                 val group = it.parentLayoutCoordinates?.positionInParent() ?: Offset.Zero
                                 rects[w] = Rect(group + it.positionInParent(), it.size.toSize())
                             }

@@ -155,4 +155,9 @@ class EpubTest {
         )
         assertEquals(listOf("Geht auch."), parse(bytes).chapters.single().paragraphs)
     }
+
+    @Test fun theTitleAndAuthorAreReadFromThePackageFileAlone() {
+        assertEquals(EpubInfo("Der kleine Prinz", "Antoine de Saint-Exupéry"), readEpubInfo { sampleEpub().inputStream() })
+        assertNull(readEpubInfo { "plain text".byteInputStream() })
+    }
 }

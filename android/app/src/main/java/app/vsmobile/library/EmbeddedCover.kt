@@ -74,3 +74,12 @@ suspend fun epubCover(context: Context, epubUri: Uri, cacheDir: File, key: Strin
             null
         }
     })
+
+/** The EPUB's own title and author, for searching a cover online; null when the file can't be read. */
+suspend fun epubInfo(context: Context, epubUri: Uri): app.vsmobile.epub.EpubInfo? = withContext(Dispatchers.IO) {
+    try {
+        app.vsmobile.epub.readEpubInfo { context.contentResolver.openInputStream(epubUri) ?: throw java.io.FileNotFoundException(epubUri.toString()) }
+    } catch (e: Exception) {
+        null
+    }
+}

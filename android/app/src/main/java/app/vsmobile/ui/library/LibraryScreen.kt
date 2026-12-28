@@ -81,6 +81,7 @@ import app.vsmobile.library.durationLabel
 import app.vsmobile.library.embeddedCover
 import app.vsmobile.library.epubCover
 import app.vsmobile.library.ebookProgress
+import app.vsmobile.library.epubInfo
 import app.vsmobile.library.onlineCover
 import app.vsmobile.ui.settings.rememberRootPicker
 import app.vsmobile.ui.settings.rootLabel
@@ -568,7 +569,10 @@ internal fun Cover(book: Book, downloadCovers: Boolean, size: androidx.compose.u
                 embeddedCover(context, Uri.parse(ch.mp3Uri), context.cacheDir, book.id)?.let(Uri::fromFile)
             }
             ?: book.epubUri?.let { epubCover(context, Uri.parse(it), context.cacheDir, book.id)?.let(Uri::fromFile) }
-            ?: (if (downloadCovers) onlineCover(book.title, context.cacheDir, book.id, series = book.collection?.name)?.let(Uri::fromFile) else null)
+            ?: (if (downloadCovers) onlineCover(
+                book.title, context.cacheDir, book.id, series = book.collection?.name,
+                ebookInfo = book.epubUri?.let { epub -> { epubInfo(context, Uri.parse(epub)) } },
+            )?.let(Uri::fromFile) else null)
             ?: return@produceState
         value = withContext(Dispatchers.IO) { loadThumbnail(context, uri, targetPx) }
     }

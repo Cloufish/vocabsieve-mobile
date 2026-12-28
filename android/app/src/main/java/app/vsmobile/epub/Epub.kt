@@ -66,6 +66,20 @@ fun readEpubCover(open: () -> InputStream): ByteArray? = try {
     null
 }
 
+/** An e-book's own title and author, as its package file gives them. */
+data class EpubInfo(val title: String?, val author: String?)
+
+/** The title and author, reading only the package file: cheap enough for a library row. Null when it can't be read. */
+fun readEpubInfo(open: () -> InputStream): EpubInfo? = try {
+    val files = open().use { readZip(it) { n -> n == "META-INF/container.xml" || n.endsWith(".opf", ignoreCase = true) } }
+    val opf = packageOf(files).opf
+    EpubInfo(dcText(opf, "title"), dcText(opf, "creator"))
+} catch (e: EpubException) {
+    null
+} catch (e: java.io.IOException) {
+    null
+}
+
 private val FULL_PATH = Regex("""full-path\s*=\s*["']([^"']+)["']""")
 private val ITEM = Regex("""<(?:\w+:)?item\b([^>]*)/?>""", RegexOption.IGNORE_CASE)
 private val ITEMREF = Regex("""<(?:\w+:)?itemref\b([^>]*)/?>""", RegexOption.IGNORE_CASE)
