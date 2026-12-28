@@ -22,6 +22,7 @@ internal const val HARDCOVER_CHOSEN_KEY = "hardcover_chosen"
 internal const val HARDCOVER_PROMPTS_KEY = "hardcover_prompts_done"
 internal const val HARDCOVER_READING_KEY = "hardcover_reading_synced"
 internal const val HARDCOVER_RATINGS_KEY = "hardcover_ratings"
+internal const val HARDCOVER_PROGRESS_KEY = "hardcover_progress_sent"
 
 /** Hardcover: the user's API token (shared by all profiles), the books they picked, and the finished-book prompts handled. */
 class HardcoverSettings(private val dataStore: DataStore<Preferences>) : HardcoverStore {
@@ -30,6 +31,7 @@ class HardcoverSettings(private val dataStore: DataStore<Preferences>) : Hardcov
     private val promptsKey = stringSetPreferencesKey(HARDCOVER_PROMPTS_KEY)
     private val readingKey = stringSetPreferencesKey(HARDCOVER_READING_KEY)
     private val ratingsKey = stringPreferencesKey(HARDCOVER_RATINGS_KEY)
+    private val progressKey = stringPreferencesKey(HARDCOVER_PROGRESS_KEY)
 
     /** Empty when none is set. */
     val token: Flow<String> = dataStore.data.map { it[tokenKey].orEmpty() }.distinctUntilChanged()
@@ -48,7 +50,16 @@ class HardcoverSettings(private val dataStore: DataStore<Preferences>) : Hardcov
             p[chosenKey] = JsonObject(chosenMap(p[chosenKey]) + (bookId to book.toJson())).toString()
             // The book on Currently Reading may have been the wrong one: put the chosen one there next time.
             p[readingKey] = p[readingKey].orEmpty() - bookId
+            p[progressKey] = JsonObject(chosenMap(p[progressKey]) - bookId).toString()
         }
+    }
+
+    /** The whole percent last sent to Hardcover for each started library book. */
+    suspend fun progressSent(): Map<String, Int> =
+        chosenMap(dataStore.data.first()[progressKey]).mapNotNull { (k, v) -> (v as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull()?.let { k to it } }.toMap()
+
+    suspend fun setProgressSent(bookId: String, percent: Int) {
+        dataStore.edit { p -> p[progressKey] = JsonObject(chosenMap(p[progressKey]) + (bookId to kotlinx.serialization.json.JsonPrimitive(percent))).toString() }
     }
 
     /** Library books whose "rate it" prompt was answered or dismissed. */

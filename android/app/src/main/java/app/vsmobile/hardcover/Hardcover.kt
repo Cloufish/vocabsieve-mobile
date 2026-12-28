@@ -72,8 +72,8 @@ interface HardcoverStore {
     suspend fun setRated(bookId: String, rating: Double) {}
 }
 
-/** Where the user finds their API token. */
-const val HARDCOVER_TOKEN_PAGE = "https://hardcover.app/account/api"
+/** Where the user makes an API token: Hardcover's new-token form with the permissions this app uses already ticked. */
+const val HARDCOVER_TOKEN_PAGE = "https://hardcover.app/account/api/keys/new?scope=read:me+read:catalog+read:library+write:library"
 const val STATUS_WANT_TO_READ = 1
 const val STATUS_READING = 2
 const val STATUS_READ = 3
@@ -225,6 +225,51 @@ class Hardcover(
         return rating
     }
 
+    /**
+     * The read in progress of Hardcover book [bookId], with the book's default editions; null unless the book is on the
+     * user's Currently Reading shelf with a read started.
+     */
+    suspend fun readInProgress(bookId: Long, background: Boolean = false): HcRead? {
+        val ed = "id pages audio_seconds reading_format_id"
+        val query = "query { me { user_books(where: {book_id: {_eq: $bookId}}) { id status_id " +
+            "user_book_reads(where: {finished_at: {_is_null: true}}, order_by: {id: desc}, limit: 1) { id progress progress_pages progress_seconds edition { $ed } } " +
+            "book { default_audio_edition { $ed } default_ebook_edition { $ed } default_physical_edition { $ed } } } } }"
+        val me = ask(query, background)["me"] as? JsonArray
+        val entry = ((me?.firstOrNull() as? JsonObject)?.get("user_books") as? JsonArray)?.firstOrNull() as? JsonObject ?: return null
+        if (entry.str("status_id")?.toIntOrNull() != STATUS_READING) return null
+        val read = (entry["user_book_reads"] as? JsonArray)?.firstOrNull() as? JsonObject ?: return null
+        val readId = read.str("id")?.toLongOrNull() ?: return null
+        val book = entry["book"] as? JsonObject
+        val edition = editionOf(read["edition"])
+        val percent = read.str("progress")?.toDoubleOrNull() ?: edition?.let { e ->
+            val seconds = read.str("progress_seconds")?.toIntOrNull()
+            val pages = read.str("progress_pages")?.toIntOrNull()
+            when {
+                seconds != null && (e.audioSeconds ?: 0) > 0 -> seconds * 100.0 / e.audioSeconds!!
+                pages != null && (e.pages ?: 0) > 0 -> pages * 100.0 / e.pages!!
+                else -> null
+            }
+        }
+        return HcRead(
+            readId, percent, edition,
+            audioEdition = editionOf(book?.get("default_audio_edition")),
+            ebookEdition = editionOf(book?.get("default_ebook_edition")),
+            printEdition = editionOf(book?.get("default_physical_edition")),
+        )
+    }
+
+    /**
+     * Records [percent] (0 to 100) on [read], in seconds of an audiobook edition or pages of another. A read without an
+     * edition gets the book's default one for an [audio]book or an e-book. False when no edition has a length to count in.
+     */
+    suspend fun setProgress(read: HcRead, percent: Int, audio: Boolean, background: Boolean = false): Boolean {
+        val fields = progressFields(read, percent, audio) ?: return false
+        val result = ask("mutation { update_user_book_read(id: ${read.readId}, object: {$fields}) { id error } }", background)["update_user_book_read"] as? JsonObject
+            ?: throw HardcoverException("Hardcover didn't save it")
+        result.str("error")?.takeIf { it.isNotBlank() }?.let { throw HardcoverException("Hardcover: $it") }
+        return true
+    }
+
     private suspend fun save(field: String, mutation: String, background: Boolean) {
         val result = ask("mutation { $mutation { id error } }", background)[field] as? JsonObject
             ?: throw HardcoverException("Hardcover didn't save it")
@@ -277,7 +322,12 @@ class Hardcover(
             throw HardcoverException("No connection to Hardcover")
         }
         when (reply.code) {
-            401, 403 -> throw HardcoverException(BAD_TOKEN)
+            401 -> throw HardcoverException(BAD_TOKEN)
+            403 -> {
+                val json = try { Json.parseToJsonElement(reply.body) as? JsonObject } catch (e: Exception) { null }
+                val scope = json?.takeIf { it.str("error") == "insufficient_scope" }?.str("scope")
+                throw HardcoverException(if (scope != null) "The Hardcover token may not do this (it needs $scope): make a new token in Settings \u2192 Hardcover" else BAD_TOKEN)
+            }
             429 -> {
                 busyUntil = now() + BUSY_PAUSE_MS
                 throw HardcoverException(BUSY)
@@ -372,6 +422,52 @@ internal fun hcBookOf(o: JsonObject): HcBook? {
         id, o.str("title") ?: return null, o.str("slug"), o.strings("authors"), o.str("year")?.toIntOrNull(),
         o.str("rating")?.toDoubleOrNull(), o.str("ratings_count")?.toIntOrNull() ?: 0,
     )
+}
+
+/** A Hardcover edition: [audioSeconds] counts an audiobook, [pages] any other. */
+data class HcEdition(val id: Long, val pages: Int?, val audioSeconds: Int?, val formatId: Int?) {
+    val isAudio get() = formatId == FORMAT_AUDIOBOOK
+}
+
+/** A read in progress on Hardcover: how far it is ([percent], null when unknown), its edition and the book's defaults. */
+data class HcRead(
+    val readId: Long,
+    val percent: Double?,
+    val edition: HcEdition?,
+    val audioEdition: HcEdition? = null,
+    val ebookEdition: HcEdition? = null,
+    val printEdition: HcEdition? = null,
+)
+
+const val FORMAT_AUDIOBOOK = 2
+
+private fun editionOf(e: JsonElement?): HcEdition? {
+    val o = e as? JsonObject ?: return null
+    val id = o.str("id")?.toLongOrNull() ?: return null
+    return HcEdition(id, o.str("pages")?.toIntOrNull(), o.str("audio_seconds")?.toIntOrNull(), o.str("reading_format_id")?.toIntOrNull())
+}
+
+/** How many seconds or pages of [edition] [percent] stands for, or null when it has no length in its own unit. */
+private fun position(edition: HcEdition, percent: Int): Pair<String, Int>? {
+    val (field, total) = if (edition.isAudio) "progress_seconds" to edition.audioSeconds else "progress_pages" to edition.pages
+    if (total == null || total <= 0) return null
+    // Rounded up, but short of the end under 100 %: reaching the end finishes the read on Hardcover.
+    val at = Math.ceil(percent * total / 100.0).toInt()
+    return field to if (percent < 100) minOf(at, total - 1) else at
+}
+
+/**
+ * The fields to save on [read] for [percent]: its own edition's unit, else (no edition yet) the book's default edition for
+ * an [audio]book or an e-book, with that edition. The percent goes along, as Hardcover's own SDK does.
+ */
+internal fun progressFields(read: HcRead, percent: Int, audio: Boolean): String? {
+    read.edition?.let { e -> return position(e, percent)?.let { (f, n) -> "$f: $n, progress: $percent" } }
+    val choices = if (audio) listOf(read.audioEdition, read.ebookEdition, read.printEdition) else listOf(read.ebookEdition, read.printEdition, read.audioEdition)
+    for (e in choices.filterNotNull()) {
+        val (f, n) = position(e, percent) ?: continue
+        return "edition_id: ${e.id}, $f: $n, progress: $percent"
+    }
+    return null
 }
 
 private fun JsonObject.str(key: String): String? = (get(key) as? JsonPrimitive)?.contentOrNull

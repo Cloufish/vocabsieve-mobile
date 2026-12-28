@@ -55,14 +55,14 @@ fun HardcoverScreen(
     Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
             "With your Hardcover token, the library shows each book's rating on Hardcover, books you start go on your " +
-                "Currently Reading shelf, and you can rate a book when you finish it.",
+                "Currently Reading shelf with how far you are, and you can rate a book when you finish it.",
             style = MaterialTheme.typography.bodyMedium,
         )
         OutlinedTextField(
             value = token.orEmpty(),
             onValueChange = { token = it; result = null; scope.launch { settings.setToken(it) } },
             label = { Text("Hardcover API token") },
-            supportingText = { Text("Copy it from hardcover.app/account/api") },
+            supportingText = { Text("Get a token opens Hardcover's form with the needed permissions ticked: create the token, then paste it here") },
             singleLine = true,
             visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),

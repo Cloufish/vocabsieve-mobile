@@ -64,7 +64,17 @@ class HardcoverSettingsTest {
         assertEquals(mapOf("a" to 4.5, "b" to 3.0), settings.ratings.first())
     }
 
+    @Test fun theProgressSentToHardcoverIsKeptPerLibraryBookUntilAnotherBookIsChosen() = runTest {
+        settings.setProgressSent("a", 25)
+        settings.setProgressSent("b", 40)
+        settings.setProgressSent("a", 26)
+        assertEquals(mapOf("a" to 26, "b" to 40), settings.progressSent())
+        settings.choose("a", HcBook(5, "Momo"))
+        assertEquals(mapOf("b" to 40), settings.progressSent())
+    }
+
     @Test fun resettingTheSettingsKeepsTheTokenAndTheChosenBooks() = runTest {
+        settings.setProgressSent("c", 12)
         settings.setRated("a", 4.5)
         settings.setToken("eyJabc")
         settings.choose("a", HcBook(5, "Momo"))
@@ -76,5 +86,6 @@ class HardcoverSettingsTest {
         assertEquals(setOf("a"), settings.promptsDone.first())
         assertEquals(setOf("b"), settings.readingSynced.first())
         assertEquals(4.5, settings.rated("a"))
+        assertEquals(mapOf("c" to 12), settings.progressSent())
     }
 }

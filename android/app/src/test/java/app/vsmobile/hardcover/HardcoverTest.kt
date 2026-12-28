@@ -225,6 +225,22 @@ class HardcoverTest {
         }
     }
 
+    @Test fun aTokenMissingAPermissionNamesIt() = runTest {
+        val http = FakeHttp().apply {
+            reply = { HttpReply(403, """{"error":"insufficient_scope","error_description":"no","scope":"write:library"}""") }
+        }
+        try {
+            client(http).username(); fail()
+        } catch (e: HardcoverException) {
+            assertTrue(e.message, e.message!!.contains("write:library"))
+            assertTrue(e.message, e.message!!.contains("new token"))
+        }
+    }
+
+    @Test fun theTokenPageAsksForThePermissionsTheAppUses() {
+        assertEquals("https://hardcover.app/account/api/keys/new?scope=read:me+read:catalog+read:library+write:library", HARDCOVER_TOKEN_PAGE)
+    }
+
     @Test fun anErrorHardcoverReportsIsShown() = runTest {
         val http = FakeHttp().apply { reply = { HttpReply(200, """{"errors":[{"message":"field 'serch' not found in type: 'query_root'"}]}""") } }
         try {

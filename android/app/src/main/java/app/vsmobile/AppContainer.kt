@@ -67,12 +67,17 @@ import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.launch
 import java.io.File
 
 private val Context.settingsDataStore by preferencesDataStore(name = "settings")
 
+/** How often, at most, the progress in started books is sent to Hardcover. */
+private const val HARDCOVER_PROGRESS_EVERY_MS = 5L * 60 * 1000
+
 /** Manual DI: owns app-wide singletons. */
+@OptIn(kotlinx.coroutines.FlowPreview::class)
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
     private val dataStore = appContext.settingsDataStore
@@ -153,6 +158,7 @@ class AppContainer(context: Context) {
         app.vsmobile.hardcover.UrlHardcoverHttp(), token = hardcoverSettings::tokenNow, store = hardcoverSettings, cacheDir = appContext.cacheDir,
     )
     private val readingSync = app.vsmobile.hardcover.ReadingSync(hardcover, done = { hardcoverSettings.readingSynced.first() }, markDone = hardcoverSettings::setReadingSynced)
+    private val progressSync = app.vsmobile.hardcover.ProgressSync(hardcover, sent = hardcoverSettings::progressSent, markSent = hardcoverSettings::setProgressSent)
 
     init {
         // Books started here go on the user's Currently Reading shelf on Hardcover, once each.
@@ -167,6 +173,24 @@ class AppContainer(context: Context) {
                 .conflate()
                 .collect { started ->
                     if (started.isNotEmpty()) readingSync.sync(started.map { it.id to app.vsmobile.hardcover.hardcoverRef(appContext, it) })
+                }
+        }
+        // How far the user is into each started book goes to its read on Hardcover, at most every few minutes.
+        appScope.launch {
+            ready.await()
+            kotlinx.coroutines.flow.combine(hardcoverSettings.token, libraryRepository.books, bookStateRepository.allStates()) { token, books, states ->
+                if (token.isBlank()) emptyList() else books.mapNotNull { b -> states[b.id]?.takeIf { !it.finished }?.let { b to it } }
+            }
+                .sample(HARDCOVER_PROGRESS_EVERY_MS)
+                .collect { started ->
+                    if (started.isEmpty()) return@collect
+                    val items = started.mapNotNull { (book, state) ->
+                        val durations = if (book.isEbook) null else app.vsmobile.library.chapterDurations(appContext, book, appContext.cacheDir)
+                        app.vsmobile.hardcover.progressPercent(book, state, durations)?.let {
+                            app.vsmobile.hardcover.ProgressItem(book.id, app.vsmobile.hardcover.hardcoverRef(appContext, book), it, audio = !book.isEbook)
+                        }
+                    }
+                    progressSync.sync(items)
                 }
         }
     }
