@@ -43,21 +43,19 @@ class ReaderScreenTest {
         null,
     )
 
-    private val taps = mutableListOf<Triple<Int, Int, String>>()
-    private val chapters = mutableListOf<Int>()
+    private val taps = mutableListOf<List<Any>>()
+    private val scrolled = mutableListOf<Pair<Int, Int>>()
     private var reachedEnd = 0
     private var dismissed = 0
     private var sources = 0
 
     private fun show(ui: ReaderUi = ReaderUi.Ready(doc), position: ReaderPosition = ReaderPosition(0, 0, 1), banner: Boolean = false) {
         rule.setContent {
-            var pos by remember { mutableStateOf(position) }
             ReaderContent(
-                doc = ui, position = pos, forvoBanner = banner,
+                doc = ui, position = position, forvoBanner = banner,
                 onDismissBanner = { dismissed++ }, onOpenSources = { sources++ },
-                onScrolled = {}, onReachedEnd = { reachedEnd++ },
-                onChapter = { chapters += it; pos = ReaderPosition(it, 0, pos.jump + 1) },
-                onWordTap = { p, t, w -> taps += Triple(p, t, w) }, onSelection = {},
+                onScrolled = { c, p -> scrolled += c to p }, onReachedEnd = { reachedEnd++ },
+                onWordTap = { c, p, t, w -> taps += listOf(c, p, t, w) }, onSelection = { _, _ -> },
             )
         }
     }
@@ -69,8 +67,8 @@ class ReaderScreenTest {
             view = LocalView.current
             ReaderContent(
                 doc = ReaderUi.Ready(doc), position = ReaderPosition(0, 0, 1), forvoBanner = false,
-                onDismissBanner = {}, onOpenSources = {}, onScrolled = {}, onReachedEnd = {},
-                onChapter = {}, onWordTap = { _, _, _ -> }, onSelection = {},
+                onDismissBanner = {}, onOpenSources = {}, onScrolled = { _, _ -> }, onReachedEnd = {},
+                onWordTap = { _, _, _, _ -> }, onSelection = { _, _ -> },
             )
         }
         rule.mainClock.advanceTimeBy(1_000)
@@ -86,11 +84,12 @@ class ReaderScreenTest {
         assertEquals("momo_v2", readerTitle(book, ReaderUi.Loading))
     }
 
-    @Test fun aStripShowsTheShareReadAndEachChapterEndSaysWhereYouAre() {
+    @Test fun aStripShowsTheShareReadAndEachChapterOpensWithADivider() {
         // Two of three paragraphs lie before chapter 2's first.
         show(position = ReaderPosition(1, 0, 1))
         rule.onNodeWithTag("reader-progress").assertRangeInfoEquals(ProgressBarRangeInfo(2f / 3f, 0f..1f))
-        rule.onNodeWithTag("chapter-count").assertTextEquals("Chapter 2 of 2 \u00B7 66% read")
+        rule.onNodeWithTag("chapter-divider-1").assertIsDisplayed()
+        rule.onNodeWithText("Chapter 2 of 2").assertIsDisplayed()
     }
 
     @Test fun theTextSizeRowStepsByTenPercentWithinTheRange() {
@@ -117,17 +116,43 @@ class ReaderScreenTest {
         show()
         rule.onNodeWithText("Ruine").assertIsDisplayed()
         rule.onNodeWithTag("word-0-6").performClick()
-        assertEquals(listOf(Triple(0, 6, "einer")), taps)
+        assertEquals(listOf(listOf(0, 0, 6, "einer")), taps)
     }
 
-    @Test fun theEndOfAChapterLeadsToTheNextAndTheLastSaysTheEnd() {
-        show()
-        rule.onNodeWithTag("reader-list").performScrollToNode(hasTestTag("next-chapter"))
-        rule.onNodeWithText("Next: Zweites Kapitel").performClick()
+    @Test fun scrollingOnPastAChapterGoesIntoTheNextAndToTheEnd() {
+        val long = EpubDoc(
+            "Lang", null,
+            listOf(
+                EpubChapter("Eins", (1..30).map { "Absatz $it im ersten Kapitel." }),
+                EpubChapter("Zwei", (1..30).map { "Absatz $it im zweiten Kapitel." }),
+            ),
+            null,
+        )
+        show(ui = ReaderUi.Ready(long))
+        rule.onNodeWithTag("reader-list").performScrollToNode(hasTestTag("the-end"))
         rule.waitForIdle()
-        assertEquals(listOf(1), chapters)
         rule.onNodeWithTag("the-end").assertIsDisplayed()
         assertTrue(reachedEnd > 0)
+        assertTrue(scrolled.toString(), scrolled.any { it.first == 1 })
+    }
+
+    @Test fun aShortLastChapterStillOpensAtTheTop() {
+        val long = EpubDoc(
+            "Lang", null,
+            listOf(EpubChapter("Eins", (1..30).map { "Absatz $it im ersten Kapitel." }), EpubChapter("Zwei", listOf("Kurz."))),
+            null,
+        )
+        show(ui = ReaderUi.Ready(long), position = ReaderPosition(1, 0, 1))
+        rule.waitForIdle()
+        assertEquals(1 to 0, scrolled.last())
+    }
+
+    @Test fun aWordInALaterChapterIsTappedWithItsChapter() {
+        show()
+        // "Die grauen Herren kamen." is chapter 2's first paragraph, the book's third: word "Herren" is token 4.
+        rule.onNodeWithTag("reader-list").performScrollToNode(hasTestTag("word-2-4"))
+        rule.onNodeWithTag("word-2-4").performClick()
+        assertEquals(listOf(listOf(1, 0, 4, "Herren")), taps)
     }
 
     @Test fun theForvoBannerOffersSetupAndDismiss() {

@@ -88,7 +88,7 @@ class ReaderViewModelTest {
         val vm = vm()
         assertTrue(vm.doc.value is ReaderUi.Ready)
         assertEquals(ReaderPosition(0, 0, 1), vm.position.value)
-        vm.onScrolled(2)
+        vm.onScrolled(0, 2)
         waitUntil { repo.load(book.id)?.positionMs == 2L }
         val s = repo.load(book.id)!!
         assertEquals(0, s.chapterIndex)
@@ -127,13 +127,9 @@ class ReaderViewModelTest {
         assertTrue(failed.message, failed.message.startsWith("This file isn't a readable EPUB"))
     }
 
-    @Test fun reachingTheEndOfTheLastChapterFinishesTheBook() = runBlocking {
+    @Test fun reachingTheEndOfTheBookFinishesIt() = runBlocking {
         val vm = vm()
-        vm.onReachedEnd() // the end of chapter 1 is not the end of the book
-        delay(100)
         assertTrue(repo.load(book.id)?.finished != true)
-        vm.goTo(1)
-        assertEquals(ReaderPosition(1, 0, 2), vm.position.value)
         vm.onReachedEnd()
         waitUntil { repo.load(book.id)?.finished == true }
     }
@@ -142,7 +138,7 @@ class ReaderViewModelTest {
         val vm = vm()
         val para = "Als ich sechs Jahre alt war, sah ich einmal ein prächtiges Bild."
         val t = tokenize(para).indexOfFirst { it.text == "sechs" }
-        vm.onWordTap(1, t, "sechs")
+        vm.onWordTap(0, 1, t, "sechs")
         waitUntil { vm.mining.value != null }
         val r = vm.mining.value!!.request
         assertEquals(para, r.sentence)
@@ -154,9 +150,22 @@ class ReaderViewModelTest {
         assertNull(vm.mining.value)
     }
 
+    @Test fun scrollingIntoTheNextChapterMovesThePositionAndATapThereUsesThatChapter() = runBlocking {
+        val vm = vm()
+        vm.onScrolled(1, 0)
+        assertEquals(ReaderPosition(1, 0, 1), vm.position.value)
+        waitUntil { repo.load(book.id)?.chapterIndex == 1 }
+        assertEquals("Zweites Kapitel", repo.load(book.id)!!.chapterName)
+        vm.onScrolled(0, 3)
+        vm.onWordTap(1, 0, 0, "Ich")
+        waitUntil { vm.mining.value != null }
+        assertEquals("Ich", vm.mining.value!!.request.selection)
+        assertEquals("Ich habe also die Zeichnung gezeigt & gefragt.", vm.mining.value!!.request.sentence)
+    }
+
     @Test fun aSelectionTakesItsWordsFromTheParagraph() = runBlocking {
         val vm = vm()
-        vm.onSelection(WordSpan(2, 2, 3))
+        vm.onSelection(0, WordSpan(2, 2, 3))
         waitUntil { vm.mining.value != null }
         assertEquals("eine Riesenschlange", vm.mining.value!!.request.selection)
         assertEquals("Es stellte eine Riesenschlange dar.", vm.mining.value!!.request.sentence)
@@ -170,7 +179,7 @@ class ReaderViewModelTest {
         )
         val vm = vm(TapDictionary("ja") { it == "日本語" || it == "日本" })
         val tokens = tokenize("私は日本語を勉強します。", TokenizerMode.CJK)
-        vm.onWordTap(0, tokens.indexOfFirst { it.text == "日" }, "日", TokenizerMode.CJK)
+        vm.onWordTap(0, 0, tokens.indexOfFirst { it.text == "日" }, "日", TokenizerMode.CJK)
         waitUntil { vm.mining.value != null }
         assertEquals("日本語", vm.mining.value!!.request.selection)
         assertEquals(2, vm.mining.value!!.request.selectionStart)
@@ -178,7 +187,7 @@ class ReaderViewModelTest {
 
     @Test fun bookmarksSaveTheParagraphAndOpenThere() = runBlocking {
         val vm = vm()
-        vm.onScrolled(2)
+        vm.onScrolled(0, 2)
         vm.addBookmark()
         waitUntil { repo.bookmarks(book.id).first().isNotEmpty() }
         val b = repo.bookmarks(book.id).first().single()

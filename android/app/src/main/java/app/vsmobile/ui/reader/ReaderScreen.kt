@@ -17,13 +17,13 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -151,9 +151,8 @@ fun ReaderScreen(
                 onOpenSources = onOpenSources,
                 onScrolled = vm::onScrolled,
                 onReachedEnd = vm::onReachedEnd,
-                onChapter = { vm.goTo(it) },
-                onWordTap = { p, t, w -> vm.onWordTap(p, t, w, tokenizerMode) },
-                onSelection = { vm.onSelection(it, tokenizerMode) },
+                onWordTap = { c, p, t, w -> vm.onWordTap(c, p, t, w, tokenizerMode) },
+                onSelection = { c, span -> vm.onSelection(c, span, tokenizerMode) },
                 tokenizerMode = tokenizerMode,
                 wordStates = wordColours?.states,
                 ankiLabels = wordColours?.anki ?: true,
@@ -190,7 +189,7 @@ fun ReaderScreen(
 /** Under a bookmark in an e-book: "Chapter 3 · paragraph 12". */
 internal fun bookmarkSubtitle(chapterName: String, paragraph: Int): String = "$chapterName \u00B7 paragraph ${paragraph + 1}"
 
-/** The reader's page: the Forvo banner, then the open chapter as one scrolling column of tappable paragraphs. */
+/** The reader's page: the Forvo banner, then the whole book as one scrolling column of tappable paragraphs. */
 @Composable
 internal fun ReaderContent(
     doc: ReaderUi,
@@ -198,11 +197,10 @@ internal fun ReaderContent(
     forvoBanner: Boolean,
     onDismissBanner: () -> Unit,
     onOpenSources: () -> Unit,
-    onScrolled: (Int) -> Unit,
+    onScrolled: (chapter: Int, paragraph: Int) -> Unit,
     onReachedEnd: () -> Unit,
-    onChapter: (Int) -> Unit,
-    onWordTap: (paragraph: Int, tokenIndex: Int, word: String) -> Unit,
-    onSelection: (WordSpan) -> Unit,
+    onWordTap: (chapter: Int, paragraph: Int, tokenIndex: Int, word: String) -> Unit,
+    onSelection: (chapter: Int, WordSpan) -> Unit,
     modifier: Modifier = Modifier,
     tokenizerMode: TokenizerMode = TokenizerMode.SPACED,
     wordStates: Map<String, WordState>? = null,
@@ -223,8 +221,8 @@ internal fun ReaderContent(
             is ReaderUi.Failed -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(doc.message, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(24.dp).testTag("reader-error"))
             }
-            is ReaderUi.Ready -> Chapter(
-                doc.doc, position, onScrolled, onReachedEnd, onChapter, onWordTap, onSelection, tokenizerMode, wordStates, ankiLabels,
+            is ReaderUi.Ready -> Book(
+                doc.doc, position, onScrolled, onReachedEnd, onWordTap, onSelection, tokenizerMode, wordStates, ankiLabels,
             )
         }
     }
@@ -243,37 +241,40 @@ private fun ForvoBanner(onDismiss: () -> Unit, onOpenSources: () -> Unit) {
     }
 }
 
+/**
+ * The whole book as one scrolling list: reading on past a chapter's end goes straight into the next, with a divider
+ * between them. The first paragraph on screen is the position, so the app bar's chapter follows the scrolling.
+ */
 @Composable
-private fun Chapter(
+private fun Book(
     doc: EpubDoc,
     position: ReaderPosition,
-    onScrolled: (Int) -> Unit,
+    onScrolled: (chapter: Int, paragraph: Int) -> Unit,
     onReachedEnd: () -> Unit,
-    onChapter: (Int) -> Unit,
-    onWordTap: (paragraph: Int, tokenIndex: Int, word: String) -> Unit,
-    onSelection: (WordSpan) -> Unit,
+    onWordTap: (chapter: Int, paragraph: Int, tokenIndex: Int, word: String) -> Unit,
+    onSelection: (chapter: Int, WordSpan) -> Unit,
     tokenizerMode: TokenizerMode,
     wordStates: Map<String, WordState>?,
     ankiLabels: Boolean,
 ) {
-    val chapter = doc.chapters[position.chapter]
-    // A fresh list per chapter, opening at the saved paragraph: the old chapter's scroll offset never leaks in.
-    val listState = remember(position.chapter) { LazyListState(position.paragraph) }
+    val items = remember(doc) { BookItems(doc) }
+    val listState = remember(items) { LazyListState(items.indexOf(position.chapter, position.paragraph)) }
+    // Selections are kept by paragraph number through the book, so a span never shows in another chapter's paragraph.
     var selected by remember { mutableStateOf<WordSpan?>(null) }
-    val isLast = position.chapter == doc.chapters.lastIndex
     // The book opened, or a chapter, bookmark or Find result was picked: go there.
     LaunchedEffect(position.jump) {
-        if (position.jump > 0) listState.scrollToItem(position.paragraph)
+        if (position.jump > 0) listState.scrollToItem(items.indexOf(position.chapter, position.paragraph))
     }
-    LaunchedEffect(listState) {
+    LaunchedEffect(listState, items) {
         snapshotFlow { listState.firstVisibleItemIndex }.distinctUntilChanged().collect { i ->
-            onScrolled(i.coerceAtMost(chapter.paragraphs.lastIndex))
+            val (c, p) = items.positionAt(i)
+            onScrolled(c, p)
         }
     }
-    LaunchedEffect(listState, isLast) {
-        if (isLast) snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index }
+    LaunchedEffect(listState, items) {
+        snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index }
             .distinctUntilChanged()
-            .collect { last -> if (last != null && last >= chapter.paragraphs.lastIndex) onReachedEnd() }
+            .collect { last -> if (last != null && last >= items.lastParagraphItem) onReachedEnd() }
     }
     val read = readFraction(doc, position.chapter, position.paragraph)
     LinearProgressIndicator(
@@ -283,39 +284,48 @@ private fun Chapter(
         gapSize = 0.dp,
     )
     LazyColumn(Modifier.fillMaxSize().testTag("reader-list"), state = listState) {
-        itemsIndexed(chapter.paragraphs, key = { i, _ -> "${position.chapter}:$i" }) { i, text ->
-            CueWords(
-                cue = Cue(0, 0, text, false), cueIndex = i, current = false,
-                selected = selected?.takeIf { it.cueIndex == i },
-                onSelected = { selected = it },
-                onWordTap = onWordTap, onSelection = onSelection,
-                tokenizerMode = tokenizerMode, wordStates = wordStates, ankiLabels = ankiLabels,
-                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp),
-            )
-        }
-        item(key = "end") {
-            Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    chapterCount(position.chapter, doc.chapters.size, read),
-                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.outline,
-                    modifier = Modifier.padding(bottom = 12.dp).testTag("chapter-count"),
+        doc.chapters.forEachIndexed { c, chapter ->
+            if (c > 0) item(key = "d:$c", contentType = "divider") { ChapterDivider(c, doc.chapters.size) }
+            itemsIndexed(chapter.paragraphs, key = { i, _ -> "$c:$i" }, contentType = { _, _ -> "paragraph" }) { i, text ->
+                val n = items.bookParagraph(c, i)
+                CueWords(
+                    cue = Cue(0, 0, text, false), cueIndex = n, current = false,
+                    selected = selected?.takeIf { it.cueIndex == n },
+                    onSelected = { selected = it },
+                    onWordTap = { _, t, w -> onWordTap(c, i, t, w) },
+                    onSelection = { span -> onSelection(c, span.copy(cueIndex = i)) },
+                    tokenizerMode = tokenizerMode, wordStates = wordStates, ankiLabels = ankiLabels,
+                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp),
                 )
-                if (isLast) {
-                    Text("The end", style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("the-end"))
-                } else {
-                    val next = doc.chapters[position.chapter + 1].title
-                    OutlinedButton(onClick = { onChapter(position.chapter + 1) }, modifier = Modifier.testTag("next-chapter")) {
-                        Text("Next: $next", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
+            }
+        }
+        // A screen tall, so even a short last chapter can scroll up to the top when picked.
+        item(key = "end") {
+            Box(Modifier.fillMaxWidth().fillParentMaxHeight().padding(24.dp), contentAlignment = Alignment.Center) {
+                Text("The end", style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("the-end"))
             }
         }
     }
 }
 
-/** "Chapter 2 of 12 · 15% read": where the reader is, under each chapter's end. */
-internal fun chapterCount(chapter: Int, chapters: Int, read: Float): String =
-    "Chapter ${chapter + 1} of $chapters \u00B7 ${(read * 100).toInt()}% read"
+/** The break before a chapter: a rule and "Chapter 2 of 12". */
+@Composable
+private fun ChapterDivider(chapter: Int, chapters: Int) {
+    Column(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 32.dp, bottom = 16.dp).testTag("chapter-divider-$chapter"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        HorizontalDivider(Modifier.fillMaxWidth(0.4f))
+        Text(
+            chapterCount(chapter, chapters),
+            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.outline,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+    }
+}
+
+/** "Chapter 2 of 12". */
+internal fun chapterCount(chapter: Int, chapters: Int): String = "Chapter ${chapter + 1} of $chapters"
 
 /** How long the reader keeps the screen on without the page moving. */
 internal const val SCREEN_ON_IDLE_MS = 10 * 60_000L

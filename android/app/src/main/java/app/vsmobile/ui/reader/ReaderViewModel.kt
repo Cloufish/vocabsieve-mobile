@@ -146,16 +146,15 @@ class ReaderViewModel(private val bookId: String, private val deps: ReaderDeps) 
         deps.bookStates.savePosition(bookId, chapter, doc.chapters[chapter].title, paragraph.toLong(), readFraction(doc, chapter, paragraph))
     }
 
-    /** The first paragraph on screen, as the reader scrolls. */
-    fun onScrolled(paragraph: Int) {
+    /** The first paragraph on screen, as the reader scrolls through the book. */
+    fun onScrolled(chapter: Int, paragraph: Int) {
         val p = _position.value
-        if (p.paragraph != paragraph) _position.value = p.copy(paragraph = paragraph)
+        if (p.chapter != chapter || p.paragraph != paragraph) _position.value = p.copy(chapter = chapter, paragraph = paragraph)
     }
 
-    /** The last chapter's last paragraph came on screen: the book is finished. */
+    /** The book's last paragraph came on screen: the book is finished. */
     fun onReachedEnd() {
         val doc = readyDoc ?: return
-        if (_position.value.chapter != doc.chapters.lastIndex) return
         viewModelScope.launch {
             if (deps.bookStates.load(bookId)?.finished == true) return@launch
             deps.bookStates.markFinished(bookId, true, doc.chapters.first().title)
@@ -196,12 +195,11 @@ class ReaderViewModel(private val bookId: String, private val deps: ReaderDeps) 
     }
 
     /**
-     * A tap on a word of paragraph [paragraphIndex]; [tokenIndex] counts all its tokens as [tokenize] in [mode] gives
+     * A tap on a word of [paragraphIndex] in [chapter]; [tokenIndex] counts all its tokens as [tokenize] in [mode] gives
      * them. In CJK mode the longest dictionary match from the tapped character is selected, as in the player.
      */
-    fun onWordTap(paragraphIndex: Int, tokenIndex: Int, word: String, mode: TokenizerMode = TokenizerMode.SPACED) {
-        val para = paragraphText(paragraphIndex) ?: return
-        val chapter = _position.value.chapter
+    fun onWordTap(chapter: Int, paragraphIndex: Int, tokenIndex: Int, word: String, mode: TokenizerMode = TokenizerMode.SPACED) {
+        val para = paragraphText(chapter, paragraphIndex) ?: return
         val tokens = tokenize(para, mode)
         val wordNo = tokens.take(tokenIndex).count { it.isWord }
         viewModelScope.launch {
@@ -210,10 +208,9 @@ class ReaderViewModel(private val bookId: String, private val deps: ReaderDeps) 
         }
     }
 
-    /** A long-press selection of adjacent words; [WordSpan.cueIndex] is the paragraph. */
-    fun onSelection(span: WordSpan, mode: TokenizerMode = TokenizerMode.SPACED) {
-        val para = paragraphText(span.cueIndex) ?: return
-        val chapter = _position.value.chapter
+    /** A long-press selection of adjacent words in [chapter]; [WordSpan.cueIndex] is the paragraph. */
+    fun onSelection(chapter: Int, span: WordSpan, mode: TokenizerMode = TokenizerMode.SPACED) {
+        val para = paragraphText(chapter, span.cueIndex) ?: return
         viewModelScope.launch { open { b -> readerRequest(b, chapter, para, span.fromToken, span.toToken, mode) } }
     }
 
@@ -227,8 +224,8 @@ class ReaderViewModel(private val bookId: String, private val deps: ReaderDeps) 
             null to null
         }
 
-    private fun paragraphText(index: Int): String? =
-        readyDoc?.chapters?.getOrNull(_position.value.chapter)?.paragraphs?.getOrNull(index)
+    private fun paragraphText(chapter: Int, index: Int): String? =
+        readyDoc?.chapters?.getOrNull(chapter)?.paragraphs?.getOrNull(index)
 
     private suspend fun open(request: (Book) -> MiningRequest?) {
         val b = book.value ?: return
