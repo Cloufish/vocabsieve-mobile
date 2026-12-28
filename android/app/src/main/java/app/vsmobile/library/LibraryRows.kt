@@ -49,6 +49,8 @@ fun libraryRows(
     matching: List<BookCollection> = emptyList(),
     /** True when [shown] is already in the order to keep (most recently listened first), favourites included. */
     keepOrder: Boolean = false,
+    /** Every book's collections: a grouped row shows its whole collection (counts, finished) even where [shown] has only some of its books. */
+    whole: List<BookCollection> = emptyList(),
 ): List<LibraryRow> {
     val rows = ArrayList<LibraryRow>()
     val seen = HashSet<String>()
@@ -62,7 +64,8 @@ fun libraryRows(
         return rows
     }
     for (b in favs) add(LibraryRow.BookItem(b, true, b.collection != null))
-    val colls = collectionsOf(shown)
+    val wholeById = whole.associateBy { it.id }
+    val colls = collectionsOf(shown).map { wholeById[it.id] ?: it }
     // Single books and collections interleave in natural order of title / name.
     data class Entry(val sortKey: String, val row: LibraryRow)
     val entries = ArrayList<Entry>()

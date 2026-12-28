@@ -323,4 +323,12 @@ class LibraryScreenTest {
         rule.onNodeWithText("Momo").performClick()
         assertEquals(listOf(ebook.id), opened)
     }
+
+    @Test fun theNewTabGroupsCollectionsAndCountsTheWholeCollection() {
+        show(started = listOf(panem[0]), tab = LibraryTab.NEW)
+        rule.onNodeWithText("Die Tribute von Panem").assertIsDisplayed()
+        rule.onNodeWithText("3 books").assertIsDisplayed()
+        rule.onAllNodesWithText("Band 2").assertCountEquals(0)
+        rule.onNodeWithText("Solo Buch").assertIsDisplayed()
+    }
 }

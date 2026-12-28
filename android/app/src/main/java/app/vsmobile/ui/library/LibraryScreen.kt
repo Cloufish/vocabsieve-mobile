@@ -125,12 +125,14 @@ fun LibraryScreen(
     val searched = remember(books, query) { searchBooks(books, query) }
     val shown = remember(searched, states, tab) { filterBooks(searched, states, tab) }
     val counts = remember(searched, states) { LibraryTab.entries.associateWith { filterBooks(searched, states, it).size } }
-    val grouped = tab == LibraryTab.ALL && query.isNullOrBlank()
+    // New books group into their collections as on All (a series, or an audiobook with its e-book); Started and Finished
+    // list single books by recency.
+    val grouped = (tab == LibraryTab.ALL || tab == LibraryTab.NEW) && query.isNullOrBlank()
     // From all books' collections, never from the search result: their counts and covers must not change with the query.
     val matching = remember(allCollections, query, tab) {
         if (tab == LibraryTab.ALL) searchCollections(allCollections, query) else emptyList()
     }
-    val rows = remember(shown, favourites, grouped, matching, tab) { libraryRows(shown, favourites, grouped, matching, keepOrder = tab.byRecency && !grouped) }
+    val rows = remember(shown, favourites, grouped, matching, tab, allCollections) { libraryRows(shown, favourites, grouped, matching, keepOrder = tab.byRecency && !grouped, whole = allCollections) }
     val entries = remember(rows) { withHeadings(rows) }
     val openBooks = remember(open, favourites) { open?.let { collectionBooks(it, favourites) } }
     val selecting = selection.isNotEmpty()
