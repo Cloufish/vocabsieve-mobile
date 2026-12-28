@@ -156,6 +156,15 @@ class EpubTest {
         assertEquals(listOf("Geht auch."), parse(bytes).chapters.single().paragraphs)
     }
 
+    @Test fun anEpubsIsbnsAreReadFromItsIdentifiers() {
+        val opf = """<package xmlns="http://www.idpf.org/2007/opf" version="2.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:opf="http://www.idpf.org/2007/opf">
+            <dc:title>1984</dc:title><dc:identifier id="uid">urn:uuid:0b1c2d3e-0000-4000-8000-000000000001</dc:identifier>
+            <dc:identifier opf:scheme="ISBN">978-0-451-52493-5</dc:identifier><dc:identifier>urn:isbn:0306406152</dc:identifier>
+            <dc:identifier opf:scheme="ISBN">9780451524935</dc:identifier></metadata><manifest/><spine/></package>"""
+        val epub = zipOf("META-INF/container.xml" to CONTAINER, "OEBPS/content.opf" to opf)
+        assertEquals(listOf("9780451524935", "9780306406157"), readEpubInfo { epub.inputStream() }?.isbns)
+    }
+
     @Test fun theTitleAndAuthorAreReadFromThePackageFileAlone() {
         assertEquals(EpubInfo("Der kleine Prinz", "Antoine de Saint-Exupéry"), readEpubInfo { sampleEpub().inputStream() })
         assertNull(readEpubInfo { "plain text".byteInputStream() })

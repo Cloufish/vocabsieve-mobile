@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -73,7 +74,13 @@ import app.vsmobile.library.LibraryRow
 import app.vsmobile.library.collectionBooks
 import app.vsmobile.library.collectionsOf
 import app.vsmobile.library.libraryRows
+import app.vsmobile.hardcover.Hardcover
+import app.vsmobile.hardcover.HcBook
+import app.vsmobile.hardcover.hardcoverRef
+import app.vsmobile.hardcover.scoreLabel
 import app.vsmobile.library.Book
+import app.vsmobile.ui.hardcover.HardcoverRateDialog
+import app.vsmobile.ui.hardcover.starsText
 import app.vsmobile.library.TranscriptStatus
 import app.vsmobile.library.bookProgress
 import app.vsmobile.library.chapterDurations
@@ -106,6 +113,10 @@ fun LibraryScreen(
     dailyGoalMinutes: Int = 0,
     /** Opens the list of cards added; null hides the button. */
     onOpenCards: (() -> Unit)? = null,
+    /** Hardcover with the user's token; null hides its ratings and the Rate action. */
+    hardcover: Hardcover? = null,
+    /** The user's rating of each library book they rated. */
+    hardcoverRatings: Map<String, Double> = emptyMap(),
     today: Long = java.time.LocalDate.now().toEpochDay(),
     modifier: Modifier = Modifier,
 ) {
@@ -138,6 +149,10 @@ fun LibraryScreen(
     val entries = remember(rows) { withHeadings(rows) }
     val openBooks = remember(open, favourites) { open?.let { collectionBooks(it, favourites) } }
     val selecting = selection.isNotEmpty()
+    val context = LocalContext.current
+    // The book being rated on Hardcover.
+    var rateBook by remember { mutableStateOf<Book?>(null) }
+    val selectedBook = remember(selection, books) { selection.singleOrNull()?.let { id -> books.firstOrNull { it.id == id } } }
     // Back leaves selection first, then the search, then the open collection.
     BackHandler(enabled = selecting || query != null || open != null) {
         when {
@@ -181,6 +196,7 @@ fun LibraryScreen(
                 onMarkUnfinished = { viewModel.markSelected(false) },
                 onFavourite = { viewModel.favouriteSelected(true) },
                 onUnfavourite = { viewModel.favouriteSelected(false) },
+                onRate = if (hardcover != null && selectedBook != null) { { rateBook = selectedBook } } else null,
             )
         }
         // Above the tabs, and above an open collection too.
@@ -247,6 +263,7 @@ fun LibraryScreen(
                                 onClick = { if (selecting) viewModel.toggleSelection(id) else onOpenBook(book) },
                                 onLongClick = { viewModel.toggleSelection(id) },
                                 onStar = { viewModel.setFavourite(id, !isFavourite) },
+                                hardcover = hardcover,
                             )
                             HorizontalDivider(Modifier.padding(start = 112.dp))
                         }
@@ -302,6 +319,10 @@ fun LibraryScreen(
                                         onClick = { if (selecting) viewModel.toggleSelection(id) else onOpenBook(row.book) },
                                         onLongClick = { viewModel.toggleSelection(id) },
                                         onStar = { viewModel.setFavourite(id, !row.favourite) },
+                                        hardcover = hardcover,
+                                        ratingMark = hardcover != null && tab == LibraryTab.FINISHED && states[id]?.finished == true,
+                                        myRating = hardcoverRatings[id],
+                                        onRate = { rateBook = row.book },
                                     )
                                     HorizontalDivider(Modifier.padding(start = 112.dp))
                                 }
@@ -323,6 +344,14 @@ fun LibraryScreen(
                 }
             }
         }
+    }
+    val rating = rateBook
+    if (rating != null && hardcover != null) {
+        HardcoverRateDialog(
+            hardcover, rating.id, hardcoverRef(context, rating),
+            onDismiss = { rateBook = null; viewModel.clearSelection() },
+            onSaved = onMessage,
+        )
     }
 }
 
@@ -373,6 +402,8 @@ private fun SelectionBar(
     onMarkUnfinished: () -> Unit,
     onFavourite: () -> Unit,
     onUnfavourite: () -> Unit,
+    /** Rates the one selected book on Hardcover; null hides the action. */
+    onRate: (() -> Unit)? = null,
 ) {
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -386,6 +417,7 @@ private fun SelectionBar(
             TextButton(onClick = onMarkUnfinished) { Text("Mark unfinished") }
             TextButton(onClick = onFavourite) { Text("Add to favourites") }
             TextButton(onClick = onUnfavourite) { Text("Remove from favourites") }
+            if (onRate != null) TextButton(onClick = onRate) { Text("Rate on Hardcover") }
         }
     }
     HorizontalDivider()
@@ -467,9 +499,22 @@ private fun BookRow(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onStar: () -> Unit,
+    /** Shows the book's rating on Hardcover when set. */
+    hardcover: Hardcover? = null,
+    /** Says whether the user rated this (finished) book, and offers to when not. */
+    ratingMark: Boolean = false,
+    myRating: Double? = null,
+    onRate: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val finished = state?.finished == true
+    val score by produceState<HcBook?>(null, book.id, hardcover) {
+        value = hardcover?.bookFor(book.id, hardcoverRef(context, book), background = true)
+    }
+    // NOT_CHECKED until the user's rating is known: no mark flickers in before a rating given on Hardcover is found.
+    val rated by produceState<Double?>(myRating ?: NOT_CHECKED, book.id, hardcover, myRating, ratingMark) {
+        value = myRating ?: if (ratingMark && hardcover != null) hardcover.checkRated(book.id, hardcoverRef(context, book)) else null
+    }
     val durations by produceState<List<Long>?>(null, book.id, book.chapters) {
         value = chapterDurations(context, book, context.cacheDir)
     }
@@ -508,6 +553,33 @@ private fun BookRow(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                score?.let(::scoreLabel)?.let { label ->
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 8.dp).testTag("hardcover-score")
+                            .semantics { contentDescription = "${label.removePrefix("\u2605 ")} on Hardcover" },
+                    )
+                }
+            }
+            if (ratingMark && rated != NOT_CHECKED) {
+                val r = rated
+                if (r != null) {
+                    Text(
+                        "Your rating: ${starsText(r)} \u2605",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    AssistChip(
+                        onClick = onRate,
+                        enabled = !selecting,
+                        label = { Text("Not rated yet") },
+                        leadingIcon = { Icon(painterResource(R.drawable.ic_star_outline), contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        modifier = Modifier.testTag("not-rated"),
+                    )
+                }
             }
             Spacer(Modifier.weight(1f, fill = false).height(8.dp))
             Text(
@@ -607,3 +679,6 @@ internal fun collectionLine(books: Int, finished: Int): String = when {
     finished > 0 -> "$books books · $finished finished"
     else -> "$books books"
 }
+
+/** A book row's rating while it isn't known yet whether the user rated the book. */
+private const val NOT_CHECKED = -1.0

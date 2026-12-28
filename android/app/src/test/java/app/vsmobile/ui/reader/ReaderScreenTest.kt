@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import app.vsmobile.epub.EpubChapter
 import app.vsmobile.epub.EpubDoc
 import app.vsmobile.library.Book
@@ -48,14 +49,16 @@ class ReaderScreenTest {
     private var reachedEnd = 0
     private var dismissed = 0
     private var sources = 0
+    private var rates = 0
 
-    private fun show(ui: ReaderUi = ReaderUi.Ready(doc), position: ReaderPosition = ReaderPosition(0, 0, 1), banner: Boolean = false) {
+    private fun show(ui: ReaderUi = ReaderUi.Ready(doc), position: ReaderPosition = ReaderPosition(0, 0, 1), banner: Boolean = false, rate: Boolean = false) {
         rule.setContent {
             ReaderContent(
                 doc = ui, position = position, forvoBanner = banner,
                 onDismissBanner = { dismissed++ }, onOpenSources = { sources++ },
                 onScrolled = { c, p -> scrolled += c to p }, onReachedEnd = { reachedEnd++ },
                 onWordTap = { c, p, t, w -> taps += listOf(c, p, t, w) }, onSelection = { _, _ -> },
+                onRate = if (rate) { { rates++ } } else null,
             )
         }
     }
@@ -134,6 +137,19 @@ class ReaderScreenTest {
         rule.onNodeWithTag("the-end").assertIsDisplayed()
         assertTrue(reachedEnd > 0)
         assertTrue(scrolled.toString(), scrolled.any { it.first == 1 })
+    }
+
+    @Test fun theEndOffersToRateTheBookOnHardcover() {
+        show(rate = true)
+        rule.onNodeWithTag("reader-list").performScrollToNode(hasText("Rate on Hardcover"))
+        rule.onNodeWithText("Rate on Hardcover").performClick()
+        assertEquals(1, rates)
+    }
+
+    @Test fun withoutHardcoverTheEndOffersNoRating() {
+        show()
+        rule.onNodeWithTag("reader-list").performScrollToNode(hasTestTag("the-end"))
+        rule.onNodeWithText("Rate on Hardcover").assertDoesNotExist()
     }
 
     @Test fun aShortLastChapterStillOpensAtTheTop() {

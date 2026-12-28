@@ -119,6 +119,7 @@ fun AppNav(container: AppContainer) {
     val readerSheets = remember(readerVm) { ReaderSheets() }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val hardcoverToken by container.hardcoverSettings.token.collectAsStateWithLifecycle("")
     val ankiStatus by container.statusMonitor.status.collectAsStateWithLifecycle()
     val profiles by container.profileStore.profiles.collectAsStateWithLifecycle(emptyList())
     val activeProfile by container.profileStore.active.collectAsStateWithLifecycle(null)
@@ -198,6 +199,7 @@ fun AppNav(container: AppContainer) {
                             "settings/sources" -> "Sources"
                             "settings/processing" -> "Processing"
                             "settings/local" -> "Local resources"
+                            "settings/hardcover" -> "Hardcover"
                             "settings/profiles" -> "Profiles"
                             "status" -> "Anki status"
                             "cards" -> "Cards added"
@@ -220,6 +222,7 @@ fun AppNav(container: AppContainer) {
                             playerSheets, playerVm.pauseEachLine.collectAsStateWithLifecycle().value, playerVm::togglePauseEachLine,
                             showTranscript = showTranscript,
                             onToggleTranscript = { scope.launch { container.playerSettings.setShowTranscript(!showTranscript) } },
+                            canRate = hardcoverToken.isNotBlank(),
                         )
                     }
                     if (readerVm != null) {
@@ -228,6 +231,7 @@ fun AppNav(container: AppContainer) {
                             readerSheets, onAddBookmark = { readerVm.addBookmark(); showMessage("Bookmark added") },
                             textScale = textScale,
                             onTextScale = { scope.launch { container.interfaceSettings.setTextScale(it) } },
+                            canRate = hardcoverToken.isNotBlank(),
                         )
                     }
                     if (libraryVm != null) {
@@ -263,7 +267,13 @@ fun AppNav(container: AppContainer) {
                     val since = System.currentTimeMillis() - 400L * 86_400_000L
                     container.database.noteDao().observeCreatedSince(since).map { app.vsmobile.stats.cardsPerDay(it, java.time.ZoneId.systemDefault()) }
                 }.collectAsStateWithLifecycle(emptyMap())
-                LibraryScreen(vm, onOpenBook = { book -> nav.navigate((if (book.isEbook) "reader/" else "player/") + Uri.encode(book.id)) }, onMessage = showMessage, listenedTodayMs = listened, listeningDays = listeningDays, cardsByDay = cardsByDay, dailyGoalMinutes = playerPrefs?.dailyGoalMinutes ?: 0, onOpenCards = { nav.navigate("cards") })
+                val hardcoverRatings by container.hardcoverSettings.ratings.collectAsStateWithLifecycle(emptyMap())
+                LibraryScreen(
+                    vm, onOpenBook = { book -> nav.navigate((if (book.isEbook) "reader/" else "player/") + Uri.encode(book.id)) }, onMessage = showMessage,
+                    listenedTodayMs = listened, listeningDays = listeningDays, cardsByDay = cardsByDay, dailyGoalMinutes = playerPrefs?.dailyGoalMinutes ?: 0,
+                    onOpenCards = { nav.navigate("cards") },
+                    hardcover = container.hardcover.takeIf { hardcoverToken.isNotBlank() }, hardcoverRatings = hardcoverRatings,
+                )
             }
             composable(PLAYER_ROUTE, arguments = listOf(navArgument("bookId") { type = NavType.StringType })) { entry ->
                 val bookId = entry.arguments?.getString("bookId").orEmpty()
@@ -297,6 +307,7 @@ fun AppNav(container: AppContainer) {
                     onOpenSources = { nav.navigate("settings/sources") },
                     onOpenProcessing = { nav.navigate("settings/processing") },
                     onOpenLocalResources = { nav.navigate("settings/local") },
+                    onOpenHardcover = { nav.navigate("settings/hardcover") },
                 )
             }
             composable("settings/interface") { InterfaceScreen(container.interfaceSettings, container.miningSettings) }
@@ -345,6 +356,9 @@ fun AppNav(container: AppContainer) {
                         }
                     },
                 )
+            }
+            composable("settings/hardcover") {
+                app.vsmobile.ui.settings.HardcoverScreen(container.hardcoverSettings, check = container.hardcover::username)
             }
             composable("settings/local") {
                 val vm: LocalResourcesViewModel = viewModel(

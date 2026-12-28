@@ -5,12 +5,12 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 
-private val KEPT = setOf("profiles_json", "active_profile", "next_profile_id", "library_roots", "pron_forvo_key")
+private val KEPT = setOf("profiles_json", "active_profile", "next_profile_id", "library_roots", "pron_forvo_key", HARDCOVER_TOKEN_KEY, HARDCOVER_CHOSEN_KEY, HARDCOVER_PROMPTS_KEY, HARDCOVER_READING_KEY, HARDCOVER_RATINGS_KEY)
 
 private fun isKept(name: String) = name in KEPT || (name.startsWith("p_") && name.endsWith("_library_roots"))
 
 /**
- * Removes every setting except the profiles, the library folders and the Forvo key, then re-seeds the new-profile
+ * Removes every setting except the profiles, the library folders, the Forvo key and Hardcover's token and picks, then re-seeds the new-profile
  * defaults of every profile except the original German profile 1 (whose defaults are the global ones).
  */
 suspend fun resetSettings(dataStore: DataStore<Preferences>) {

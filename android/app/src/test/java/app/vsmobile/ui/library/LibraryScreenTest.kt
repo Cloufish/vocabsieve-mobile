@@ -29,6 +29,11 @@ import androidx.test.core.app.ApplicationProvider
 import app.vsmobile.data.AppDatabase
 import app.vsmobile.data.BookState
 import app.vsmobile.data.BookStateRepository
+import app.vsmobile.hardcover.Hardcover
+import app.vsmobile.hardcover.HardcoverHttp
+import app.vsmobile.hardcover.HardcoverStore
+import app.vsmobile.hardcover.HcBook
+import app.vsmobile.hardcover.HttpReply
 import app.vsmobile.library.Book
 import app.vsmobile.library.Chapter
 import app.vsmobile.library.CollectionRef
@@ -55,6 +60,7 @@ import java.io.File
 @RunWith(RobolectricTestRunner::class)
 class LibraryScreenTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+    @get:Rule val tmp = org.junit.rules.TemporaryFolder()
     private lateinit var file: File
     private lateinit var db: AppDatabase
     private lateinit var repo: LibraryRepository
@@ -81,7 +87,7 @@ class LibraryScreenTest {
         Dispatchers.resetMain()
     }
 
-    private fun show(books: List<Book> = panem + solo, finished: List<Book> = emptyList(), started: List<Book> = emptyList(), tab: LibraryTab? = LibraryTab.ALL, listened: Long? = null) {
+    private fun show(books: List<Book> = panem + solo, finished: List<Book> = emptyList(), started: List<Book> = emptyList(), tab: LibraryTab? = LibraryTab.ALL, listened: Long? = null, hardcover: Hardcover? = null, ratings: Map<String, Double> = emptyMap()) {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val player = PlayerSettings(PreferenceDataStoreFactory.create(produceFile = { file }))
         repo = LibraryRepository(ctx, player)
@@ -91,7 +97,7 @@ class LibraryScreenTest {
             for (b in started) states.savePosition(b.id, 0, "c", 1000, 1f)
         }
         vm = LibraryViewModel(repo, player, states, emptyFlow())
-        rule.setContent { if (tab == null) LibraryScreen(vm, onOpenBook = { opened += it.id }, onMessage = {}, listenedTodayMs = listened) else LibraryScreen(vm, onOpenBook = { opened += it.id }, onMessage = {}, initialTab = tab, listenedTodayMs = listened, dailyGoalMinutes = 30) }
+        rule.setContent { if (tab == null) LibraryScreen(vm, onOpenBook = { opened += it.id }, onMessage = {}, listenedTodayMs = listened, hardcover = hardcover, hardcoverRatings = ratings) else LibraryScreen(vm, onOpenBook = { opened += it.id }, onMessage = {}, initialTab = tab, listenedTodayMs = listened, dailyGoalMinutes = 30, hardcover = hardcover, hardcoverRatings = ratings) }
         rule.waitUntil(10_000) { vm.loaded.value }
         repo.publish(books)
         rule.waitUntil(10_000) { vm.books.value.isNotEmpty() && vm.states.value.size == finished.size + started.size }
@@ -341,5 +347,60 @@ class LibraryScreenTest {
         rule.onNodeWithText("3 books").assertIsDisplayed()
         rule.onAllNodesWithText("Band 2").assertCountEquals(0)
         rule.onNodeWithText("Solo Buch").assertIsDisplayed()
+    }
+
+    private fun fakeHardcover(): Hardcover {
+        val http = object : HardcoverHttp {
+            override suspend fun post(token: String, body: String) = HttpReply(
+                200,
+                if ("search(" in body) """{"data":{"search":{"results":{"hits":[{"document":{"id":"5","title":"Solo Buch","rating":4.24,"ratings_count":31}}]}}}}"""
+                else """{"data":{"me":[{"user_books":[]}]}}""",
+            )
+        }
+        val store = object : HardcoverStore {
+            override suspend fun chosen(bookId: String): HcBook? = null
+            override suspend fun choose(bookId: String, book: HcBook) {}
+        }
+        return Hardcover(http, token = { "tok" }, store = store, cacheDir = tmp.root, pause = {})
+    }
+
+    @Test fun aBookShowsItsRatingOnHardcover() {
+        show(books = listOf(solo), hardcover = fakeHardcover())
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("\u2605 4.2").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test fun oneSelectedBookCanBeRatedOnHardcover() {
+        show(hardcover = fakeHardcover())
+        rule.onNodeWithText("Solo Buch").performTouchInput { longClick() }
+        rule.onNodeWithText("Rate on Hardcover").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("Not this book?").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test fun ratingIsOfferedForOneBookAtATime() {
+        show(hardcover = fakeHardcover())
+        rule.onNodeWithText("Solo Buch").performTouchInput { longClick() }
+        rule.onNodeWithText("Rate on Hardcover").assertExists()
+        rule.onNodeWithText("Select all").performClick()
+        rule.onNodeWithText("Rate on Hardcover").assertDoesNotExist()
+    }
+
+    @Test fun inTheFinishedTabABookNotRatedYetIsMarked() {
+        show(finished = listOf(solo), tab = LibraryTab.FINISHED, hardcover = fakeHardcover())
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("Not rated yet").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("Not rated yet").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("Not this book?").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test fun inTheFinishedTabARatedBookShowsTheRating() {
+        show(finished = listOf(solo), tab = LibraryTab.FINISHED, hardcover = fakeHardcover(), ratings = mapOf(solo.id to 4.5))
+        rule.onNodeWithText("Your rating: 4.5 \u2605").assertExists()
+        rule.onNodeWithText("Not rated yet").assertDoesNotExist()
+    }
+
+    @Test fun withoutATokenNothingOfHardcoverShows() {
+        show()
+        rule.onNodeWithText("Solo Buch").performTouchInput { longClick() }
+        rule.onNodeWithText("Rate on Hardcover").assertDoesNotExist()
+        rule.onAllNodesWithText("\u2605", substring = true).assertCountEquals(0)
     }
 }

@@ -66,14 +66,14 @@ fun readEpubCover(open: () -> InputStream): ByteArray? = try {
     null
 }
 
-/** An e-book's own title and author, as its package file gives them. */
-data class EpubInfo(val title: String?, val author: String?)
+/** An e-book's own title and author, as its package file gives them, and the ISBNs among its identifiers (13 digits each). */
+data class EpubInfo(val title: String?, val author: String?, val isbns: List<String> = emptyList())
 
 /** The title and author, reading only the package file: cheap enough for a library row. Null when it can't be read. */
 fun readEpubInfo(open: () -> InputStream): EpubInfo? = try {
     val files = open().use { readZip(it) { n -> n == "META-INF/container.xml" || n.endsWith(".opf", ignoreCase = true) } }
     val opf = packageOf(files).opf
-    EpubInfo(dcText(opf, "title"), dcText(opf, "creator"))
+    EpubInfo(dcText(opf, "title"), dcText(opf, "creator"), dcTexts(opf, "identifier").mapNotNull(::isbn13).distinct())
 } catch (e: EpubException) {
     null
 } catch (e: java.io.IOException) {
@@ -93,6 +93,10 @@ private fun attrs(s: String): Map<String, String> =
 private fun dcText(opf: String, name: String): String? =
     Regex("""<dc:$name\b[^>]*>(.*?)</dc:$name>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
         .find(opf)?.groupValues?.get(1)?.let { htmlToPlain(it).replace('\n', ' ').trim() }?.takeIf { it.isNotEmpty() }
+
+private fun dcTexts(opf: String, name: String): List<String> =
+    Regex("""<dc:$name\b[^>]*>(.*?)</dc:$name>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+        .findAll(opf).map { htmlToPlain(it.groupValues[1]).replace('\n', ' ').trim() }.filter { it.isNotEmpty() }.toList()
 
 /** [href] (relative to [base], a directory path ending in "/" or empty) as a zip path, without its #fragment. */
 internal fun resolvePath(base: String, href: String): String {

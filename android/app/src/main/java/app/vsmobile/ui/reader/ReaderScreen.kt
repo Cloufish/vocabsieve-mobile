@@ -79,6 +79,7 @@ class ReaderSheets {
     var deck by mutableStateOf(false)
     var bookmarks by mutableStateOf(false)
     var find by mutableStateOf(false)
+    var rate by mutableStateOf(false)
 }
 
 /** The reader's view model in [owner], shared by the screen and the app bar. */
@@ -132,6 +133,7 @@ fun ReaderScreen(
     val fontFamily = remember(readerFont, fontVersion) { container.fonts.family(app.vsmobile.ui.theme.ReaderFont.of(readerFont)) }
     val tokenizerMode by remember(container) { container.profileStore.active.map { languageInfo(it.lang).tokenizer } }
         .collectAsStateWithLifecycle(TokenizerMode.SPACED)
+    val hardcoverToken by container.hardcoverSettings.token.collectAsStateWithLifecycle("")
 
     val b = book
     if (b == null) {
@@ -157,6 +159,7 @@ fun ReaderScreen(
                 wordStates = wordColours?.states,
                 ankiLabels = wordColours?.anki ?: true,
                 modifier = modifier,
+                onRate = if (hardcoverToken.isNotBlank()) { { sheets.rate = true } } else null,
             )
         }
     }
@@ -169,6 +172,12 @@ fun ReaderScreen(
         MiningSheet(miningVm, interfacePrefs.textScale, interfacePrefs.freqDisplay, onDismiss = vm::dismissMining, onMessage = onMessage, onAdded = onAdded)
     }
     if (sheets.deck) BookDeckDialogHost(b, container, onDismiss = { sheets.deck = false }, onMessage = onMessage)
+    if (sheets.rate) {
+        app.vsmobile.ui.hardcover.HardcoverRateDialog(
+            container.hardcover, b.id, app.vsmobile.hardcover.hardcoverRef(context, b),
+            onDismiss = { sheets.rate = false }, onSaved = onMessage,
+        )
+    }
     if (sheets.bookmarks) {
         BookmarksSheet(
             vm.bookmarks,
@@ -205,6 +214,8 @@ internal fun ReaderContent(
     tokenizerMode: TokenizerMode = TokenizerMode.SPACED,
     wordStates: Map<String, WordState>? = null,
     ankiLabels: Boolean = true,
+    /** Rates the book on Hardcover, offered at the end; null when no Hardcover token is set. */
+    onRate: (() -> Unit)? = null,
 ) {
     // Reading moves the page rarely, so the screen stays on; after a long while without scrolling it may sleep again.
     val view = LocalView.current
@@ -222,7 +233,7 @@ internal fun ReaderContent(
                 Text(doc.message, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(24.dp).testTag("reader-error"))
             }
             is ReaderUi.Ready -> Book(
-                doc.doc, position, onScrolled, onReachedEnd, onWordTap, onSelection, tokenizerMode, wordStates, ankiLabels,
+                doc.doc, position, onScrolled, onReachedEnd, onWordTap, onSelection, tokenizerMode, wordStates, ankiLabels, onRate,
             )
         }
     }
@@ -256,6 +267,7 @@ private fun Book(
     tokenizerMode: TokenizerMode,
     wordStates: Map<String, WordState>?,
     ankiLabels: Boolean,
+    onRate: (() -> Unit)?,
 ) {
     val items = remember(doc) { BookItems(doc) }
     val listState = remember(items) { LazyListState(items.indexOf(position.chapter, position.paragraph)) }
@@ -304,7 +316,12 @@ private fun Book(
         // A screen tall, so even a short last chapter can scroll up to the top when picked.
         item(key = "end") {
             Box(Modifier.fillMaxWidth().fillParentMaxHeight().padding(24.dp), contentAlignment = Alignment.Center) {
-                Text("The end", style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("the-end"))
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("The end", style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("the-end"))
+                    if (onRate != null) {
+                        androidx.compose.material3.OutlinedButton(onClick = onRate, modifier = Modifier.padding(top = 16.dp)) { Text("Rate on Hardcover") }
+                    }
+                }
             }
         }
     }
@@ -397,6 +414,8 @@ fun ReaderBarMenu(
     onAddBookmark: () -> Unit,
     textScale: Float = 1f,
     onTextScale: (Float) -> Unit = {},
+    /** Offers "Rate on Hardcover" when a Hardcover token is set. */
+    canRate: Boolean = false,
 ) {
     var open by remember { mutableStateOf(false) }
     Box {
@@ -406,6 +425,7 @@ fun ReaderBarMenu(
             DropdownMenuItem(text = { Text("Bookmarks") }, onClick = { open = false; sheets.bookmarks = true })
             DropdownMenuItem(text = { Text("Find in book") }, onClick = { open = false; sheets.find = true }, modifier = Modifier.testTag("find-in-book"))
             DropdownMenuItem(text = { Text("Deck for this book\u2026") }, onClick = { open = false; sheets.deck = true })
+            if (canRate) DropdownMenuItem(text = { Text("Rate on Hardcover\u2026") }, onClick = { open = false; sheets.rate = true })
             TextSizeRow(textScale, onTextScale)
         }
     }

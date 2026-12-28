@@ -100,7 +100,8 @@ fun namesTheBook(title: String, name: String): Boolean {
     return want.filter { it.length >= 3 }.ifEmpty { want }.all { it in have }
 }
 
-private fun coverWords(s: String): List<String> =
+/** The words of [s] for comparing names: accents dropped, lower case, split on anything but letters and digits. */
+internal fun coverWords(s: String): List<String> =
     Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").lowercase(Locale.ROOT)
         .split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
 

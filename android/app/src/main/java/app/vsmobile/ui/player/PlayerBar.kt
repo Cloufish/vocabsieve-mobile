@@ -36,6 +36,7 @@ class PlayerSheets {
     var bookmarks by mutableStateOf(false)
     var find by mutableStateOf(false)
     var timing by mutableStateOf(false)
+    var rate by mutableStateOf(false)
 }
 
 /**
@@ -110,6 +111,8 @@ fun PlayerBarMenu(
     onTogglePauseEachLine: (() -> Unit)? = null,
     showTranscript: Boolean = true,
     onToggleTranscript: (() -> Unit)? = null,
+    /** Offers "Rate on Hardcover" when a Hardcover token is set. */
+    canRate: Boolean = false,
 ) {
     var open by remember { mutableStateOf(false) }
     Box {
@@ -124,6 +127,7 @@ fun PlayerBarMenu(
             DropdownMenuItem(text = { Text("Bookmarks") }, onClick = { open = false; sheets.bookmarks = true })
             DropdownMenuItem(text = { Text("Find in transcript") }, onClick = { open = false; sheets.find = true }, modifier = Modifier.testTag("find-in-transcript"))
             DropdownMenuItem(text = { Text("Transcript timing\u2026") }, onClick = { open = false; sheets.timing = true }, modifier = Modifier.testTag("transcript-timing"))
+            if (canRate) DropdownMenuItem(text = { Text("Rate on Hardcover\u2026") }, onClick = { open = false; sheets.rate = true })
             if (onTogglePauseEachLine != null) DropdownMenuItem(
                 text = { Text("Pause after each line") },
                 trailingIcon = { androidx.compose.material3.Checkbox(checked = pauseEachLine, onCheckedChange = null) },

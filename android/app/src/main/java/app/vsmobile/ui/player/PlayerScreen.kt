@@ -1,6 +1,7 @@
 package app.vsmobile.ui.player
 
 import androidx.compose.ui.platform.testTag
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -116,6 +117,11 @@ fun PlayerScreen(
     }.collectAsStateWithLifecycle(PlayerView())
     val tokenizerMode by remember(container) { container.profileStore.active.map { languageInfo(it.lang).tokenizer } }
         .collectAsStateWithLifecycle(TokenizerMode.SPACED)
+    val hardcoverToken by container.hardcoverSettings.token.collectAsStateWithLifecycle("")
+    val finishedIds by remember(container) { container.bookStateRepository.finishedIds() }.collectAsStateWithLifecycle(emptySet())
+    val promptsDone by container.hardcoverSettings.promptsDone.collectAsStateWithLifecycle(emptySet())
+    val rated by container.hardcoverSettings.ratings.collectAsStateWithLifecycle(emptyMap())
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
 
     val loaded by vm.loaded.collectAsStateWithLifecycle()
     val b = book
@@ -177,7 +183,19 @@ fun PlayerScreen(
                 }
             }
         }
+        if (showsRatingPrompt(b.id, hardcoverToken.isNotBlank(), finishedIds, promptsDone, rated.keys)) {
+            FinishedPrompt(
+                onRate = { sheets.rate = true; scope.launch { container.hardcoverSettings.setPromptDone(b.id) } },
+                onDismiss = { scope.launch { container.hardcoverSettings.setPromptDone(b.id) } },
+            )
+        }
         Controls(state, loaded = ready, vm = vm)
+    }
+    if (sheets.rate) {
+        app.vsmobile.ui.hardcover.HardcoverRateDialog(
+            container.hardcover, b.id, app.vsmobile.hardcover.hardcoverRef(context, b),
+            onDismiss = { sheets.rate = false }, onSaved = onMessage,
+        )
     }
 
     mining?.let { session ->

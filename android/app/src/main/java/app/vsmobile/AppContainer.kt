@@ -63,7 +63,10 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -145,6 +148,28 @@ class AppContainer(context: Context) {
     val dictionaryImporter = DictionaryImporter(database, database.dictDao())
     val importManager = ImportManager(appScope, dictionaryImporter)
     val bookStateRepository = BookStateRepository(database)
+    val hardcoverSettings = app.vsmobile.settings.HardcoverSettings(dataStore)
+    val hardcover = app.vsmobile.hardcover.Hardcover(
+        app.vsmobile.hardcover.UrlHardcoverHttp(), token = hardcoverSettings::tokenNow, store = hardcoverSettings, cacheDir = appContext.cacheDir,
+    )
+    private val readingSync = app.vsmobile.hardcover.ReadingSync(hardcover, done = { hardcoverSettings.readingSynced.first() }, markDone = hardcoverSettings::setReadingSynced)
+
+    init {
+        // Books started here go on the user's Currently Reading shelf on Hardcover, once each.
+        appScope.launch {
+            ready.await()
+            kotlinx.coroutines.flow.combine(
+                hardcoverSettings.token,
+                libraryRepository.books,
+                bookStateRepository.allStates().map { s -> s.filterValues { !it.finished }.keys }.distinctUntilChanged(),
+            ) { token, books, started -> if (token.isBlank()) emptyList() else books.filter { it.id in started } }
+                .distinctUntilChanged()
+                .conflate()
+                .collect { started ->
+                    if (started.isNotEmpty()) readingSync.sync(started.map { it.id to app.vsmobile.hardcover.hardcoverRef(appContext, it) })
+                }
+        }
+    }
     val trackingSettings = TrackingSettings(dataStore)
     val trackingStore = TrackingStore(database) { LocalDate.now().toEpochDay() }
     val listeningStats = app.vsmobile.stats.ListeningStats(dataStore) { LocalDate.now().toEpochDay() }
