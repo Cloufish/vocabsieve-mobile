@@ -104,6 +104,17 @@ class LibraryScreenTest {
         rule.onNodeWithText("Started (1)").assertIsSelected()
     }
 
+    @Test fun theTabsRunNewStartedFinishedThenAll() {
+        assertEquals(listOf("New", "Started", "Finished", "All"), LibraryTab.entries.map { it.label })
+    }
+
+    @Test fun thePickedTabIsKeptByTheLibraryViewModel() {
+        show(started = listOf(solo), tab = null)
+        rule.onNodeWithText("All (4)").performClick()
+        rule.onNodeWithText("All (4)").assertIsSelected()
+        assertEquals(LibraryTab.ALL, vm.chosenTab.value)
+    }
+
     @Test fun aCollectionWithEveryBookFinishedIsGreyedOut() {
         show(finished = panem)
         rule.onNodeWithText("3 books · ✓ All finished").assertIsDisplayed()

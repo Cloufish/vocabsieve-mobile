@@ -52,6 +52,11 @@ class LibraryViewModel(
     /** Search text; null when the search field is closed. */
     val query: StateFlow<String?> = _query
 
+    /** The tab picked since the app started; null until one is, so every launch opens on the default. Kept here, not in saved state, so it survives going into a book and back but not the app being closed. */
+    private val _tab = MutableStateFlow<LibraryTab?>(null)
+    val chosenTab: StateFlow<LibraryTab?> = _tab
+    fun chooseTab(tab: LibraryTab) { _tab.value = tab }
+
     /** Ids of starred books. A mark outlives its book, so this can name books that are not in the library right now. */
     val favourites: StateFlow<Set<String>> =
         bookStates.favouriteIds().stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
@@ -191,7 +196,8 @@ internal fun toggled(selection: Set<String>, id: String): Set<String> =
     if (id in selection) selection - id else selection + id
 
 /** The library tabs: like a shelf of new, in-progress and finished books. */
-enum class LibraryTab(val label: String) { ALL("All"), NEW("New"), STARTED("Started"), FINISHED("Finished") }
+/** The library's tabs, in the order they are shown. */
+enum class LibraryTab(val label: String) { NEW("New"), STARTED("Started"), FINISHED("Finished"), ALL("All") }
 
 /**
  * NEW: never opened (no saved state), in library order. STARTED: has a state and isn't finished, most recently listened

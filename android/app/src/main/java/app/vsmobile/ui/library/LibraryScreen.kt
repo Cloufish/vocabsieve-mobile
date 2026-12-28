@@ -118,7 +118,8 @@ fun LibraryScreen(
     val open by viewModel.openCollection.collectAsStateWithLifecycle()
     val downloadCovers by viewModel.downloadCovers.collectAsStateWithLifecycle()
     val query by viewModel.query.collectAsStateWithLifecycle()
-    var tab by rememberSaveable { mutableStateOf(initialTab) }
+    val chosenTab by viewModel.chosenTab.collectAsStateWithLifecycle()
+    val tab = chosenTab ?: initialTab
     var showStats by remember { mutableStateOf(false) }
     // The row list is computed once per change of its own inputs, so typing in the search stays smooth.
     val allCollections = remember(books) { collectionsOf(books) }
@@ -205,7 +206,7 @@ fun LibraryScreen(
                 LibraryTab.entries.forEach { t ->
                     Tab(
                         selected = t == tab,
-                        onClick = { tab = t },
+                        onClick = { viewModel.chooseTab(t) },
                         text = { Text("${t.label} (${counts.getValue(t)})") },
                     )
                 }
