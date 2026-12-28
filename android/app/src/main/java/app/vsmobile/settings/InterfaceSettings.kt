@@ -28,7 +28,7 @@ data class InterfacePrefs(
     val theme: ThemeMode = ThemeMode.AUTO,
     val dynamicColor: Boolean = false,
     val accent: Accent = Accent.DEFAULT,
-    /** Applies to the transcript list and the mining sheet only. */
+    /** Applies to the transcript list, the e-book reader and the mining sheet only. */
     val textScale: Float = 1.0f,
     val freqDisplay: FreqDisplay = FreqDisplay.STARS,
 )

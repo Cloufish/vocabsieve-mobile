@@ -223,7 +223,12 @@ fun AppNav(container: AppContainer) {
                         )
                     }
                     if (readerVm != null) {
-                        ReaderBarMenu(readerSheets, onAddBookmark = { readerVm.addBookmark(); showMessage("Bookmark added") })
+                        val textScale by remember { container.interfaceSettings.prefs.map { it.textScale } }.collectAsStateWithLifecycle(1f)
+                        ReaderBarMenu(
+                            readerSheets, onAddBookmark = { readerVm.addBookmark(); showMessage("Bookmark added") },
+                            textScale = textScale,
+                            onTextScale = { scope.launch { container.interfaceSettings.setTextScale(it) } },
+                        )
                     }
                     if (libraryVm != null) {
                         val searching = libraryVm.query.collectAsStateWithLifecycle().value != null

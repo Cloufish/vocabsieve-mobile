@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -19,6 +20,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -52,6 +54,8 @@ import app.vsmobile.epub.EpubDoc
 import app.vsmobile.lang.TokenizerMode
 import app.vsmobile.lang.languageInfo
 import app.vsmobile.settings.InterfacePrefs
+import app.vsmobile.settings.MAX_TEXT_SCALE
+import app.vsmobile.settings.MIN_TEXT_SCALE
 import app.vsmobile.tracking.WordState
 import app.vsmobile.transcript.Cue
 import app.vsmobile.transcript.WordSpan
@@ -66,6 +70,7 @@ import app.vsmobile.ui.player.highlighted
 import app.vsmobile.ui.player.tapDictionaryOf
 import app.vsmobile.ui.theme.ScaledText
 import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
@@ -270,6 +275,13 @@ private fun Chapter(
             .distinctUntilChanged()
             .collect { last -> if (last != null && last >= chapter.paragraphs.lastIndex) onReachedEnd() }
     }
+    val read = readFraction(doc, position.chapter, position.paragraph)
+    LinearProgressIndicator(
+        progress = { read },
+        modifier = Modifier.fillMaxWidth().height(3.dp).testTag("reader-progress"),
+        drawStopIndicator = {},
+        gapSize = 0.dp,
+    )
     LazyColumn(Modifier.fillMaxSize().testTag("reader-list"), state = listState) {
         itemsIndexed(chapter.paragraphs, key = { i, _ -> "${position.chapter}:$i" }) { i, text ->
             CueWords(
@@ -283,6 +295,11 @@ private fun Chapter(
         }
         item(key = "end") {
             Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    chapterCount(position.chapter, doc.chapters.size, read),
+                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.outline,
+                    modifier = Modifier.padding(bottom = 12.dp).testTag("chapter-count"),
+                )
                 if (isLast) {
                     Text("The end", style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("the-end"))
                 } else {
@@ -295,6 +312,10 @@ private fun Chapter(
         }
     }
 }
+
+/** "Chapter 2 of 12 · 15% read": where the reader is, under each chapter's end. */
+internal fun chapterCount(chapter: Int, chapters: Int, read: Float): String =
+    "Chapter ${chapter + 1} of $chapters \u00B7 ${(read * 100).toInt()}% read"
 
 /** How long the reader keeps the screen on without the page moving. */
 internal const val SCREEN_ON_IDLE_MS = 10 * 60_000L
@@ -344,7 +365,12 @@ internal fun ReaderChapterTitle(bookTitle: String, chapters: List<String>, selec
 
 /** The app bar's ⋮ menu on the reader screen. */
 @Composable
-fun ReaderBarMenu(sheets: ReaderSheets, onAddBookmark: () -> Unit) {
+fun ReaderBarMenu(
+    sheets: ReaderSheets,
+    onAddBookmark: () -> Unit,
+    textScale: Float = 1f,
+    onTextScale: (Float) -> Unit = {},
+) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }) { Icon(painterResource(R.drawable.ic_more), contentDescription = "Book menu") }
@@ -353,9 +379,28 @@ fun ReaderBarMenu(sheets: ReaderSheets, onAddBookmark: () -> Unit) {
             DropdownMenuItem(text = { Text("Bookmarks") }, onClick = { open = false; sheets.bookmarks = true })
             DropdownMenuItem(text = { Text("Find in book") }, onClick = { open = false; sheets.find = true }, modifier = Modifier.testTag("find-in-book"))
             DropdownMenuItem(text = { Text("Deck for this book\u2026") }, onClick = { open = false; sheets.deck = true })
+            TextSizeRow(textScale, onTextScale)
         }
     }
 }
+
+/** The menu's text size row: smaller and larger by 10%, staying open so the page behind shows the change. */
+@Composable
+internal fun TextSizeRow(scale: Float, onScale: (Float) -> Unit) {
+    Row(Modifier.padding(start = 12.dp, end = 4.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("Text ${(scale * 100).roundToInt()}%", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f).testTag("text-size"))
+        TextButton(onClick = { onScale(stepScale(scale, -1)) }, enabled = scale > MIN_TEXT_SCALE + 0.01f, modifier = Modifier.testTag("text-smaller")) {
+            Text("A\u2212", style = MaterialTheme.typography.bodyMedium)
+        }
+        TextButton(onClick = { onScale(stepScale(scale, 1)) }, enabled = scale < MAX_TEXT_SCALE - 0.01f, modifier = Modifier.testTag("text-larger")) {
+            Text("A+", style = MaterialTheme.typography.titleLarge)
+        }
+    }
+}
+
+/** [scale] one 10% step up or down, kept within the text size setting's range. */
+internal fun stepScale(scale: Float, direction: Int): Float =
+    ((scale * 10).roundToInt() + direction).div(10f).coerceIn(MIN_TEXT_SCALE, MAX_TEXT_SCALE)
 
 /** Up to [radius] characters either side of the first match of [query] in [text], with "…" where it was cut. */
 internal fun snippet(text: String, query: String, radius: Int = 80): String {

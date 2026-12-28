@@ -6,6 +6,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertRangeInfoEquals
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -80,6 +84,33 @@ class ReaderScreenTest {
         assertEquals("Momo", readerTitle(book, ReaderUi.Ready(doc)))
         assertEquals("momo_v2", readerTitle(book, ReaderUi.Ready(doc.copy(title = "  "))))
         assertEquals("momo_v2", readerTitle(book, ReaderUi.Loading))
+    }
+
+    @Test fun aStripShowsTheShareReadAndEachChapterEndSaysWhereYouAre() {
+        // Two of three paragraphs lie before chapter 2's first.
+        show(position = ReaderPosition(1, 0, 1))
+        rule.onNodeWithTag("reader-progress").assertRangeInfoEquals(ProgressBarRangeInfo(2f / 3f, 0f..1f))
+        rule.onNodeWithTag("chapter-count").assertTextEquals("Chapter 2 of 2 \u00B7 66% read")
+    }
+
+    @Test fun theTextSizeRowStepsByTenPercentWithinTheRange() {
+        var scale by mutableStateOf(1.5f)
+        rule.setContent { TextSizeRow(scale, onScale = { scale = it }) }
+        rule.onNodeWithTag("text-size").assertTextEquals("Text 150%")
+        rule.onNodeWithTag("text-larger").performClick()
+        rule.onNodeWithTag("text-size").assertTextEquals("Text 160%")
+        rule.onNodeWithTag("text-larger").assertIsNotEnabled()
+        rule.onNodeWithTag("text-smaller").performClick()
+        assertEquals(1.5f, scale, 0.0001f)
+    }
+
+    @Test fun aTextStepNeverDriftsOrLeavesTheRange() {
+        var s = 0.8f
+        repeat(20) { s = stepScale(s, 1) }
+        assertEquals(1.6f, s, 0f)
+        repeat(20) { s = stepScale(s, -1) }
+        assertEquals(0.8f, s, 0f)
+        assertEquals(1.2f, stepScale(stepScale(1.0f, 1), 1), 0f)
     }
 
     @Test fun showsTheChapterAndATapLooksTheWordUp() {

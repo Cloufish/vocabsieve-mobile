@@ -117,7 +117,7 @@ fun InterfaceScreen(settings: InterfaceSettings, miningSettings: MiningSettings,
             valueRange = MIN_TEXT_SCALE..MAX_TEXT_SCALE,
             steps = 7,
         )
-        Text("Applies to the transcript and the mining sheet.", style = MaterialTheme.typography.bodySmall)
+        Text("Applies to the transcript, the e-book reader and the mining sheet.", style = MaterialTheme.typography.bodySmall)
         ScaledText(scale) {
             Text("The quick brown fox jumps over the lazy dog.", style = MaterialTheme.typography.bodyLarge)
         }
