@@ -43,6 +43,7 @@ val SETTINGS_INDEX: List<SettingsEntry> = listOf(
     e("Default tags", SettingsPage.ANKI, "tags anki"),
     e("Field mapping", SettingsPage.ANKI, "fields sentence word definition pronunciation sentence audio"),
     e("Hardcover API token", SettingsPage.HARDCOVER, "goodreads rating score stars currently reading shelf key"),
+    e("Want to Read and Paused shelves", SettingsPage.HARDCOVER, "hardcover want to read pause paused shelf sync"),
     e("Lingva URL", SettingsPage.NETWORK, "google translate server translation"),
     e("Colour words in the transcript", SettingsPage.TRACKING, "color highlight known"),
     e("Colour words by", SettingsPage.TRACKING, "color anki score"),

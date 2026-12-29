@@ -89,6 +89,18 @@ class RateDialogTest {
         assertTrue(http.queries.last(), http.queries.last().contains("update_user_book(id: 9, object: {status_id: 3, rating: 4.0})"))
     }
 
+    @Test fun aReviewWrittenInTheDialogIsSavedWithTheRating() {
+        val http = FakeHttp { reply(it, listOf(momo), mine = """[{"id":9,"rating":3,"status_id":3,"review_markdown":"Schön."}]""") }
+        val hc = Hardcover(http, token = { "tok" }, store = MemStore(), cacheDir = tmp.root, pause = {})
+        rule.setContent { HardcoverRateDialog(hc, "book", BookRef("Momo", null), onDismiss = {}, onSaved = { saved += it }, language = "German") }
+        waitForText("Schön.")
+        rule.onNodeWithText("Review in German (optional)").assertExists()
+        rule.onNodeWithTag("hardcover-review").performScrollTo().performTextReplacement("Sehr schön.")
+        rule.onNodeWithText("Save").performClick()
+        rule.waitUntil(5_000) { saved.isNotEmpty() }
+        assertTrue(http.queries.last(), http.queries.last().contains("""rating: 3.0, review_markdown: "Sehr schön."})"""))
+    }
+
     @Test fun anotherBookCanBePickedAndIsRemembered() {
         val store = MemStore()
         val http = FakeHttp { reply(it, listOf(momo, jim)) }

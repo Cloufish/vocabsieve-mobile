@@ -84,7 +84,15 @@ private sealed interface Match {
  * rating, and saves the new one, marking the book read.
  */
 @Composable
-fun HardcoverRateDialog(hardcover: Hardcover, bookId: String, ref: BookRef, onDismiss: () -> Unit, onSaved: (String) -> Unit) {
+fun HardcoverRateDialog(
+    hardcover: Hardcover,
+    bookId: String,
+    ref: BookRef,
+    onDismiss: () -> Unit,
+    onSaved: (String) -> Unit,
+    /** The language being learnt, named in the review field: a review is writing practice. */
+    language: String? = null,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val ownName = remember(ref) { coverQuery(ref.title) }
@@ -92,6 +100,7 @@ fun HardcoverRateDialog(hardcover: Hardcover, bookId: String, ref: BookRef, onDi
     var match by remember { mutableStateOf<Match>(Match.Loading) }
     var mine by remember { mutableStateOf<MyBook?>(null) }
     var rating by remember { mutableStateOf(0.0) }
+    var review by remember { mutableStateOf("") }
     var picking by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf(ownName) }
     var results by remember { mutableStateOf<List<HcBook>?>(null) }
@@ -118,6 +127,7 @@ fun HardcoverRateDialog(hardcover: Hardcover, bookId: String, ref: BookRef, onDi
             null
         }
         mine?.rating?.let { if (rating == 0.0) rating = it }
+        mine?.review?.let { if (review.isBlank()) review = it }
     }
     val search = {
         searching = true
@@ -197,6 +207,13 @@ fun HardcoverRateDialog(hardcover: Hardcover, bookId: String, ref: BookRef, onDi
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     mine?.rating?.let { Text("You rated it ${starsText(it)} \u2605 on Hardcover", style = MaterialTheme.typography.bodySmall) }
+                    androidx.compose.material3.OutlinedTextField(
+                        value = review,
+                        onValueChange = { review = it },
+                        label = { Text(if (language != null) "Review in $language (optional)" else "Review (optional)") },
+                        minLines = 2,
+                        modifier = Modifier.fillMaxWidth().testTag("hardcover-review"),
+                    )
                     Text("Saving marks the book as read on Hardcover.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
@@ -211,7 +228,7 @@ fun HardcoverRateDialog(hardcover: Hardcover, bookId: String, ref: BookRef, onDi
                     error = null
                     scope.launch {
                         try {
-                            hardcover.rate(book.id, rating, mine, libraryBookId = bookId)
+                            hardcover.rate(book.id, rating, mine, libraryBookId = bookId, review = review)
                             onSaved("Rated ${starsText(rating)} \u2605 on Hardcover")
                             onDismiss()
                         } catch (e: HardcoverException) {

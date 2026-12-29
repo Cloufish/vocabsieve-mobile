@@ -47,7 +47,7 @@ fun scoreLabel(book: HcBook): String? =
     book.rating?.takeIf { book.ratingsCount > 0 && it > 0 }?.let { "\u2605 " + String.format(Locale.ROOT, "%.1f", it) }
 
 /** The user's own shelf entry for a book: its id, their rating and its status ([STATUS_READ] when read). */
-data class MyBook(val userBookId: Long, val rating: Double?, val statusId: Int?)
+data class MyBook(val userBookId: Long, val rating: Double?, val statusId: Int?, val review: String? = null)
 
 /** A library book as Hardcover is searched for it. [info] reads an e-book's own title, author and ISBNs. */
 class BookRef(val title: String, val series: String?, val info: (suspend () -> EpubInfo?)? = null)
@@ -73,10 +73,12 @@ interface HardcoverStore {
 }
 
 /** Where the user makes an API token: Hardcover's new-token form with the permissions this app uses already ticked. */
-const val HARDCOVER_TOKEN_PAGE = "https://hardcover.app/account/api/keys/new?scope=read:me+read:catalog+read:library+write:library"
+const val HARDCOVER_TOKEN_PAGE = "https://hardcover.app/account/api/keys/new?scope=read:me+read:me:content+read:catalog+read:library+write:library+write:reviews+read:goals"
 const val STATUS_WANT_TO_READ = 1
 const val STATUS_READING = 2
 const val STATUS_READ = 3
+const val STATUS_PAUSED = 4
+const val STATUS_DNF = 5
 private const val ENDPOINT = "https://api.hardcover.app/v1/graphql"
 
 /** Hardcover allows 60 requests a minute; library rows ask at most one every this often, leaving room for the user's own. */
@@ -176,10 +178,10 @@ class Hardcover(
 
     /** The user's own entry for Hardcover book [bookId], or null when it isn't on their shelves. */
     suspend fun myBook(bookId: Long, background: Boolean = false): MyBook? {
-        val me = ask("query { me { user_books(where: {book_id: {_eq: $bookId}}) { id rating status_id } } }", background)["me"] as? JsonArray
+        val me = ask("query { me { user_books(where: {book_id: {_eq: $bookId}}) { id rating status_id review_markdown } } }", background)["me"] as? JsonArray
         val entry = ((me?.firstOrNull() as? JsonObject)?.get("user_books") as? JsonArray)?.firstOrNull() as? JsonObject ?: return null
         val id = entry.str("id")?.toLongOrNull() ?: return null
-        return MyBook(id, entry.str("rating")?.toDoubleOrNull(), entry.str("status_id")?.toIntOrNull())
+        return MyBook(id, entry.str("rating")?.toDoubleOrNull(), entry.str("status_id")?.toIntOrNull(), entry.str("review_markdown")?.takeIf { it.isNotBlank() })
     }
 
     /** Moves Hardcover book [bookId] to shelf [status], adding it when it is on none ([existing] null). */
@@ -194,10 +196,10 @@ class Hardcover(
 
     /**
      * Saves [rating] (0.5 to 5) for Hardcover book [bookId] and marks it read, updating [existing] when it is on a shelf.
-     * The rating is remembered for [libraryBookId], so the library knows the book is rated.
+     * The rating is remembered for [libraryBookId], so the library knows the book is rated. A non-blank [review] is saved with it.
      */
-    suspend fun rate(bookId: Long, rating: Double, existing: MyBook?, libraryBookId: String? = null) {
-        val r = String.format(Locale.ROOT, "%.1f", rating)
+    suspend fun rate(bookId: Long, rating: Double, existing: MyBook?, libraryBookId: String? = null, review: String? = null) {
+        val r = String.format(Locale.ROOT, "%.1f", rating) + (review?.trim()?.takeIf { it.isNotEmpty() }?.let { ", review_markdown: ${gql(it)}" } ?: "")
         val (field, mutation) = if (existing != null) {
             "update_user_book" to "update_user_book(id: ${existing.userBookId}, object: {status_id: $STATUS_READ, rating: $r})"
         } else {
@@ -302,7 +304,7 @@ class Hardcover(
         return parseHits((data["search"] as? JsonObject)?.get("results"))
     }
 
-    private suspend fun ask(query: String, background: Boolean): JsonObject {
+    internal suspend fun ask(query: String, background: Boolean): JsonObject {
         val t = normalizeToken(token())
         if (t.isEmpty()) throw HardcoverException(NO_TOKEN)
         if (!background) return post(t, query)
@@ -389,7 +391,7 @@ internal fun parseHits(results: JsonElement?): List<Hit> {
 }
 
 /** Words that name no book on their own ("Band 1", "Teil 2"). */
-private val SERIES_WORDS = setOf("band", "teil", "folge", "episode", "staffel", "vol", "volume", "part", "tome", "tomo", "disc", "kapitel", "chapter")
+internal val SERIES_WORDS = setOf("band", "teil", "folge", "episode", "staffel", "vol", "volume", "part", "tome", "tomo", "disc", "kapitel", "chapter")
 
 /** The words of [title] a match must have: three letters or longer, not a series word, before a subtitle. */
 internal fun significantWords(title: String): List<String> =
@@ -441,7 +443,7 @@ data class HcRead(
 
 const val FORMAT_AUDIOBOOK = 2
 
-private fun editionOf(e: JsonElement?): HcEdition? {
+internal fun editionOf(e: JsonElement?): HcEdition? {
     val o = e as? JsonObject ?: return null
     val id = o.str("id")?.toLongOrNull() ?: return null
     return HcEdition(id, o.str("pages")?.toIntOrNull(), o.str("audio_seconds")?.toIntOrNull(), o.str("reading_format_id")?.toIntOrNull())
@@ -470,9 +472,9 @@ internal fun progressFields(read: HcRead, percent: Int, audio: Boolean): String?
     return null
 }
 
-private fun JsonObject.str(key: String): String? = (get(key) as? JsonPrimitive)?.contentOrNull
+internal fun JsonObject.str(key: String): String? = (get(key) as? JsonPrimitive)?.contentOrNull
 
-private fun JsonObject.strings(key: String): List<String> =
+internal fun JsonObject.strings(key: String): List<String> =
     (get(key) as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank) }
 
 private fun sha1(s: String): String =

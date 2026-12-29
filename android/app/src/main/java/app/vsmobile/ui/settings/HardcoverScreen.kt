@@ -2,6 +2,8 @@ package app.vsmobile.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.selection.toggleable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -54,8 +56,9 @@ fun HardcoverScreen(
 
     Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
-            "With your Hardcover token, the library shows each book's rating on Hardcover, books you start go on your " +
-                "Currently Reading shelf with how far you are, and you can rate a book when you finish it.",
+            "With your Hardcover token, the library shows each book's rating and your reading goal, and what Hardcover knows " +
+                "about a book (series, length, genres). Books you start go on Currently Reading with how far you are, finished " +
+                "ones are marked Read, and you can rate and review them. Discover lists popular books in your language.",
             style = MaterialTheme.typography.bodyMedium,
         )
         OutlinedTextField(
@@ -88,11 +91,42 @@ fun HardcoverScreen(
             ) { Text("Check") }
         }
         result?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        val wantToRead by settings.wantToRead.collectAsStateWithLifecycle(false)
+        val pause by settings.pause.collectAsStateWithLifecycle(true)
+        ShelfSwitch(
+            "Put books I haven't started on Want to Read",
+            "Every book in the library you haven't started goes on your Want to Read shelf on Hardcover.",
+            wantToRead, "hardcover-want-to-read",
+        ) { scope.launch { settings.setWantToRead(it) } }
+        ShelfSwitch(
+            "Pause books left alone for 30 days",
+            "A started book you haven't opened for 30 days moves to Paused on Hardcover, and back to Currently Reading when you go on.",
+            pause, "hardcover-pause",
+        ) { scope.launch { settings.setPause(it) } }
+        Text(
+            "Books you finish are marked Read on Hardcover on the day you finished them.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         Text(
             "To find each book, its title, author and ISBN are sent to Hardcover. Leave the token empty to turn this off. " +
                 "When Hardcover refuses the token, get a new one there.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+}
+
+@Composable
+private fun ShelfSwitch(title: String, detail: String, checked: Boolean, tag: String, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().toggleable(value = checked, role = androidx.compose.ui.semantics.Role.Switch, onValueChange = onChange).testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        androidx.compose.material3.Switch(checked = checked, onCheckedChange = null)
     }
 }

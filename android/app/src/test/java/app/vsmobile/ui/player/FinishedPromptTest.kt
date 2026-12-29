@@ -31,4 +31,9 @@ class FinishedPromptTest {
         rule.onNodeWithText("Not now").performClick()
         assertEquals(listOf("rate", "later"), clicks)
     }
+
+    @Test fun theNextBookInTheSeriesIsNamed() {
+        rule.setContent { FinishedPrompt(onRate = {}, onDismiss = {}, next = "Next in Panem: Das Lied (in your library)") }
+        rule.onNodeWithText("Next in Panem: Das Lied (in your library)").assertExists()
+    }
 }

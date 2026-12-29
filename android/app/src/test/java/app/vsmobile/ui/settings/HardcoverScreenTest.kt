@@ -5,6 +5,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import app.vsmobile.hardcover.HardcoverException
@@ -49,5 +50,13 @@ class HardcoverScreenTest {
         rule.setContent { HardcoverScreen(settings, check = { throw HardcoverException("Hardcover refused the token") }) }
         rule.onNodeWithText("Check").performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("Hardcover refused the token").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test fun wantToReadAndPausingCanBeSwitched() {
+        rule.setContent { HardcoverScreen(settings, check = { "leser" }) }
+        rule.onNodeWithTag("hardcover-want-to-read").performScrollTo().performClick()
+        rule.waitUntil(5_000) { runBlocking { settings.wantToRead.first() } }
+        rule.onNodeWithTag("hardcover-pause").performScrollTo().performClick()
+        rule.waitUntil(5_000) { !runBlocking { settings.pause.first() } }
     }
 }

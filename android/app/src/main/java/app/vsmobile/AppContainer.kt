@@ -157,22 +157,33 @@ class AppContainer(context: Context) {
     val hardcover = app.vsmobile.hardcover.Hardcover(
         app.vsmobile.hardcover.UrlHardcoverHttp(), token = hardcoverSettings::tokenNow, store = hardcoverSettings, cacheDir = appContext.cacheDir,
     )
-    private val readingSync = app.vsmobile.hardcover.ReadingSync(hardcover, done = { hardcoverSettings.readingSynced.first() }, markDone = hardcoverSettings::setReadingSynced)
+    private val shelfSync = app.vsmobile.hardcover.ShelfSync(hardcover, synced = hardcoverSettings::shelvesSynced, markSynced = hardcoverSettings::setShelfSynced)
     private val progressSync = app.vsmobile.hardcover.ProgressSync(hardcover, sent = hardcoverSettings::progressSent, markSent = hardcoverSettings::setProgressSent)
 
     init {
-        // Books started here go on the user's Currently Reading shelf on Hardcover, once each.
+        // The day each book is first seen started, for its start date on Hardcover. Books already started when this
+        // first runs get no day: when they were started isn't known.
+        appScope.launch {
+            ready.await()
+            bookStateRepository.allStates().map { it.keys }.distinctUntilChanged().collect { ids ->
+                val known = hardcoverSettings.startedOn()
+                val day: Long? = if (known.isEmpty()) null else LocalDate.now().toEpochDay()
+                hardcoverSettings.noteStarted((if (known.isEmpty()) mapOf("" to null) else emptyMap()) + ids.filter { it !in known }.associateWith { day })
+            }
+        }
+        // Each book goes on the Hardcover shelf its state says (Currently Reading, Read, Paused, Want to Read), once.
         appScope.launch {
             ready.await()
             kotlinx.coroutines.flow.combine(
-                hardcoverSettings.token,
-                libraryRepository.books,
-                bookStateRepository.allStates().map { s -> s.filterValues { !it.finished }.keys }.distinctUntilChanged(),
-            ) { token, books, started -> if (token.isBlank()) emptyList() else books.filter { it.id in started } }
+                hardcoverSettings.token, libraryRepository.books, bookStateRepository.allStates(), hardcoverSettings.wantToRead, hardcoverSettings.pause,
+            ) { token, books, states, want, pause ->
+                if (token.isBlank()) emptyList()
+                else app.vsmobile.hardcover.shelvesFor(books, states, want, pause, hardcoverSettings.startedOn()).map { (b, s) -> Triple(b, s.first, s.second) }
+            }
                 .distinctUntilChanged()
                 .conflate()
-                .collect { started ->
-                    if (started.isNotEmpty()) readingSync.sync(started.map { it.id to app.vsmobile.hardcover.hardcoverRef(appContext, it) })
+                .collect { shelves ->
+                    if (shelves.isNotEmpty()) shelfSync.sync(shelves.map { (b, status, date) -> app.vsmobile.hardcover.ShelfItem(b.id, app.vsmobile.hardcover.hardcoverRef(appContext, b), status, date) })
                 }
         }
         // How far the user is into each started book goes to its read on Hardcover, at most every few minutes.

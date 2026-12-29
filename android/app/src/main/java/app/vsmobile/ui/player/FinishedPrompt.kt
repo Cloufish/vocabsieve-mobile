@@ -17,14 +17,17 @@ import androidx.compose.ui.unit.dp
 internal fun showsRatingPrompt(bookId: String, hasToken: Boolean, finished: Set<String>, done: Set<String>, rated: Set<String>): Boolean =
     hasToken && bookId in finished && bookId !in done && bookId !in rated
 
-/** Above the player's controls once the book is finished: rate it on Hardcover, or not now. */
+/** Above the player's controls once the book is finished: rate it on Hardcover, or not now; [next] names the next book in its series. */
 @Composable
-internal fun FinishedPrompt(onRate: () -> Unit, onDismiss: () -> Unit) {
+internal fun FinishedPrompt(onRate: () -> Unit, onDismiss: () -> Unit, next: String? = null) {
     Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth().testTag("finished-prompt")) {
-        Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Finished! Rate it on Hardcover?", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-            TextButton(onClick = onDismiss) { Text("Not now") }
-            TextButton(onClick = onRate) { Text("Rate") }
+        androidx.compose.foundation.layout.Column {
+            Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Finished! Rate it on Hardcover?", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                TextButton(onClick = onDismiss) { Text("Not now") }
+                TextButton(onClick = onRate) { Text("Rate") }
+            }
+            next?.let { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) }
         }
     }
 }

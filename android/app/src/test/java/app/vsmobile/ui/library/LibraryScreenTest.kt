@@ -349,13 +349,23 @@ class LibraryScreenTest {
         rule.onNodeWithText("Solo Buch").assertIsDisplayed()
     }
 
+    private val hcBodies = java.util.Collections.synchronizedList(mutableListOf<String>())
+
     private fun fakeHardcover(): Hardcover {
         val http = object : HardcoverHttp {
-            override suspend fun post(token: String, body: String) = HttpReply(
-                200,
-                if ("search(" in body) """{"data":{"search":{"results":{"hits":[{"document":{"id":"5","title":"Solo Buch","rating":4.24,"ratings_count":31}}]}}}}"""
-                else """{"data":{"me":[{"user_books":[]}]}}""",
-            )
+            override suspend fun post(token: String, body: String): HttpReply {
+                hcBodies += body
+                return HttpReply(
+                    200,
+                    when {
+                        "search(" in body -> """{"data":{"search":{"results":{"hits":[{"document":{"id":"5","title":"Solo Buch","rating":4.24,"ratings_count":31}}]}}}}"""
+                        "goals(" in body -> """{"data":{"me":[{"goals":[{"goal":12,"progress":3,"metric":"book","start_date":"2000-01-01","end_date":"2100-12-31"}]}]}}"""
+                        "books(where" in body -> """{"data":{"books":[{"id":5,"title":"Solo Buch","cached_tags":{"Genre":[{"tag":"Krimi"}]}}]}}"""
+                        "insert_user_book" in body -> """{"data":{"insert_user_book":{"id":1,"error":null}}}"""
+                        else -> """{"data":{"me":[{"user_books":[]}]}}"""
+                    },
+                )
+            }
         }
         val store = object : HardcoverStore {
             override suspend fun chosen(bookId: String): HcBook? = null
@@ -374,6 +384,27 @@ class LibraryScreenTest {
         rule.onNodeWithText("Solo Buch").performTouchInput { longClick() }
         rule.onNodeWithText("Rate on Hardcover").performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("Not this book?").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test fun theReadingGoalOnHardcoverIsShown() {
+        show(listened = 0L, hardcover = fakeHardcover())
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("Hardcover goal: 3 of 12 books").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test fun oneSelectedBookShowsWhatHardcoverKnows() {
+        show(hardcover = fakeHardcover())
+        rule.onNodeWithText("Solo Buch").performTouchInput { longClick() }
+        rule.onNodeWithText("About this book").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("Krimi").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test fun aStartedBookCanBeMarkedDidNotFinishAfterAsking() {
+        show(started = listOf(solo), tab = LibraryTab.STARTED, hardcover = fakeHardcover())
+        rule.onNodeWithText("Solo Buch").performTouchInput { longClick() }
+        rule.onNodeWithText("Did not finish").performClick()
+        rule.onNodeWithText("Mark it Did Not Finish on Hardcover?").assertExists()
+        rule.onNodeWithText("Mark").performClick()
+        rule.waitUntil(5_000) { hcBodies.any { "status_id: 5" in it } }
     }
 
     @Test fun ratingIsOfferedForOneBookAtATime() {

@@ -1,6 +1,7 @@
 package app.vsmobile.ui.player
 
 import androidx.compose.ui.platform.testTag
+import app.vsmobile.hardcover.details
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -118,6 +119,7 @@ fun PlayerScreen(
     val tokenizerMode by remember(container) { container.profileStore.active.map { languageInfo(it.lang).tokenizer } }
         .collectAsStateWithLifecycle(TokenizerMode.SPACED)
     val hardcoverToken by container.hardcoverSettings.token.collectAsStateWithLifecycle("")
+    val languageName by container.profileStore.active.collectAsStateWithLifecycle(null)
     val finishedIds by remember(container) { container.bookStateRepository.finishedIds() }.collectAsStateWithLifecycle(emptySet())
     val promptsDone by container.hardcoverSettings.promptsDone.collectAsStateWithLifecycle(emptySet())
     val rated by container.hardcoverSettings.ratings.collectAsStateWithLifecycle(emptyMap())
@@ -184,7 +186,18 @@ fun PlayerScreen(
             }
         }
         if (showsRatingPrompt(b.id, hardcoverToken.isNotBlank(), finishedIds, promptsDone, rated.keys)) {
+            val library by container.libraryRepository.books.collectAsStateWithLifecycle()
+            val next by androidx.compose.runtime.produceState<String?>(null, b.id) {
+                value = try {
+                    container.hardcover.bookFor(b.id, app.vsmobile.hardcover.hardcoverRef(context, b), background = true)
+                        ?.let { container.hardcover.details(it.id, background = true) }
+                        ?.series?.let { app.vsmobile.hardcover.nextInSeriesLine(it, library) }
+                } catch (e: app.vsmobile.hardcover.HardcoverException) {
+                    null
+                }
+            }
             FinishedPrompt(
+                next = next,
                 onRate = { sheets.rate = true; scope.launch { container.hardcoverSettings.setPromptDone(b.id) } },
                 onDismiss = { scope.launch { container.hardcoverSettings.setPromptDone(b.id) } },
             )
@@ -195,6 +208,7 @@ fun PlayerScreen(
         app.vsmobile.ui.hardcover.HardcoverRateDialog(
             container.hardcover, b.id, app.vsmobile.hardcover.hardcoverRef(context, b),
             onDismiss = { sheets.rate = false }, onSaved = onMessage,
+            language = languageName?.let { app.vsmobile.lang.languageInfo(it.lang).englishName },
         )
     }
 

@@ -5,7 +5,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 
-private val KEPT = setOf("profiles_json", "active_profile", "next_profile_id", "library_roots", "pron_forvo_key", HARDCOVER_TOKEN_KEY, HARDCOVER_CHOSEN_KEY, HARDCOVER_PROMPTS_KEY, HARDCOVER_READING_KEY, HARDCOVER_RATINGS_KEY, HARDCOVER_PROGRESS_KEY)
+private val KEPT = setOf("profiles_json", "active_profile", "next_profile_id", "library_roots", "pron_forvo_key", HARDCOVER_TOKEN_KEY, HARDCOVER_CHOSEN_KEY, HARDCOVER_PROMPTS_KEY, HARDCOVER_READING_KEY, HARDCOVER_RATINGS_KEY, HARDCOVER_PROGRESS_KEY, HARDCOVER_SHELVES_KEY, HARDCOVER_WANT_KEY, HARDCOVER_PAUSE_KEY, HARDCOVER_STARTED_KEY)
 
 private fun isKept(name: String) = name in KEPT || (name.startsWith("p_") && name.endsWith("_library_roots"))
 

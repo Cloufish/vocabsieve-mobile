@@ -238,7 +238,7 @@ class HardcoverTest {
     }
 
     @Test fun theTokenPageAsksForThePermissionsTheAppUses() {
-        assertEquals("https://hardcover.app/account/api/keys/new?scope=read:me+read:catalog+read:library+write:library", HARDCOVER_TOKEN_PAGE)
+        assertEquals("https://hardcover.app/account/api/keys/new?scope=read:me+read:me:content+read:catalog+read:library+write:library+write:reviews+read:goals", HARDCOVER_TOKEN_PAGE)
     }
 
     @Test fun anErrorHardcoverReportsIsShown() = runTest {
@@ -262,6 +262,17 @@ class HardcoverTest {
         val http = FakeHttp().apply { reply = { HttpReply(200, """{"data":{"insert_user_book":{"id":8,"error":null}}}""") } }
         client(http).rate(42, 4.5, existing = null)
         assertTrue(http.queries.single(), http.queries.single().contains("insert_user_book(object: {book_id: 42, status_id: 3, rating: 4.5})"))
+    }
+
+    @Test fun aReviewGoesWithTheRating() = runTest {
+        val http = FakeHttp().apply { reply = { HttpReply(200, """{"data":{"update_user_book":{"id":7,"error":null}}}""") } }
+        client(http).rate(42, 4.0, existing = MyBook(7, null, 2), review = "  Ein \"tolles\" Buch.\nWirklich.  ")
+        assertTrue(http.queries.single(), http.queries.single().contains("""object: {status_id: 3, rating: 4.0, review_markdown: "Ein \"tolles\" Buch.\nWirklich."})"""))
+    }
+
+    @Test fun theUsersOwnReviewIsRead() = runTest {
+        val http = FakeHttp().apply { reply = { HttpReply(200, """{"data":{"me":[{"user_books":[{"id":7,"rating":4,"status_id":3,"review_markdown":"Gut."}]}]}}""") } }
+        assertEquals(MyBook(7, 4.0, 3, "Gut."), client(http).myBook(42))
     }
 
     @Test fun ratingABookOnTheShelfUpdatesItsEntry() = runTest {

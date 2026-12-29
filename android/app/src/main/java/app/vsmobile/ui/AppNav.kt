@@ -200,6 +200,7 @@ fun AppNav(container: AppContainer) {
                             "settings/processing" -> "Processing"
                             "settings/local" -> "Local resources"
                             "settings/hardcover" -> "Hardcover"
+                            "discover" -> "Discover on Hardcover"
                             "settings/profiles" -> "Profiles"
                             "status" -> "Anki status"
                             "cards" -> "Cards added"
@@ -251,6 +252,9 @@ fun AppNav(container: AppContainer) {
                                 }
                             },
                         ) { Icon(painterResource(R.drawable.ic_refresh), contentDescription = "Find new books") }
+                        if (!searching && hardcoverToken.isNotBlank()) IconButton(onClick = { nav.navigate("discover") }) {
+                            Icon(painterResource(R.drawable.ic_explore), contentDescription = "Discover books on Hardcover")
+                        }
                     }
                     if (route == "library") IconButton(onClick = { nav.navigate("settings") }) { Icon(painterResource(R.drawable.ic_tune), contentDescription = "Settings") }
                 },
@@ -273,6 +277,7 @@ fun AppNav(container: AppContainer) {
                     listenedTodayMs = listened, listeningDays = listeningDays, cardsByDay = cardsByDay, dailyGoalMinutes = playerPrefs?.dailyGoalMinutes ?: 0,
                     onOpenCards = { nav.navigate("cards") },
                     hardcover = container.hardcover.takeIf { hardcoverToken.isNotBlank() }, hardcoverRatings = hardcoverRatings,
+                    hardcoverLanguage = activeProfile?.let { app.vsmobile.lang.languageInfo(it.lang).englishName },
                 )
             }
             composable(PLAYER_ROUTE, arguments = listOf(navArgument("bookId") { type = NavType.StringType })) { entry ->
@@ -356,6 +361,13 @@ fun AppNav(container: AppContainer) {
                         }
                     },
                 )
+            }
+            composable("discover") {
+                val profile = activeProfile
+                val books by container.libraryRepository.books.collectAsStateWithLifecycle()
+                if (profile != null) {
+                    app.vsmobile.ui.hardcover.HardcoverDiscover(container.hardcover, profile.lang, app.vsmobile.lang.languageInfo(profile.lang).englishName, books, onMessage = showMessage)
+                }
             }
             composable("settings/hardcover") {
                 app.vsmobile.ui.settings.HardcoverScreen(container.hardcoverSettings, check = container.hardcover::username)

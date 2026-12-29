@@ -73,7 +73,36 @@ class HardcoverSettingsTest {
         assertEquals(mapOf("b" to 40), settings.progressSent())
     }
 
+    @Test fun theShelfEachBookWasPutOnIsKeptAndBooksPutOnCurrentlyReadingBeforeCountAsThere() = runTest {
+        settings.setReadingSynced("old")
+        settings.setShelfSynced("a", 3)
+        assertEquals(mapOf("old" to 2, "a" to 3), settings.shelvesSynced())
+        settings.setShelfSynced("old", 4)
+        assertEquals(mapOf("old" to 4, "a" to 3), settings.shelvesSynced())
+        settings.choose("a", HcBook(5, "Momo"))
+        settings.choose("old", HcBook(6, "Krabat"))
+        assertEquals(emptyMap<String, Int>(), settings.shelvesSynced())
+    }
+
+    @Test fun wantToReadIsOffAndPausingOnUntilChanged() = runTest {
+        assertEquals(false, settings.wantToRead.first())
+        assertEquals(true, settings.pause.first())
+        settings.setWantToRead(true)
+        settings.setPause(false)
+        assertEquals(true, settings.wantToRead.first())
+        assertEquals(false, settings.pause.first())
+    }
+
+    @Test fun theDayEachBookWasFirstSeenStartedIsKeptOnce() = runTest {
+        settings.noteStarted(mapOf("a" to 100L, "b" to null))
+        settings.noteStarted(mapOf("a" to 200L, "c" to 300L))
+        assertEquals(mapOf("a" to 100L, "b" to null, "c" to 300L), settings.startedOn())
+    }
+
     @Test fun resettingTheSettingsKeepsTheTokenAndTheChosenBooks() = runTest {
+        settings.setShelfSynced("s", 4)
+        settings.noteStarted(mapOf("s" to 5L))
+        settings.setWantToRead(true)
         settings.setProgressSent("c", 12)
         settings.setRated("a", 4.5)
         settings.setToken("eyJabc")
@@ -87,5 +116,8 @@ class HardcoverSettingsTest {
         assertEquals(setOf("b"), settings.readingSynced.first())
         assertEquals(4.5, settings.rated("a"))
         assertEquals(mapOf("c" to 12), settings.progressSent())
+        assertEquals(4, settings.shelvesSynced()["s"])
+        assertEquals(mapOf("s" to 5L), settings.startedOn())
+        assertEquals(true, settings.wantToRead.first())
     }
 }

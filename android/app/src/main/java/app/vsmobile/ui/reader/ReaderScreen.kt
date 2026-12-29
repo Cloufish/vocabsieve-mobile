@@ -50,6 +50,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.vsmobile.AppContainer
 import app.vsmobile.R
+import app.vsmobile.hardcover.details
 import app.vsmobile.epub.EpubDoc
 import app.vsmobile.lang.TokenizerMode
 import app.vsmobile.lang.languageInfo
@@ -134,6 +135,7 @@ fun ReaderScreen(
     val tokenizerMode by remember(container) { container.profileStore.active.map { languageInfo(it.lang).tokenizer } }
         .collectAsStateWithLifecycle(TokenizerMode.SPACED)
     val hardcoverToken by container.hardcoverSettings.token.collectAsStateWithLifecycle("")
+    val languageName by container.profileStore.active.collectAsStateWithLifecycle(null)
 
     val b = book
     if (b == null) {
@@ -160,6 +162,17 @@ fun ReaderScreen(
                 ankiLabels = wordColours?.anki ?: true,
                 modifier = modifier,
                 onRate = if (hardcoverToken.isNotBlank()) { { sheets.rate = true } } else null,
+                nextInSeries = if (hardcoverToken.isNotBlank()) remember(b.id) {
+                    {
+                        try {
+                            container.hardcover.bookFor(b.id, app.vsmobile.hardcover.hardcoverRef(context, b), background = true)
+                                ?.let { container.hardcover.details(it.id, background = true) }
+                                ?.series?.let { app.vsmobile.hardcover.nextInSeriesLine(it, container.libraryRepository.books.value) }
+                        } catch (e: app.vsmobile.hardcover.HardcoverException) {
+                            null
+                        }
+                    }
+                } else null,
             )
         }
     }
@@ -176,6 +189,7 @@ fun ReaderScreen(
         app.vsmobile.ui.hardcover.HardcoverRateDialog(
             container.hardcover, b.id, app.vsmobile.hardcover.hardcoverRef(context, b),
             onDismiss = { sheets.rate = false }, onSaved = onMessage,
+            language = languageName?.let { app.vsmobile.lang.languageInfo(it.lang).englishName },
         )
     }
     if (sheets.bookmarks) {
@@ -216,6 +230,8 @@ internal fun ReaderContent(
     ankiLabels: Boolean = true,
     /** Rates the book on Hardcover, offered at the end; null when no Hardcover token is set. */
     onRate: (() -> Unit)? = null,
+    /** The next book in its series and whether the library has it, shown at the end; null when unknown. */
+    nextInSeries: (suspend () -> String?)? = null,
 ) {
     // Reading moves the page rarely, so the screen stays on; after a long while without scrolling it may sleep again.
     val view = LocalView.current
@@ -233,7 +249,7 @@ internal fun ReaderContent(
                 Text(doc.message, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(24.dp).testTag("reader-error"))
             }
             is ReaderUi.Ready -> Book(
-                doc.doc, position, onScrolled, onReachedEnd, onWordTap, onSelection, tokenizerMode, wordStates, ankiLabels, onRate,
+                doc.doc, position, onScrolled, onReachedEnd, onWordTap, onSelection, tokenizerMode, wordStates, ankiLabels, onRate, nextInSeries,
             )
         }
     }
@@ -268,6 +284,7 @@ private fun Book(
     wordStates: Map<String, WordState>?,
     ankiLabels: Boolean,
     onRate: (() -> Unit)?,
+    nextInSeries: (suspend () -> String?)?,
 ) {
     val items = remember(doc) { BookItems(doc) }
     val listState = remember(items) { LazyListState(items.indexOf(position.chapter, position.paragraph)) }
@@ -320,6 +337,10 @@ private fun Book(
                     Text("The end", style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("the-end"))
                     if (onRate != null) {
                         androidx.compose.material3.OutlinedButton(onClick = onRate, modifier = Modifier.padding(top = 16.dp)) { Text("Rate on Hardcover") }
+                    }
+                    if (nextInSeries != null) {
+                        val next by androidx.compose.runtime.produceState<String?>(null, nextInSeries) { value = nextInSeries() }
+                        next?.let { Text(it, style = MaterialTheme.typography.bodyMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 16.dp)) }
                     }
                 }
             }

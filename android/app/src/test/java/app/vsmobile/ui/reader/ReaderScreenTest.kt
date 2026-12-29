@@ -14,6 +14,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
@@ -51,7 +52,7 @@ class ReaderScreenTest {
     private var sources = 0
     private var rates = 0
 
-    private fun show(ui: ReaderUi = ReaderUi.Ready(doc), position: ReaderPosition = ReaderPosition(0, 0, 1), banner: Boolean = false, rate: Boolean = false) {
+    private fun show(ui: ReaderUi = ReaderUi.Ready(doc), position: ReaderPosition = ReaderPosition(0, 0, 1), banner: Boolean = false, rate: Boolean = false, next: String? = null) {
         rule.setContent {
             ReaderContent(
                 doc = ui, position = position, forvoBanner = banner,
@@ -59,6 +60,7 @@ class ReaderScreenTest {
                 onScrolled = { c, p -> scrolled += c to p }, onReachedEnd = { reachedEnd++ },
                 onWordTap = { c, p, t, w -> taps += listOf(c, p, t, w) }, onSelection = { _, _ -> },
                 onRate = if (rate) { { rates++ } } else null,
+                nextInSeries = next?.let { n -> { n } },
             )
         }
     }
@@ -144,6 +146,12 @@ class ReaderScreenTest {
         rule.onNodeWithTag("reader-list").performScrollToNode(hasText("Rate on Hardcover"))
         rule.onNodeWithText("Rate on Hardcover").performClick()
         assertEquals(1, rates)
+    }
+
+    @Test fun theEndNamesTheNextBookInTheSeries() {
+        show(rate = true, next = "Next in Panem: Das Lied (not in your library)")
+        rule.onNodeWithTag("reader-list").performScrollToNode(hasText("Rate on Hardcover"))
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("Next in Panem: Das Lied (not in your library)").fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test fun withoutHardcoverTheEndOffersNoRating() {

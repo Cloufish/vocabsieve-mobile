@@ -75,10 +75,13 @@ import app.vsmobile.library.collectionBooks
 import app.vsmobile.library.collectionsOf
 import app.vsmobile.library.libraryRows
 import app.vsmobile.hardcover.Hardcover
+import app.vsmobile.hardcover.goal
+import kotlinx.coroutines.launch
 import app.vsmobile.hardcover.HcBook
 import app.vsmobile.hardcover.hardcoverRef
 import app.vsmobile.hardcover.scoreLabel
 import app.vsmobile.library.Book
+import app.vsmobile.ui.hardcover.HardcoverBookInfo
 import app.vsmobile.ui.hardcover.HardcoverRateDialog
 import app.vsmobile.ui.hardcover.starsText
 import app.vsmobile.library.TranscriptStatus
@@ -117,6 +120,8 @@ fun LibraryScreen(
     hardcover: Hardcover? = null,
     /** The user's rating of each library book they rated. */
     hardcoverRatings: Map<String, Double> = emptyMap(),
+    /** The language being learnt, by name, for the review field. */
+    hardcoverLanguage: String? = null,
     today: Long = java.time.LocalDate.now().toEpochDay(),
     modifier: Modifier = Modifier,
 ) {
@@ -152,6 +157,18 @@ fun LibraryScreen(
     val context = LocalContext.current
     // The book being rated on Hardcover.
     var rateBook by remember { mutableStateOf<Book?>(null) }
+    // The book whose Hardcover info is shown, and the one being marked Did Not Finish.
+    var infoBook by remember { mutableStateOf<Book?>(null) }
+    var dnfBook by remember { mutableStateOf<Book?>(null) }
+    val hcScope = androidx.compose.runtime.rememberCoroutineScope()
+    // The user's reading goal on Hardcover, looked up once per library visit.
+    val goal by androidx.compose.runtime.produceState<app.vsmobile.hardcover.HcGoal?>(null, hardcover) {
+        value = try {
+            hardcover?.goal(java.time.LocalDate.ofEpochDay(today), background = true)
+        } catch (e: app.vsmobile.hardcover.HardcoverException) {
+            null
+        }
+    }
     val selectedBook = remember(selection, books) { selection.singleOrNull()?.let { id -> books.firstOrNull { it.id == id } } }
     // Back leaves selection first, then the search, then the open collection.
     BackHandler(enabled = selecting || query != null || open != null) {
@@ -197,6 +214,8 @@ fun LibraryScreen(
                 onFavourite = { viewModel.favouriteSelected(true) },
                 onUnfavourite = { viewModel.favouriteSelected(false) },
                 onRate = if (hardcover != null && selectedBook != null) { { rateBook = selectedBook } } else null,
+                onAbout = if (hardcover != null && selectedBook != null) { { infoBook = selectedBook } } else null,
+                onDidNotFinish = if (hardcover != null && selectedBook != null && states[selectedBook.id]?.finished == false) { { dnfBook = selectedBook } } else null,
             )
         }
         // Above the tabs, and above an open collection too.
@@ -216,6 +235,14 @@ fun LibraryScreen(
                     )
                 }
             }
+        }
+        val hcGoal = goal
+        if (!selecting && open == null && hcGoal != null && loaded && books.isNotEmpty()) {
+            Text(
+                app.vsmobile.ui.theme.numerals(app.vsmobile.hardcover.goalLine(hcGoal)),
+                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp).testTag("hardcover-goal"),
+            )
         }
         if (showStats) ListeningStatsDialog(listeningDays, today, onDismiss = { showStats = false }, cards = cardsByDay, onOpenCards = onOpenCards?.let { open -> { showStats = false; open() } })
         if (!selecting && open == null && loaded && books.isNotEmpty()) {
@@ -351,6 +378,40 @@ fun LibraryScreen(
             hardcover, rating.id, hardcoverRef(context, rating),
             onDismiss = { rateBook = null; viewModel.clearSelection() },
             onSaved = onMessage,
+            language = hardcoverLanguage,
+        )
+    }
+    val about = infoBook
+    if (about != null && hardcover != null) {
+        HardcoverBookInfo(hardcover, about.id, hardcoverRef(context, about), books, onDismiss = { infoBook = null; viewModel.clearSelection() })
+    }
+    val dnf = dnfBook
+    if (dnf != null && hardcover != null) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { dnfBook = null },
+            title = { Text("Mark it Did Not Finish on Hardcover?") },
+            text = { Text("\u201c${dnf.title}\u201d moves to your Did Not Finish shelf on Hardcover. Your place in the book here stays.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    dnfBook = null
+                    viewModel.clearSelection()
+                    hcScope.launch {
+                        onMessage(
+                            try {
+                                val book = hardcover.lookup(dnf.id, hardcoverRef(context, dnf))
+                                if (book == null) "Hardcover has no book called \u201c${dnf.title}\u201d"
+                                else {
+                                    hardcover.setStatus(book.id, app.vsmobile.hardcover.STATUS_DNF, hardcover.myBook(book.id))
+                                    "Marked Did Not Finish on Hardcover"
+                                }
+                            } catch (e: app.vsmobile.hardcover.HardcoverException) {
+                                e.message.orEmpty()
+                            },
+                        )
+                    }
+                }) { Text("Mark") }
+            },
+            dismissButton = { TextButton(onClick = { dnfBook = null }) { Text("Cancel") } },
         )
     }
 }
@@ -404,6 +465,10 @@ private fun SelectionBar(
     onUnfavourite: () -> Unit,
     /** Rates the one selected book on Hardcover; null hides the action. */
     onRate: (() -> Unit)? = null,
+    /** Shows what Hardcover knows about the one selected book; null hides the action. */
+    onAbout: (() -> Unit)? = null,
+    /** Marks the one selected started book Did Not Finish on Hardcover; null hides the action. */
+    onDidNotFinish: (() -> Unit)? = null,
 ) {
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -418,6 +483,8 @@ private fun SelectionBar(
             TextButton(onClick = onFavourite) { Text("Add to favourites") }
             TextButton(onClick = onUnfavourite) { Text("Remove from favourites") }
             if (onRate != null) TextButton(onClick = onRate) { Text("Rate on Hardcover") }
+            if (onAbout != null) TextButton(onClick = onAbout) { Text("About this book") }
+            if (onDidNotFinish != null) TextButton(onClick = onDidNotFinish) { Text("Did not finish") }
         }
     }
     HorizontalDivider()
