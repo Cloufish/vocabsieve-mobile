@@ -13,6 +13,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsSelected
 import app.vsmobile.tracking.ScoreWeights
+import app.vsmobile.ui.waitForValue
 import kotlinx.coroutines.CompletableDeferred
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.assertIsEnabled
@@ -471,7 +472,7 @@ class TrackingScreenTest {
         assertEquals("Language Learning::German::GERMAN Sentence Mining", runBlocking { settings.prefs.first() }.deck)
         rule.onNodeWithTag("tracking-deck").performClick()
         rule.onNodeWithText(ALL_DECKS).performClick()
-        rule.waitUntil(5_000) { runBlocking { settings.prefs.first() }.deck == "" }
+        rule.waitForValue(settings.prefs) { it.deck == "" }
     }
 }
 

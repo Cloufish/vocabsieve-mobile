@@ -10,8 +10,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import app.vsmobile.hardcover.HardcoverException
 import app.vsmobile.settings.HardcoverSettings
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
+import app.vsmobile.ui.waitForValue
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -37,7 +36,7 @@ class HardcoverScreenTest {
     @Test fun aPastedTokenIsSavedWithoutBearer() {
         rule.setContent { HardcoverScreen(settings, check = { "leser" }) }
         rule.onNodeWithTag("hardcover-token").performTextInput("Bearer eyJabc")
-        rule.waitUntil(5_000) { runBlocking { settings.token.first() } == "eyJabc" }
+        rule.waitForValue(settings.token) { it == "eyJabc" }
     }
 
     @Test fun checkingSaysWhoseTokenItIs() {
@@ -64,8 +63,8 @@ class HardcoverScreenTest {
     @Test fun wantToReadAndPausingCanBeSwitched() {
         rule.setContent { HardcoverScreen(settings, check = { "leser" }) }
         rule.onNodeWithTag("hardcover-want-to-read").performScrollTo().performClick()
-        rule.waitUntil(5_000) { runBlocking { settings.wantToRead.first() } }
+        rule.waitForValue(settings.wantToRead) { it }
         rule.onNodeWithTag("hardcover-pause").performScrollTo().performClick()
-        rule.waitUntil(5_000) { !runBlocking { settings.pause.first() } }
+        rule.waitForValue(settings.pause) { !it }
     }
 }

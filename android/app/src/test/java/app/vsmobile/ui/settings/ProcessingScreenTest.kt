@@ -12,6 +12,7 @@ import app.vsmobile.dict.DictProcessing
 import app.vsmobile.dict.PreprocessRule
 import app.vsmobile.settings.MiningSettings
 import app.vsmobile.settings.ProcessingSettings
+import app.vsmobile.ui.waitForValue
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
@@ -58,7 +59,7 @@ class ProcessingScreenTest {
         rule.onNodeWithTag("rule-add").performClick()
         rule.onNodeWithTag("rule-error-0").assertExists() // empty pattern is flagged
         rule.onNodeWithTag("rule-pattern-0").performTextInput("[!?]$")
-        rule.waitUntil(5_000) { runBlocking { processing.rules.first() } == listOf(PreprocessRule("[!?]$", "")) }
+        rule.waitForValue(processing.rules) { it == listOf(PreprocessRule("[!?]$", "")) }
         rule.onAllNodesWithTag("rule-error-0").fetchSemanticsNodes().let { assertEquals(0, it.size) }
     }
 
@@ -74,7 +75,7 @@ class ProcessingScreenTest {
         rule.onNodeWithTag("proc-row-A").performScrollTo().performClick()
         rule.onNodeWithTag("proc-skip").performTextReplacement("2")
         rule.onNodeWithTag("proc-save").performClick()
-        rule.waitUntil(5_000) { runBlocking { processing.processing.first() }["A"] != null }
+        rule.waitForValue(processing.processing) { it["A"] != null }
         assertEquals(DictProcessing(skipTop = 2), runBlocking { processing.processing.first() }["A"])
     }
 }

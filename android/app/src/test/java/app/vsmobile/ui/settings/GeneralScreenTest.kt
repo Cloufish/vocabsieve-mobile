@@ -7,6 +7,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import app.vsmobile.settings.MiningSettings
+import app.vsmobile.ui.waitForValue
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
@@ -31,7 +32,7 @@ class GeneralScreenTest {
         rule.onNodeWithText("Forvo audio format").performScrollTo().assertExists()
         rule.onNodeWithText("mp3 plays on iOS").performScrollTo().assertExists()
         rule.onNodeWithTag("forvo-format-mp3").performScrollTo().performClick()
-        rule.waitUntil(5_000) { runBlocking { settings.prefs.first().forvoFormat } == "mp3" }
+        rule.waitForValue(settings.prefs) { it.forvoFormat == "mp3" }
         assertEquals("mp3", runBlocking { settings.prefs.first().forvoFormat })
     }
 }
