@@ -31,7 +31,7 @@ class MiningSettingsTest {
         assertEquals(emptyList<String>(), p.group2)
         assertEquals(false, p.group2Enabled)
         assertEquals(LemmaPolicy.LEMMA_FIRST, p.lemmaPolicy)
-        assertEquals(100, p.clipPaddingMs)
+        assertEquals(0, p.clipPaddingMs)
     }
 
     @Test fun changesRoundTrip() = runTest {
@@ -91,7 +91,7 @@ class MiningSettingsTest {
         assertEquals(listOf("Wiktionary (English)"), settings.prefs.first().group2)
         profiles.switchTo("1")
         val p = settings.prefs.first()
-        assertEquals(100, p.clipPaddingMs)
+        assertEquals(0, p.clipPaddingMs)
         assertEquals(MiningPrefs().group1, p.group1)
         assertEquals("https://de.example", p.lingvaUrl)
     }

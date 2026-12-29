@@ -13,6 +13,10 @@ data class Mp3Frame(
     val durationUs: Long,
     val samples: Int = 0,
     val sampleRate: Int = 0,
+    /** Size of everything before the frame's sound data, without a checksum: the header and the side info. */
+    internal val headSize: Int = 0,
+    /** How many bytes before this frame's data its sound begins: in the data of the frames before it (the "bit reservoir"). */
+    internal val borrowed: Int = 0,
 ) {
     internal val exactDurationUs: Double
         get() = if (sampleRate > 0) samples * 1_000_000.0 / sampleRate else durationUs.toDouble()
@@ -20,7 +24,14 @@ data class Mp3Frame(
 
 data class ClipResult(val actualStartMs: Long, val actualEndMs: Long, val bytes: Long)
 
-private class Header(val size: Int, val samples: Int, val sampleRate: Int, val xingOffset: Int, val hasCrc: Boolean)
+private class Header(val size: Int, val samples: Int, val sampleRate: Int, val xingOffset: Int, val hasCrc: Boolean) {
+    val mpeg1 get() = samples == SAMPLES_V1
+}
+
+private const val SAMPLES_V1 = 1152
+
+/** No frame borrows from further back: 511 bytes at most, of frames that carry some 20 at the very least. */
+private const val MAX_LEAD_IN = 32
 
 private const val TAIL_ALLOWANCE = 128 // ID3v1 tag size
 
@@ -91,7 +102,7 @@ private fun parseHeader(w: Window, at: Int): Header? {
     val mpeg1 = version == 3
     val sampleRate = when (version) { 3 -> RATES_V1[srIdx]; 2 -> RATES_V2[srIdx]; else -> RATES_V25[srIdx] }
     val bitrate = (if (mpeg1) BITRATES_V1[brIdx] else BITRATES_V2[brIdx]) * 1000
-    val samples = if (mpeg1) 1152 else 576
+    val samples = if (mpeg1) SAMPLES_V1 else 576
     val size = (if (mpeg1) 144 else 72) * bitrate / sampleRate + padding
     val mono = (b3 shr 6) == 3
     val side = if (mpeg1) (if (mono) 17 else 32) else (if (mono) 9 else 17)
@@ -152,8 +163,10 @@ private fun scanInternal(input: InputStream, onFrame: (Mp3Frame) -> Boolean) {
             firstChecked = true
             if (isInfoFrame(w, h)) { w.skip(h.size.toLong()); continue }
         }
+        val side = if (h.hasCrc) 6 else 4
+        val borrowed = if (h.mpeg1) (w[side] shl 1) or (w[side + 1] shr 7) else w[side]
         val frame = Mp3Frame(
-            w.pos, h.size, Math.round(h.samples * 1_000_000.0 / h.sampleRate), h.samples, h.sampleRate,
+            w.pos, h.size, Math.round(h.samples * 1_000_000.0 / h.sampleRate), h.samples, h.sampleRate, h.xingOffset, borrowed,
         )
         if (!onFrame(frame)) return
         w.skip(h.size.toLong())
@@ -163,6 +176,9 @@ private fun scanInternal(input: InputStream, onFrame: (Mp3Frame) -> Boolean) {
 
 /**
  * Copies the frames overlapping [startMs, endMs] unchanged (no re-encode, no ID3, no Xing).
+ * A frame's sound fades in over the frame before it, and usually begins in the data of the few before that. Without them a
+ * player leaves out the first 40 to 90 ms. So the frame before is copied too, and those that only hold data come along
+ * silenced (see [silenced]); [ClipResult.actualStartMs] is where the first frame asked for begins.
  * [open] is invoked twice: once to scan, once to copy.
  * Returns bytes == 0 when no frame overlaps.
  */
@@ -170,6 +186,7 @@ fun cutClip(open: () -> InputStream, startMs: Long, endMs: Long, out: OutputStre
     val startUs = startMs * 1000.0
     val endUs = endMs * 1000.0
     val picked = ArrayList<Mp3Frame>()
+    val before = ArrayDeque<Mp3Frame>()
     var t = 0.0
     var firstUs = 0.0
     var lastUs = 0.0
@@ -182,14 +199,29 @@ fun cutClip(open: () -> InputStream, startMs: Long, endMs: Long, out: OutputStre
                 if (picked.isEmpty()) firstUs = fs
                 picked += f
                 lastUs = t
+            } else {
+                before += f
+                if (before.size > MAX_LEAD_IN) before.removeFirst()
             }
             true
         }
     }
     if (picked.isEmpty()) return ClipResult(0, 0, 0)
+    val fadeIn = before.lastOrNull()
+    val leadIn = if (fadeIn == null) emptyList() else leadIn(before.dropLast(1), fadeIn.borrowed)
+    if (fadeIn != null) picked.add(0, fadeIn)
     var written = 0L
     open().use { src ->
         val w = Window(src)
+        var available = 0
+        for (f in leadIn) {
+            w.skip(f.offset - w.pos)
+            if (w.fill(f.size) < f.size) throw java.io.IOException("mp3 changed while cutting")
+            out.write(silenced(ByteArray(f.size) { w[it].toByte() }, f, available))
+            w.skip(f.size.toLong())
+            available += f.dataSize
+            written += f.size
+        }
         val chunk = ByteArray(8192)
         for (f in picked) {
             w.skip(f.offset - w.pos)
@@ -206,6 +238,33 @@ fun cutClip(open: () -> InputStream, startMs: Long, endMs: Long, out: OutputStre
         }
     }
     return ClipResult(Math.floor(firstUs / 1000).toLong(), Math.ceil(lastUs / 1000).toLong(), written)
+}
+
+private val Mp3Frame.dataSize get() = size - headSize
+
+/** The last of [before] that together hold the [borrowed] bytes before the frame after them. */
+private fun leadIn(before: List<Mp3Frame>, borrowed: Int): List<Mp3Frame> {
+    var held = 0
+    return before.takeLastWhile { f -> (held < borrowed).also { held += f.dataSize } }
+}
+
+/**
+ * [frame] with its data but without a sound of its own: the side info, which describes the sound, is cleared. It still says
+ * that the frame begins [available] bytes back, because a player forgets the data nothing refers to any more. A checksum
+ * would no longer match, so the frame says it has none; its two bytes then count as data nobody uses.
+ */
+private fun silenced(frame: ByteArray, f: Mp3Frame, available: Int): ByteArray {
+    val crc = (frame[1].toInt() and 1) == 0
+    frame.fill(0, 4, f.headSize + if (crc) 2 else 0)
+    frame[1] = (frame[1].toInt() or 1).toByte()
+    if (f.samples == SAMPLES_V1) {
+        val back = minOf(available, 511)
+        frame[4] = (back shr 1).toByte()
+        frame[5] = ((back and 1) shl 7).toByte()
+    } else {
+        frame[4] = minOf(available, 255).toByte()
+    }
+    return frame
 }
 
 /** Clip window around a cue: padded, trimmed, clamped to [0, duration], start < end guaranteed. */

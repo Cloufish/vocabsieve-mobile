@@ -25,7 +25,7 @@ data class MiningPrefs(
     val lingvaUrl: String = "",
     val boldWord: Boolean = true,
     val capitalizeFirst: Boolean = false,
-    val clipPaddingMs: Int = 100,
+    val clipPaddingMs: Int = 0,
     val lastNSeconds: Int = 10,
     val headsetNextMines: Boolean = false,
     val webLookupPattern: String = "https://en.wiktionary.org/wiki/@@@@#German",

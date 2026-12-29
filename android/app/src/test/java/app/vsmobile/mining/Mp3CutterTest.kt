@@ -105,6 +105,64 @@ class Mp3CutterTest {
         assertArrayEquals(data.copyOfRange(first * 417, first * 417 + b.size), b)
     }
 
+    /** [n] frames whose sound begins [borrowed] bytes before them, in the data of earlier frames; [data] is where a frame's own data begins. */
+    private fun borrowing(n: Int, borrowed: Int, header: ByteArray = h128, size: Int = 417, data: Int = 36, side: Int = 4, mpeg1: Boolean = true) =
+        ByteArray(0).let { var a = it; repeat(n) { i -> a += frame(header, size).also { f ->
+            if (mpeg1) { f[side] = (borrowed shr 1).toByte(); f[side + 1] = ((borrowed and 1) shl 7).toByte() } else f[side] = borrowed.toByte()
+            f[side + 4] = 0x55 // something of the sound's description
+            f[data] = i.toByte(); f[size - 1] = i.toByte()
+        } }; a }
+
+    private fun cut(source: ByteArray, from: Long, to: Long): Pair<ByteArray, ClipResult> {
+        val out = ByteArrayOutputStream()
+        val r = cutClip({ ByteArrayInputStream(source) }, from, to, out)
+        return out.toByteArray() to r
+    }
+
+    @Test fun theFramesTheFirstOneBorrowsFromComeAlongSilenced() {
+        val source = borrowing(200, borrowed = 501) // 381 bytes of data in a frame: two frames back
+        val (b, r) = cut(source, 1000, 2000)
+        // 1000 ms is in frame 38, whose sound fades in over frame 37: that one is played, and 35 and 36 hold its data.
+        assertEquals(37, b[2 * 417 + 36].toInt())
+        assertArrayEquals(source.copyOfRange(37 * 417, 37 * 417 + b.size - 2 * 417), b.copyOfRange(2 * 417, b.size))
+        assertTrue(r.actualStartMs in 973..1000) // the lead-in isn't counted
+        assertEquals(b.size.toLong(), r.bytes)
+        for (k in 0..1) {
+            val f = b.copyOfRange(k * 417, (k + 1) * 417)
+            assertArrayEquals(h128, f.copyOf(4))
+            assertArrayEquals(source.copyOfRange((35 + k) * 417 + 36, (36 + k) * 417), f.copyOfRange(36, 417)) // the data itself is kept
+            val side = ByteArray(32)
+            if (k == 1) { side[0] = (381 shr 1).toByte(); side[1] = 0x80.toByte() } // it reaches back over the frame before, so that one's data stays available
+            assertArrayEquals(side, f.copyOfRange(4, 36))
+        }
+    }
+
+    @Test fun atTheStartOfAFileThereAreOnlyTheFramesThereAre() {
+        val source = borrowing(50, borrowed = 501)
+        assertEquals(0, cut(source, 0, 500).first[36].toInt())
+        val (b, _) = cut(source, 60, 500)
+        assertEquals(listOf(0, 1, 2), (0..2).map { b[it * 417 + 36].toInt() })
+        assertEquals(listOf(0, 0x55, 0x55), (0..2).map { b[it * 417 + 8].toInt() })
+    }
+
+    @Test fun framesWithAChecksumAreSilencedWithoutOne() {
+        val h = byteArrayOf(0xFF.toByte(), 0xFA.toByte(), 0x90.toByte(), 0x64)
+        val (b, _) = cut(borrowing(200, borrowed = 300, header = h, data = 38, side = 6), 1000, 2000)
+        assertEquals(36, b[38].toInt())
+        assertEquals(0xFB.toByte(), b[1])
+        assertArrayEquals(ByteArray(34), b.copyOfRange(4, 38))
+        assertEquals(0xFA.toByte(), b[417 + 1])
+        assertEquals(37, b[417 + 38].toInt())
+    }
+
+    @Test fun mpeg2FramesBorrowToo() {
+        val h = byteArrayOf(0xFF.toByte(), 0xF3.toByte(), 0x80.toByte(), 0xC4.toByte()) // 22.05 kHz mono: 13 bytes, then 195 of data
+        val (b, _) = cut(borrowing(200, borrowed = 250, header = h, size = 208, data = 13, mpeg1 = false), 1000, 2000)
+        assertEquals(listOf(35, 36, 37, 38), (0..3).map { b[it * 208 + 13].toInt() })
+        assertEquals(listOf(0, 195, 250, 250), (0..3).map { b[it * 208 + 4].toInt() and 0xFF })
+        assertEquals(listOf(0, 0, 0x55, 0x55), (0..3).map { b[it * 208 + 8].toInt() })
+    }
+
     @Test fun cutDropsId3AndXing() {
         val x = frame().also { "Xing".toByteArray().copyInto(it, 36) }
         val id3 = byteArrayOf('I'.code.toByte(), 'D'.code.toByte(), '3'.code.toByte(), 4, 0, 0, 0, 0, 0, 10) + ByteArray(10)

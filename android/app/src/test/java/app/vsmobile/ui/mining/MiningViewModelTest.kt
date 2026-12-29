@@ -224,17 +224,24 @@ class MiningViewModelTest {
         assertEquals(LemmaPolicy.LEMMA_FIRST, policiesSeen.first()("other"))
     }
 
+    @Test fun theClipPaddingIsAddedOnBothSides() = runTest {
+        miningPrefs = TRANSLATING.copy(clipPaddingMs = 150)
+        vm()
+        advanceUntilIdle()
+        assertEquals(850L to 2150L, cuts.last())
+    }
+
     @Test fun nudgeStartRecutsWithTheTrim() = runTest {
         val vm = vm()
         advanceUntilIdle()
-        assertEquals(900L to 2100L, cuts.last()) // cue 1000..2000 with 100 ms padding
+        assertEquals(1000L to 2000L, cuts.last()) // the cue itself: no padding unless the user sets some
         vm.nudgeStart(-500)
         advanceUntilIdle()
         assertEquals(-500L, vm.state.value.trimStartMs)
-        assertEquals(400L to 2100L, cuts.last())
+        assertEquals(500L to 2000L, cuts.last())
         vm.nudgeEnd(500)
         advanceUntilIdle()
-        assertEquals(400L to 2600L, cuts.last())
+        assertEquals(500L to 2500L, cuts.last())
         assertNotNull(vm.state.value.file)
     }
 
@@ -454,7 +461,7 @@ class MiningViewModelTest {
         cutGate!!.countDown()
         awaitReal { cuts.size >= 2 }
         awaitReal { vm.state.value.trimStartMs == -500L && vm.state.value.file != null }
-        assertEquals(400L to 2100L, cuts.last())
+        assertEquals(500L to 2000L, cuts.last())
     }
 
     @Test fun clearWaitsForARunningCutBeforeDeletingTheClip() = runTest {
@@ -543,7 +550,7 @@ class MiningViewModelTest {
         val moment = request.copy(sentence = "", selection = "", cueStartMs = 0, cueEndMs = 5_000, unverified = true)
         val vm = vm(req = moment)
         advanceUntilIdle()
-        assertEquals(0L to 5_100L, cuts.last()) // start clamped at 0
+        assertEquals(0L to 5_000L, cuts.last()) // start clamped at 0
         assertNotNull(vm.state.value.file)
         vm.setSentence("Hallo")
         vm.setDef1("hello") // nothing was looked up: the definitions are typed in
