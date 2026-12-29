@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -18,6 +19,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 
 /** Settings index, with a search over every setting's name. */
@@ -76,6 +78,7 @@ fun SettingsHome(
                 ListItem(
                     headlineContent = { Text(hit.label) },
                     supportingContent = { Text(hit.page.title) },
+                    leadingContent = { PageIcon(hit.page) },
                     modifier = Modifier.clickable { open(hit.page) }.testTag("settings-hit"),
                 )
                 HorizontalDivider()
@@ -85,12 +88,19 @@ fun SettingsHome(
         ListItem(
             headlineContent = { Text("Profiles") },
             supportingContent = activeProfile?.let { name -> { Text("Active: $name") } },
+            leadingContent = { PageIcon(SettingsPage.PROFILES) },
             modifier = Modifier.clickable(onClick = onOpenProfiles),
         )
         HorizontalDivider()
         for (page in SettingsPage.entries.drop(1)) {
-            ListItem(headlineContent = { Text(page.title) }, modifier = Modifier.clickable { open(page) })
+            ListItem(headlineContent = { Text(page.title) }, leadingContent = { PageIcon(page) }, modifier = Modifier.clickable { open(page) })
             HorizontalDivider()
         }
     }
+}
+
+/** Not described: the page's name is next to it. */
+@Composable
+private fun PageIcon(page: SettingsPage) {
+    Icon(painterResource(page.icon), contentDescription = null, modifier = Modifier.testTag("settings-icon"))
 }

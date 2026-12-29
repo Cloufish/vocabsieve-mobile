@@ -1,20 +1,23 @@
 package app.vsmobile.ui.settings
 
+import androidx.annotation.DrawableRes
+import app.vsmobile.R
+
 /** The settings screens a search result can open. */
-enum class SettingsPage(val title: String) {
-    PROFILES("Profiles"),
-    GENERAL("General"),
-    SOURCES("Sources"),
-    PROCESSING("Processing"),
-    ANKI("Anki"),
-    HARDCOVER("Hardcover"),
-    NETWORK("Network"),
-    TRACKING("Tracking"),
-    INTERFACE("Interface"),
-    MISC("Misc"),
-    PLAYER("Player"),
-    LOCAL_RESOURCES("Manage local resources"),
-    ABOUT("About"),
+enum class SettingsPage(val title: String, @param:DrawableRes val icon: Int) {
+    PROFILES("Profiles", R.drawable.ic_account_circle),
+    GENERAL("General", R.drawable.ic_settings),
+    SOURCES("Sources", R.drawable.ic_book),
+    PROCESSING("Processing", R.drawable.ic_auto_fix_high),
+    ANKI("Anki", R.drawable.ic_style),
+    HARDCOVER("Hardcover", R.drawable.ic_local_library),
+    NETWORK("Network", R.drawable.ic_wifi),
+    TRACKING("Tracking", R.drawable.ic_trending_up),
+    INTERFACE("Interface", R.drawable.ic_palette),
+    MISC("Misc", R.drawable.ic_more_horiz),
+    PLAYER("Player", R.drawable.ic_headphones),
+    LOCAL_RESOURCES("Manage local resources", R.drawable.ic_folder_outline),
+    ABOUT("About", R.drawable.ic_info),
 }
 
 /** One setting: its label as the screen shows it, and extra words people may search for. */

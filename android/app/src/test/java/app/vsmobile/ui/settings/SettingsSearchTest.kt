@@ -33,6 +33,10 @@ class SettingsIndexTest {
         assertEquals(SettingsPage.ABOUT, searchSettings("privacy").single().page)
     }
 
+    @Test fun everyPageHasAnIconOfItsOwn() {
+        assertEquals(SettingsPage.entries.size, SettingsPage.entries.map { it.icon }.distinct().size)
+    }
+
     @Test fun blankOrUnknownQueriesFindNothing() {
         assertTrue(searchSettings("   ").isEmpty())
         assertTrue(searchSettings("zzzz").isEmpty())
@@ -57,6 +61,15 @@ class SettingsSearchTest {
         rule.onAllNodesWithTag("settings-hit").assertCountEquals(1)
         rule.onNodeWithText("Clip padding").performClick()
         assertEquals("player", opened)
+    }
+
+    @Test fun everyPageInTheListAndEveryHitShowsItsIcon() {
+        rule.setContent {
+            SettingsHome({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
+        }
+        rule.onAllNodesWithTag("settings-icon", useUnmergedTree = true).assertCountEquals(SettingsPage.entries.size)
+        rule.onNodeWithTag("settings-search").performTextInput("padding")
+        rule.onAllNodesWithTag("settings-icon", useUnmergedTree = true).assertCountEquals(1)
     }
 
     @Test fun noMatchSaysSo() {
