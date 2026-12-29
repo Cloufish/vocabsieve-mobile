@@ -54,6 +54,20 @@ class SentencesTest {
         assertEquals("犬も好きです。", r.sentence)
     }
 
+    @Test fun aQuoteThatOpensRightAfterAStopBeginsTheNextSentence() {
+        val text = "彼は笑った。「行こう！」と言った。"
+        val tokens = tokenize(text, TokenizerMode.CJK).filter { it.isWord }
+        val at = tokens.indexOfFirst { it.text == "行" }
+        assertEquals("「行こう！」と言った。", readerRequest(book, 0, text, at, at, TokenizerMode.CJK)!!.sentence)
+    }
+
+    @Test fun arabicAndGreekQuestionsEndASentence() {
+        val ar = "أين الكتاب؟ هو هنا."
+        assertEquals("أين الكتاب؟", readerRequest(book, 0, ar, 1, 1, TokenizerMode.SPACED)!!.sentence)
+        val el = "Πού είναι; Εδώ είναι."
+        assertEquals("Πού είναι;", readerRequest(book, 0, el, 1, 1, TokenizerMode.SPACED)!!.sentence)
+    }
+
     @Test fun aParagraphWithoutWordsGivesNoRequest() {
         assertNull(readerRequest(book, 0, "* * *", 0, 0, TokenizerMode.SPACED))
     }

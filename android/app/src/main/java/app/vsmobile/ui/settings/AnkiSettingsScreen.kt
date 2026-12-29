@@ -97,6 +97,8 @@ fun AnkiSettingsScreen(
     onOpenSources: () -> Unit = {},
     onMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
+    /** The active profile's language: some have a default note type of their own. */
+    lang: String = "de",
 ) {
     val loaded by settings.prefs.collectAsStateWithLifecycle(initialValue = null)
     val prefs = loaded ?: return
@@ -157,10 +159,11 @@ fun AnkiSettingsScreen(
     }
     create = { prompted ->
         scope.launch {
-            val result = withContext(Dispatchers.IO) { createDefaultNoteType(gateway, prefs.deck) }
+            val result = withContext(Dispatchers.IO) { createDefaultNoteType(gateway, prefs.deck, lang) }
+            val name = DefaultNoteType.nameFor(lang)
             when (result) {
                 is DefaultModelResult.Created, is DefaultModelResult.AlreadyExists -> {
-                    settings.setNoteType(DefaultNoteType.NAME)
+                    settings.setNoteType(name)
                     settings.setFields(DefaultNoteType.fieldMap())
                     // Prefs may be unchanged while the note type now exists in Anki, so the prefs-driven recheck can't cover this.
                     onRecheckConfig()
@@ -168,11 +171,11 @@ fun AnkiSettingsScreen(
                     onMessage(
                         when {
                             result is DefaultModelResult.Created && result.deckCreated ->
-                                "Created note type ${DefaultNoteType.NAME} and deck \"${prefs.deck}\""
-                            result is DefaultModelResult.Created -> "Created note type ${DefaultNoteType.NAME}"
+                                "Created note type $name and deck \"${prefs.deck}\""
+                            result is DefaultModelResult.Created -> "Created note type $name"
                             result is DefaultModelResult.AlreadyExists && result.deckCreated ->
-                                "Note type ${DefaultNoteType.NAME} already exists — now using it; created deck \"${prefs.deck}\""
-                            else -> "Note type ${DefaultNoteType.NAME} already exists — now using it"
+                                "Note type $name already exists — now using it; created deck \"${prefs.deck}\""
+                            else -> "Note type $name already exists — now using it"
                         },
                     )
                 }

@@ -220,7 +220,6 @@ class AnkiTracker(
     private fun unavailable(s: Snapshot): String? = when {
         !s.ankiEnabled -> "Anki is turned off in Anki settings"
         status.value.conn != Conn.CONNECTED -> "Anki is not connected"
-        s.profile.lang == "ja" || s.profile.lang == "zh" -> "Word tracking is not available for Japanese and Chinese"
         else -> null
     }
 

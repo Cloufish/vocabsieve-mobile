@@ -1,5 +1,6 @@
 package app.vsmobile.ui.mining
 
+import app.vsmobile.mining.NoteBuilder
 import app.vsmobile.mining.deckNamesBook
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -23,6 +24,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import app.vsmobile.ui.theme.ScaledText
+import app.vsmobile.ui.theme.inLanguage
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
@@ -50,7 +52,6 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.fromHtml
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.vsmobile.dict.LookupResult
@@ -94,6 +95,8 @@ fun MiningSheet(
     textScale: Float,
     onDismiss: () -> Unit,
     onMessage: (String) -> Unit,
+    /** The language of the sentence and the word. */
+    lang: String,
     /** A note was added: the message, and the Anki search that finds it (for a "View in Anki" button). */
     onAdded: (text: String, browseQuery: String) -> Unit = { t, _ -> onMessage(t) },
 ) {
@@ -135,7 +138,7 @@ fun MiningSheet(
     var expanded by rememberSaveable { mutableStateOf(false) }
     if (!expanded) {
         androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
-            ScaledText(textScale) {
+            TextIn(lang, textScale) {
                 Box {
                     MiningPopupContent(state, vm.request, vm.actions(openWeb, openDeck = { deckDialog = true }), onExpand = { expanded = true })
                     SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
@@ -143,7 +146,7 @@ fun MiningSheet(
             }
         }
     } else ModalBottomSheet(onDismissRequest = onDismiss) {
-        ScaledText(textScale) {
+        TextIn(lang, textScale) {
             Box {
                 MiningSheetContent(state, vm.request, vm.actions(openWeb, openDeck = { deckDialog = true }))
                 SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
@@ -165,6 +168,11 @@ fun MiningSheet(
 }
 
 @Composable
+private fun TextIn(lang: String, scale: Float, content: @Composable () -> Unit) = ScaledText(scale) {
+    MaterialTheme(typography = MaterialTheme.typography.inLanguage(lang), content = content)
+}
+
+@Composable
 fun MiningSheetContent(
     state: MiningUiState,
     request: MiningRequest,
@@ -179,7 +187,7 @@ fun MiningSheetContent(
             value = state.sentence, onValueChange = actions.onSentence, label = { Text("Sentence") },
             modifier = Modifier.fillMaxWidth().testTag("sentence"),
         )
-        Text(boldSelection(state.sentence, request.selection), style = MaterialTheme.typography.bodyMedium)
+        Text(boldSelection(state.sentence, request.selection, request.selectionStart), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth())
         if (request.unverified) {
             Text(
                 "Check the sentence \u2014 no transcript for this moment",
@@ -333,27 +341,10 @@ private fun DefinitionPanel(
     }
 }
 
-/** The sentence with the first whole-word occurrence of [selection] in bold. */
-internal fun boldSelection(sentence: String, selection: String): AnnotatedString = buildAnnotatedString {
-    var from = 0
-    var at = -1
-    while (selection.isNotEmpty()) {
-        val i = sentence.indexOf(selection, from, ignoreCase = true)
-        if (i < 0) break
-        val end = i + selection.length
-        if ((i == 0 || !sentence[i - 1].isLetterOrDigit()) && (end == sentence.length || !sentence[end].isLetterOrDigit())) {
-            at = i
-            break
-        }
-        from = i + 1
-    }
-    if (at < 0) {
-        append(sentence)
-    } else {
-        append(sentence.substring(0, at))
-        withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(sentence.substring(at, at + selection.length)) }
-        append(sentence.substring(at + selection.length))
-    }
+/** The sentence with [selection] in bold where the note will have it: at [start], else its first whole-word occurrence. */
+internal fun boldSelection(sentence: String, selection: String, start: Int? = null): AnnotatedString = buildAnnotatedString {
+    append(sentence)
+    NoteBuilder.selectionRange(sentence, selection, start)?.let { addStyle(SpanStyle(fontWeight = FontWeight.Bold), it.first, it.last + 1) }
 }
 
 /** Shown when Anki already has the note; duplicates are never added. */
@@ -385,9 +376,9 @@ fun MiningPopupContent(state: MiningUiState, request: MiningRequest, actions: Mi
                 }
             }
             Text(
-                boldSelection(state.sentence, request.selection),
+                boldSelection(state.sentence, request.selection, request.selectionStart),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.testTag("popup-sentence"),
+                modifier = Modifier.fillMaxWidth().testTag("popup-sentence"),
             )
             DeckNotice(state, request)
             if (state.duplicateWarning) DuplicateNotice(state.word, state.deleting, actions.onDeleteExisting)

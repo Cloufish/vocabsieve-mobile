@@ -33,11 +33,16 @@ class YomitanParserTest {
         val (e, info) = parseYomi(zip("index.json" to INDEX, "term_bank_1.json" to bank, "kanji_bank_1.json" to "[[\"x\"]]", "term_meta_bank_1.json" to "[[\"x\"]]"))
         assertEquals("My Yomi", info.suggestedName)
         assertEquals(2, e.size)
-        assertEquals(DictEntry("食べる", "<i>たべる</i><br><ol><li>to eat</li><li>line1<br>line2</li></ol>"), e[0])
+        assertEquals(DictEntry("食べる", "<i>たべる</i><br><ol><li>to eat</li><li>line1<br>line2</li></ol>", reading = "たべる"), e[0])
         assertEquals(
             DictEntry("猫", "<ol><li>cat &lt;b&gt;</li><li>plain<ul><li>one &amp; two</li><li><span>x</span>link</li></ul><br></li></ol>"),
             e[1],
         )
+    }
+
+    @Test fun onlyAKanaReadingIsAnotherSpelling() {
+        val bank = """[["学习","xuéxí","","",0,["to study"],1,""],["كتاب","kitāb","","",0,["book"],1,""],["ラーメン","","","",0,["ramen"],1,""]]"""
+        assertEquals(listOf(null, null, null), parseYomi(zip("index.json" to INDEX, "term_bank_1.json" to bank)).first.map { it.reading })
     }
 
     @Test fun missingIndexJson() {

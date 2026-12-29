@@ -25,5 +25,9 @@ class TokensTest {
         assertEquals(s.length, pos)
     }
 
+    @Test fun marksAboveAndBelowALetterStayInTheWord() {
+        assertEquals(listOf("كِتَابٌ", "جَدِيدٌ"), tokenize("كِتَابٌ جَدِيدٌ.").filter { it.isWord }.map { it.text })
+    }
+
     @Test fun emptyString() = assertEquals(emptyList<Token>(), tokenize(""))
 }

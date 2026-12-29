@@ -5,7 +5,11 @@ import app.vsmobile.settings.AnkiPrefs
 sealed class ConfigIssue(val message: String) {
     object DeckBlank : ConfigIssue(NO_DECK_ISSUE)
     class DeckMissing(val deck: String) : ConfigIssue("Deck \"$deck\" not found in Anki")
-    class NoteTypeMissing(val model: String) : ConfigIssue("Note type \"$model\" not found in Anki")
+    class NoteTypeMissing(val model: String) : ConfigIssue(
+        "Note type \"$model\" not found in Anki" +
+            // One of the app's own, which it can create itself.
+            if (model.startsWith(DefaultNoteType.NAME)) ". Tap \"Use default note type\" in Settings \u2192 Anki to add it" else "",
+    )
     class FieldMissing(val role: String, val field: String, val model: String) :
         ConfigIssue("Field \"$field\" ($role) not in note type \"$model\"")
 }

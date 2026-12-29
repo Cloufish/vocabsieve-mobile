@@ -38,7 +38,7 @@ class WordKeysTest {
     }
 
     @Test fun languageWithoutATableUsesTheLowercasedWord() = runBlocking {
-        assertEquals("dom", keys("pl").key("Dom"))
+        assertEquals("hus", keys("sv").key("Hus"))
     }
 
     @Test fun keysOfTextKeepRepeatsAndDropNonWords() = runBlocking {
@@ -111,6 +111,42 @@ class WordKeysTest {
         "livre" to "livre", "nuit" to "nuit", "porte" to "porte", "lit" to "lit", "point" to "point",
         "reste" to "reste", "place" to "place", "maison" to "maison", "allée" to "allée", "pensée" to "pensée",
     )
+
+    @Test fun aWordOfItsOwnIsNotCountedAsAFormOfAnother() = check(
+        "en",
+        "is" to "be", "went" to "go", "houses" to "house", "running" to "run", "Children" to "child", "don't" to "do", "John's" to "john",
+        "isn’t" to "be", "won't" to "will", "house" to "house", "left" to "leave", "their" to "their",
+    )
+
+    @Test fun portugueseKeys() = check(
+        "pt",
+        "foi" to "ser", "casas" to "casa", "disse-me" to "dizer", "fazê-lo" to "fazer", "dar-lhe-ia" to "dar", "livro" to "livro", "d'água" to "água",
+    )
+
+    @Test fun greekKeys() = check("el", "είναι" to "είμαι", "σπίτια" to "σπίτι", "γυναίκες" to "γυναίκα")
+
+    @Test fun dutchKeys() = check("nl", "huizen" to "huis", "liep" to "lopen", "is" to "zijn", "opgebeld" to "opbellen", "huis" to "huis")
+
+    @Test fun polishKeys() = check("pl", "jest" to "być", "domy" to "dom", "książki" to "książka", "poszedł" to "pójść", "dom" to "dom")
+
+    @Test fun koreanParticlesAndEndingsAreTakenOff() = check(
+        "ko", "학교에서" to "학교", "먹었습니다" to "먹다", "사람들에게는" to "사람", "갔지만" to "가다", "친구" to "친구",
+    )
+
+    @Test fun arabicPrefixesSuffixesAndVowelMarksAreTakenOff() = check(
+        "ar",
+        "الكتاب" to "كتاب", "والكتاب" to "كتاب", "كِتَابٌ" to "كتاب", "كتابه" to "كتاب", "للمدرسة" to "مدرسة", "مدرسته" to "مدرسة", "سيارتي" to "سيارة",
+        "يكتب" to "كتب", "الله" to "الله", "كل" to "كل",
+    )
+
+    @Test fun vietnameseChineseAndJapaneseWordsAreFoundInRunningText() = runBlocking {
+        assertEquals(listOf("tôi", "là", "sinh viên", "đại học"), keys("vi").keys("Tôi là sinh viên đại học."))
+        assertEquals(listOf("我", "喜歡", "學習", "中文"), keys("zh").keys("我喜欢学习中文。"))
+        assertEquals(listOf("昨日", "学校", "で", "食べる"), keys("ja").keys("昨日学校で食べました。"))
+        assertNull(keys("de").found("Haus"))
+    }
+
+    @Test fun simplifiedAndTraditionalChineseAreOneWord() = check("zh", "买卖" to "買賣", "買賣" to "買賣", "学校" to "學校")
 
     @Test fun frenchLemmaChoice() = check("fr", "maison" to "maison", "maisons" to "maison", "est" to "être")
 

@@ -194,15 +194,15 @@ class ReaderViewModel(private val bookId: String, private val deps: ReaderDeps) 
 
     /**
      * A tap on a word of [paragraphIndex] in [chapter]; [tokenIndex] counts all its tokens as [tokenize] in [mode] gives
-     * them. In CJK mode the longest dictionary match from the tapped character is selected, as in the player.
+     * them. Where a token is only a character or a syllable, the dictionary word it belongs to is selected, as in the player.
      */
     fun onWordTap(chapter: Int, paragraphIndex: Int, tokenIndex: Int, word: String, mode: TokenizerMode = TokenizerMode.SPACED) {
         val para = paragraphText(chapter, paragraphIndex) ?: return
         val tokens = tokenize(para, mode)
-        val wordNo = tokens.take(tokenIndex).count { it.isWord }
         viewModelScope.launch {
-            val (match, prefilled) = if (mode == TokenizerMode.CJK) cjkMatch(para, tokens, tokenIndex, word) else null to null
-            open { b -> readerRequest(b, chapter, para, wordNo, wordNo, mode, match, prefilled) }
+            val found = if (mode != TokenizerMode.SPACED) wordAt(para, tokens, tokenIndex, word) else null
+            val wordNo = tokens.take(found?.tokenIndex ?: tokenIndex).count { it.isWord }
+            open { b -> readerRequest(b, chapter, para, wordNo, wordNo, mode, found?.selection, found?.dictionaryForm) }
         }
     }
 
@@ -212,14 +212,14 @@ class ReaderViewModel(private val bookId: String, private val deps: ReaderDeps) 
         viewModelScope.launch { open { b -> readerRequest(b, chapter, para, span.fromToken, span.toToken, mode) } }
     }
 
-    private suspend fun cjkMatch(para: String, tokens: List<app.vsmobile.transcript.Token>, tokenIndex: Int, word: String): Pair<String?, String?> =
+    private suspend fun wordAt(para: String, tokens: List<app.vsmobile.transcript.Token>, tokenIndex: Int, word: String): app.vsmobile.ui.player.TappedWord? =
         try {
             resolveTap(para, tokens, tokenIndex, word, deps.tapDictionary())
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w("ReaderViewModel", "CJK dictionary match failed", e)
-            null to null
+            Log.w("ReaderViewModel", "Finding the tapped word failed", e)
+            null
         }
 
     private fun paragraphText(chapter: Int, index: Int): String? =

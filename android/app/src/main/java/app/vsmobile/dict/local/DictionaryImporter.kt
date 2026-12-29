@@ -11,10 +11,15 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.InputStream
-import java.util.Locale
+import app.vsmobile.lang.dictionaryKey
 import java.util.UUID
 
-data class DictEntry(val headword: String, val html: String)
+data class DictEntry(
+    val headword: String,
+    val html: String,
+    /** Another spelling the entry is found under: a Japanese word's reading in kana. */
+    val reading: String? = null,
+)
 
 /** Lowercased file name to an opener; each call opens a fresh stream the caller closes. */
 typealias ImportFiles = Map<String, () -> InputStream>
@@ -80,11 +85,13 @@ class DictionaryImporter(
                 progress(total)
             }
             val info = parser.parse(files) { e ->
-                val key = e.headword.trim().lowercase(Locale.ROOT)
+                val key = dictionaryKey(e.headword)
                 if (key.isEmpty() || e.html.isBlank()) return@parse
                 // A row must fit a CursorWindow (2 MiB) when read back.
                 val html = if (e.html.length > MAX_ENTRY_HTML) e.html.substring(0, MAX_ENTRY_HTML) + "…" else e.html
-                batch += DictEntryEntity(dictId = id, key = key, headword = e.headword.trim(), html = html)
+                for (k in listOfNotNull(key, e.reading?.let(::dictionaryKey)).distinct()) {
+                    batch += DictEntryEntity(dictId = id, key = k, headword = e.headword.trim(), html = html)
+                }
                 if (batch.size >= IMPORT_BATCH) flush()
             }
             flush()

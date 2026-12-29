@@ -736,13 +736,13 @@ class MiningViewModelTest {
         assertTrue(recordedLookups.isEmpty())
     }
 
-    @Test fun aCjkProfileRecordsNoLookups() = runTest {
+    @Test fun aWordOfALanguageWithoutSpacesIsRecordedToo() = runTest {
         profileSource = { MiningProfile(app.vsmobile.lang.languageInfo("ja"), "en", null) }
-        val vm = vm(req = requestFor("食べる"))
+        vm(req = requestFor("食べる"))
+        profileSource = { MiningProfile(app.vsmobile.lang.languageInfo("vi"), "en", null) }
+        vm(req = requestFor("sinh viên"))
         advanceUntilIdle()
-        vm.addNote()
-        advanceUntilIdle()
-        assertTrue(recordedLookups.isEmpty())
+        assertEquals(listOf("食べる", "sinh viên"), recordedLookups)
     }
 
     @Test fun addingAfterChangingTheWordRecordsTheFinalWordToo() = runTest {

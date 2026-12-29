@@ -405,6 +405,7 @@ fun AppNav(container: AppContainer) {
                     noPronSource = mining?.pronSources?.isEmpty() == true,
                     onOpenSources = { nav.navigate("settings/sources") },
                     onMessage = showMessage,
+                    lang = activeProfile?.lang ?: "de",
                 )
             }
             composable("status") {

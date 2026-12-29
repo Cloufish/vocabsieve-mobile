@@ -2,6 +2,7 @@ package app.vsmobile.tracking
 
 import app.vsmobile.anki.NoteInfo
 import app.vsmobile.dict.htmlToPlain
+import app.vsmobile.lang.TokenizerMode
 import app.vsmobile.settings.FieldMatch
 
 private val WORD_FIELDS = listOf("Word", "Term")
@@ -59,7 +60,9 @@ suspend fun addNotes(
     for (note in notes) {
         val match = matchFor(note.modelName, note.fields.keys, chosen)
         val word = match.word?.takeIf { it.isNotEmpty() }?.let { cleanField(note.fields.getValue(it)) }
-        val target = word?.takeIf { w -> w.isNotEmpty() && w.none { it.isWhitespace() } }?.let { keys.key(it) }
+        // A Vietnamese word is often two syllables with a space between them.
+        val phrases = keys.language.tokenizer == TokenizerMode.SYLLABLES
+        val target = word?.takeIf { w -> w.isNotEmpty() && (phrases || w.none { it.isWhitespace() }) }?.let { keys.key(it) }
         if (target != null) into.merge(target, tgt(maturity)) { a, b -> add(a, b) }
         val context = match.context?.takeIf { it.isNotEmpty() }?.let { cleanField(note.fields.getValue(it)) } ?: continue
         for (k in keys.keys(context).toSet()) {

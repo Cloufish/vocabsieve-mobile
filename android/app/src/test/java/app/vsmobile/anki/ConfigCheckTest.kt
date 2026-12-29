@@ -32,7 +32,7 @@ class ConfigCheckTest {
     }
 
     @Test fun noteTypeMissingHasNoFieldIssues() = assertEquals(
-        listOf("Note type \"vocabsieve-notes\" not found in Anki"),
+        listOf("Note type \"vocabsieve-notes\" not found in Anki. Tap \"Use default note type\" in Settings → Anki to add it"),
         messages(models = listOf("Basic"), fields = null),
     )
 

@@ -10,6 +10,7 @@ import app.vsmobile.data.NoteStatus
 import app.vsmobile.lang.languageInfo
 import app.vsmobile.lang.normalizeWord
 import app.vsmobile.lang.plainLemma
+import app.vsmobile.lang.withoutClitics
 import app.vsmobile.mining.cutClip
 import app.vsmobile.settings.AnkiPrefs
 import android.util.Log
@@ -43,7 +44,8 @@ class MiningViewModelFactory(
             },
             plainLemma = { profile, word ->
                 val w = normalizeWord(word).ifEmpty { word }
-                profile.lemmatizer?.plainLemma(w)
+                val bare = withoutClitics(w, profile.language.code)
+                profile.lemmatizer?.plainLemma(w) ?: bare?.let { profile.lemmatizer?.plainLemma(it) ?: it }
             },
             pronounce = { profile, enabled, word, policy ->
                 val w = normalizeWord(word).ifEmpty { word }

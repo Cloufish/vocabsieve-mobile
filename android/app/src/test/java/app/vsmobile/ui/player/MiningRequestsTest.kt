@@ -38,7 +38,7 @@ class MiningRequestsTest {
         val cue = Cue(0, 1000, text, false)
         val mode = app.vsmobile.lang.TokenizerMode.CJK
         val tokens = app.vsmobile.transcript.tokenize(text, mode)
-        val (sel, _) = resolveTap(text, tokens, 3, "学", TapDictionary("ja") { it == "学校" })
+        val sel = resolveTap(text, tokens, 3, "学", TapDictionary("ja") { it == "学校" }).selection
         val r = miningRequestFor(book, app.vsmobile.transcript.WordTap(1, 0, cue, 3, sel), mode)
         assertEquals("学校", r.selection)
         assertEquals(3, r.selectionStart)

@@ -349,6 +349,20 @@ class ProfilesTest {
         assertEquals("https://en.wiktionary.org/wiki/@@@@#Japanese", mining.prefs.first().webLookupPattern)
     }
 
+    @Test fun aLanguageWithItsOwnNoteTypeStartsWithIt() = runTest {
+        store.migrateIfNeeded()
+        val ar = store.create("Arabic", "ar", switchTo = true)
+        assertEquals("vocabsieve-notes-ar", anki.prefs.first().noteType)
+        // The note type follows a language change, but not once the user has picked another.
+        store.update(ar.copy(lang = "pl"))
+        assertEquals("vocabsieve-notes", anki.prefs.first().noteType)
+        store.update(ar.copy(lang = "ko"))
+        assertEquals("vocabsieve-notes-ko", anki.prefs.first().noteType)
+        anki.setNoteType("Mine")
+        store.update(ar.copy(lang = "ja"))
+        assertEquals("Mine", anki.prefs.first().noteType)
+    }
+
     @Test fun editingTheLanguageRewritesAnUntouchedWebPattern() = runTest {
         store.migrateIfNeeded()
         val p = store.create("X", "fr")

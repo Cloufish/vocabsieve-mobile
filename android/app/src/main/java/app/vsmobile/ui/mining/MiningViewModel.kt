@@ -89,7 +89,7 @@ data class MiningRequest(
     val sentenceTokens: List<String>,
     val maybePartial: Boolean,
     val unverified: Boolean = false,
-    /** The word field's start value when it differs from the selection (a CJK tap's deinflected dictionary form). */
+    /** The word field's start value when it differs from the selection (a Japanese tap's deinflected dictionary form). */
     val prefilledWord: String? = null,
     /** Where [selection] starts in the cue text ([sentence] as first shown), so the Sentence field bolds that very span; null when unknown. */
     val selectionStart: Int? = null,
@@ -273,8 +273,8 @@ class MiningViewModel(
             val prefs = deps.miningPrefs()
             processing = try { deps.processing() } catch (e: CancellationException) { throw e } catch (e: Exception) { MiningProcessing() }
             if (processing.rules.isNotEmpty()) basis = withContext(deps.cpu) { applyPreprocessing(basis, processing.rules) }
-            // CJK words come from the tap's dictionary match (or deinflection), never from a lemma table.
-            if (profile.await().language.tokenizer == TokenizerMode.CJK) _state.update { it.copy(useLemma = false) }
+            // Where spaces don't show the words, the tap already found this one (deinflected, if Japanese).
+            if (profile.await().language.tokenizer != TokenizerMode.SPACED) _state.update { it.copy(useLemma = false) }
             val anki = deps.ankiPrefs()
             val override = runCatching { deps.bookPrefs.get(request.book.id)?.deckOverride }.getOrNull()
             val firstWord = if (_state.value.useLemma && basis.isNotBlank()) firstCandidate() else basis
@@ -299,13 +299,16 @@ class MiningViewModel(
         }
     }
 
-    /** Counts a single [word] as looked up; phrases, empty words and CJK profiles are skipped. Never throws. */
+    /** Counts a single [word] as looked up; phrases and empty words are skipped. Never throws. */
     private suspend fun recordLookup(word: String) {
         val w = word.trim()
-        if (app.vsmobile.transcript.tokenize(w).count { it.isWord } != 1 || !recorded.add(w)) return
+        val tokens = app.vsmobile.transcript.tokenize(w).count { it.isWord }
+        if (tokens == 0) return
         try {
             val p = profile.await()
-            if (p.language.tokenizer != TokenizerMode.CJK) deps.recordLookup(p, w)
+            // A Vietnamese word is often two syllables with a space between them.
+            if (tokens > 1 && p.language.tokenizer != TokenizerMode.SYLLABLES || !recorded.add(w)) return
+            deps.recordLookup(p, w)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -644,9 +647,10 @@ class MiningViewModel(
             null
         }
         // "fängt … an" mined as "anfangen": the particle at the clause end is bolded too.
-        val particle = if (!profile.await().language.hasSeparableVerbs) null else
+        val particle = app.vsmobile.lang.SeparableVerbs.of(profile.await().language.code)?.let { verbs ->
             NoteBuilder.selectionRange(s.sentence, request.selection, request.selectionStart)
-                ?.let { app.vsmobile.lang.SeparableVerbs.separatedParticle(word, request.selection, s.sentence, it.last + 1) }
+                ?.let { verbs.separatedParticle(word, request.selection, s.sentence, it.last + 1) }
+        }
         val draft = NoteDraft(
             bookId = request.book.id,
             bookTitle = request.book.title,

@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
+import app.vsmobile.anki.DefaultNoteType
 import app.vsmobile.dict.LingvaSource
 import app.vsmobile.dict.WiktionarySource
 import app.vsmobile.lang.languageInfo
@@ -125,7 +126,7 @@ class ProfileStore(private val dataStore: DataStore<Preferences>) {
 
     /**
      * Replaces the stored profile with [profile]'s id by [profile] (name, language, translate-to). A web-lookup
-     * pattern still at the old language's default follows the language change.
+     * pattern and a note type still at the old language's default follow the language change.
      */
     suspend fun update(profile: Profile) {
         dataStore.edit { p ->
@@ -135,6 +136,8 @@ class ProfileStore(private val dataStore: DataStore<Preferences>) {
             if (old.lang != profile.lang) {
                 val key = stringPreferencesKey(profileKey(profile.id, "mining_web_lookup_pattern"))
                 if (p[key] == defaultWebPattern(old.lang)) p[key] = defaultWebPattern(profile.lang)
+                val noteType = stringPreferencesKey(profileKey(profile.id, "anki_note_type"))
+                if (p[noteType] == DefaultNoteType.nameFor(old.lang)) p[noteType] = DefaultNoteType.nameFor(profile.lang)
             }
             p[profilesKey] = encodeProfiles(list.map { if (it.id == profile.id) profile else it })
         }
@@ -237,7 +240,7 @@ internal fun writeNewProfileDefaults(p: MutablePreferences, id: String, lang: St
     val fields = FieldMap()
     s("anki_deck", "")
     s("anki_tags", "vocabsieve")
-    s("anki_note_type", "vocabsieve-notes")
+    s("anki_note_type", DefaultNoteType.nameFor(lang))
     s("anki_field_sentence", fields.sentence)
     s("anki_field_word", fields.word)
     s("anki_field_definition", fields.definition)

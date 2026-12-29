@@ -48,7 +48,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import app.vsmobile.anki.AnkiError
 import app.vsmobile.lang.SUPPORTED_LANGUAGES
-import app.vsmobile.lang.languageInfo
 import app.vsmobile.settings.ColourBy
 import app.vsmobile.settings.FieldMatch
 import app.vsmobile.settings.Profile
@@ -139,8 +138,6 @@ private fun TrackingContent(
     fun save(change: (TrackingPrefs) -> TrackingPrefs) {
         appScope.launch { settings.update(forProfile = profileId, change) }
     }
-    val lang = profile?.lang ?: "de"
-    val cjk = lang == "ja" || lang == "zh"
     val trackerState by tracker.collectAsStateWithLifecycle()
     val notConnected = trackerState.unavailable != null
 
@@ -149,8 +146,7 @@ private fun TrackingContent(
     var young by remember { mutableStateOf<CountState>(CountState.Loading) }
     var other by remember { mutableStateOf<CountState>(CountState.Loading) }
     // Runs when the tab opens, after a saved query changes and when Anki comes or goes; a newer run cancels an older one.
-    LaunchedEffect(cjk, notConnected, prefs.matureSearch, prefs.youngSearch, prefs.allSearch) {
-        if (cjk) return@LaunchedEffect
+    LaunchedEffect(notConnected, prefs.matureSearch, prefs.youngSearch, prefs.allSearch) {
         if (notConnected) {
             mature = CountState.NotConnected
             young = CountState.NotConnected
@@ -181,9 +177,6 @@ private fun TrackingContent(
     Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (profile != null) {
             Text("Profile: ${profile.name}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        if (cjk) {
-            Text("Word tracking isn't available for ${languageInfo(lang).englishName}", color = MaterialTheme.colorScheme.error)
         }
 
         Row(
@@ -239,11 +232,11 @@ private fun TrackingContent(
             "Only notes in this deck and its subdecks count. Pick a parent deck, such as one language's, to track all the decks under it.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        QueryBlock("mature", "Mature notes", TrackingPrefs().matureQuery, prefs.matureQuery, mature.takeUnless { cjk },
+        QueryBlock("mature", "Mature notes", TrackingPrefs().matureQuery, prefs.matureQuery, mature,
             onSave = { v -> save { it.copy(matureQuery = v) } }, onPreview = { preview(prefs.matureSearch) })
-        QueryBlock("young", "Young notes", TrackingPrefs().youngQuery, prefs.youngQuery, young.takeUnless { cjk },
+        QueryBlock("young", "Young notes", TrackingPrefs().youngQuery, prefs.youngQuery, young,
             onSave = { v -> save { it.copy(youngQuery = v) } }, onPreview = { preview("(${prefs.youngSearch}) -(${prefs.matureSearch})") })
-        QueryBlock("all", "Other notes (new cards)", TrackingPrefs().allQuery, prefs.allQuery, other.takeUnless { cjk },
+        QueryBlock("all", "Other notes (new cards)", TrackingPrefs().allQuery, prefs.allQuery, other,
             onSave = { v -> save { it.copy(allQuery = v) } }, onPreview = { preview("(${prefs.allSearch}) -(${prefs.matureSearch}) -(${prefs.youngSearch})") })
         Text(
             "Each count leaves out the notes of the ones above it, so the last one is the new cards. Words in none of these notes are blue.",
@@ -273,7 +266,7 @@ private fun TrackingContent(
         NumberField("lifetime", "Known data lifetime (seconds)", prefs.lifetimeSeconds, 0..1_000_000) { n -> save { it.copy(lifetimeSeconds = n) } }
         NumberField("threshold", "Known threshold score", prefs.threshold, 1..1000) { n -> save { it.copy(threshold = n) } }
         NumberField("cognate-threshold", "Known threshold score (cognate)", prefs.cognateThreshold, 1..1000) { n -> save { it.copy(cognateThreshold = n) } }
-        if (lang in Cognates.LANGUAGES) Text(
+        if ((profile?.lang ?: "de") in Cognates.LANGUAGES) Text(
             "Cognates are words that resemble one in a language you know. Download the list for your language in Settings → Manage local resources.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

@@ -2,12 +2,14 @@ package app.vsmobile.transcript
 
 import app.vsmobile.lang.TokenizerMode
 import app.vsmobile.lang.isCjkChar
+import app.vsmobile.lang.isCombining
 
 data class Token(val text: String, val start: Int, val end: Int, val isWord: Boolean)
 
 data class WordTap(val chapterIndex: Int, val cueIndex: Int, val cue: Cue, val tokenIndex: Int, val word: String)
 
-private fun isWordChar(c: Char) = Character.isLetterOrDigit(c) || c == '-' || c == '\'' || c == '’'
+// Combining marks too: Arabic vowel signs, or an accent stored apart from its letter, don't end a word.
+private fun isWordChar(c: Char) = Character.isLetterOrDigit(c) || c == '-' || c == '\'' || c == '’' || isCombining(c)
 
 /**
  * Splits text into word and non-word tokens that together cover the whole string. In [TokenizerMode.CJK] every

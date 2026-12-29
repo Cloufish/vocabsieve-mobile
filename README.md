@@ -102,10 +102,18 @@ The app doesn't make transcripts. Any speech-to-text tool that writes `.srt` fil
 
 | Language | What the app knows about it |
 |---|---|
-| German | Dictionary forms, cognates, separable verbs (*fängt … an* → *anfangen*) |
-| French, Spanish, Italian, Russian | Dictionary forms and cognates |
-| Japanese, Chinese | Word selection in text without spaces; Japanese also finds the dictionary form of verbs and adjectives |
-| Around 100 others | Lookups of the word as written |
+| German | Dictionary forms, separable verbs (*fängt … an* → *anfangen*), cognates |
+| French, Spanish, Italian, Russian | Dictionary forms, elisions (*l'arbre* → *arbre*), cognates |
+| English, Portuguese, Greek, Polish | Dictionary forms; English and Portuguese endings (*don't* → *do*, *fazê-lo* → *fazer*) |
+| Dutch | Dictionary forms, separable verbs (*belt … op* → *opbellen*) |
+| Korean | Dictionary forms, with particles and endings taken off (*학교에서* → *학교*) |
+| Arabic | Dictionary forms, with the article, prefixes, suffixes and vowel marks taken off (*والكتاب* → *كتاب*); lines run from right to left |
+| Chinese (Mandarin) | Finds the words in text without spaces; simplified and traditional spellings count as one word. Download the free Chinese dictionary too: Wiktionary online leaves out words of one character |
+| Japanese | Finds the words in text without spaces, and the dictionary form of verbs and adjectives |
+| Vietnamese | Finds words of several syllables (*sinh viên*) |
+| Around 90 others | Lookups of the word as written |
+
+The default Anki note type follows the profile's language: Chinese, Japanese, Korean and languages written from right to left get one of their own, with fitting fonts, sizes and direction.
 
 ## Privacy
 
@@ -143,7 +151,8 @@ VocabSieve Mobile is inspired by [VocabSieve](https://github.com/FreeLanguageToo
 
 The app ships with data and fonts under their own licences:
 
-- Dictionary forms: [lemmatization-lists](https://github.com/michmech/lemmatization-lists) by Michal Měchura, ODbL 1.0
+- Dictionary forms for German, French, Spanish, Italian and Russian: [lemmatization-lists](https://github.com/michmech/lemmatization-lists) by Michal Měchura, ODbL 1.0
+- Word lists for the other ten languages: made from [Wiktionary](https://en.wiktionary.org), through [Kaikki](https://kaikki.org) and [wiktionary-to-yomitan](https://github.com/yomidevs/wiktionary-to-yomitan), CC BY-SA 4.0
 - Fonts: [Literata](android/third_party/fonts/Literata-OFL.txt) and [Atkinson Hyperlegible Next](android/third_party/fonts/AtkinsonHyperlegibleNext-OFL.txt), SIL OFL 1.1
 
 The cognate lists you can download in the app come from [CogNet](https://github.com/kbatsuren/CogNet) by Khuyagbaatar Batsuren, Gábor Bella and Fausto Giunchiglia, CC BY-NC-SA 4.0.

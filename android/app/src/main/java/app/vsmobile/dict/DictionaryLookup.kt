@@ -6,9 +6,11 @@ import app.vsmobile.lang.LemmaPolicy
 import app.vsmobile.lang.Lemmatizer
 import app.vsmobile.lang.capitalisedLemma
 import app.vsmobile.lang.SeparableVerbs
+import app.vsmobile.lang.TokenizerMode
 import app.vsmobile.lang.elisionRest
 import app.vsmobile.lang.lookupForms
 import app.vsmobile.lang.normalizeWord
+import app.vsmobile.lang.withoutClitics
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -42,6 +44,9 @@ class DictionaryLookup(
         val normalized = normalizeWord(word)
         val useLemmas = useLemma && lemmatizer != null
         val rest = elisionRest(normalized, language)?.let(::normalizeWord)?.takeIf { it.isNotEmpty() }
+        // "don't" has an entry, "John's" and "fazê-lo" have none: the word without its ending comes after the whole one.
+        val bare = withoutClitics(normalized, language.code)
+        val separable = SeparableVerbs.of(language.code)
         // A capitalised word that is a lemma itself ("Haus") goes before its verb-like forms ("hausen").
         val own = lemmatizer?.takeIf { useLemma }?.let { selfLemma(it, normalized) }
         // Forms depend on the policy, so they are built once per distinct policy, before the sources run concurrently.
@@ -49,11 +54,16 @@ class DictionaryLookup(
         val separableByPolicy = HashMap<LemmaPolicy, List<String>>()
         for (p in names.map(policyFor).distinct()) {
             // An elided token ("l'homme") is rarely an entry itself: its remainder goes first, the whole token stays as fallback.
-            formsByPolicy[p] = if (normalized.isEmpty()) emptyList()
-            else (listOfNotNull(own) + rest?.let { formTerms(it, p, useLemmas, lemmasOf) }.orEmpty() + formTerms(normalized, p, useLemmas, lemmasOf)).distinct()
+            formsByPolicy[p] = when {
+                normalized.isEmpty() -> emptyList()
+                // The tap already found the word; its other spelling (买卖, 買賣) is only there for a dictionary that lacks this one.
+                language.tokenizer != TokenizerMode.SPACED && !useLemma -> (listOf(normalized) + lemmasOf(normalized)).distinct()
+                else -> (listOfNotNull(own) + rest?.let { formTerms(it, p, useLemmas, lemmasOf) }.orEmpty() +
+                    formTerms(normalized, p, useLemmas, lemmasOf) + bare?.let { formTerms(it, p, useLemmas, lemmasOf) }.orEmpty()).distinct()
+            }
             separableByPolicy[p] =
-                if (normalized.isEmpty() || !useLemma || p == LemmaPolicy.ORIGINAL_ONLY || !language.hasSeparableVerbs) emptyList()
-                else SeparableVerbs.candidates(normalized, sentenceTokens, lemmasOf)
+                if (normalized.isEmpty() || !useLemma || p == LemmaPolicy.ORIGINAL_ONLY || separable == null) emptyList()
+                else separable.candidates(normalized, sentenceTokens, lemmasOf)
         }
         val results = names.map { name ->
             val p = policyFor(name)

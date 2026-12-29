@@ -134,13 +134,15 @@ private fun LanguagePicker(label: String, selected: String?, tag: String, onSele
     }
 }
 
-/** How CJK words become selectable; other languages need no note. */
+/** How words are found in a language that doesn't put spaces between them; other languages need no note. */
 @Composable
 private fun LanguageNote(lang: String) {
     val info = languageInfo(lang)
-    if (info.tokenizer == TokenizerMode.CJK) {
+    if (info.tokenizer != TokenizerMode.SPACED) {
         Text(
-            "Import a ${info.englishName} dictionary (e.g. JMdict / CC-CEDICT) in Manage local resources to select words",
+            "Words are found with the built-in ${info.englishName} word list. A dictionary added in Manage local resources finds more." +
+                // Its definition service has no Chinese section on the pages of single characters.
+                if (lang == "zh") " For Chinese, download one there and add it in Sources: Wiktionary online leaves out words of one character." else "",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodyMedium,
         )

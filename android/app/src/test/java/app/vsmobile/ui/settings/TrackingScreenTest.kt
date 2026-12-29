@@ -288,11 +288,9 @@ class TrackingScreenTest {
         assertEquals("Couldn't open AnkiDroid: no AnkiDroid", messages.single())
     }
 
-    @Test fun aJapaneseProfileSaysTrackingIsNotAvailable() {
+    @Test fun aJapaneseProfilesNotesAreCounted() {
         show(Profile("1", "Nihongo", "ja"))
-        rule.onNodeWithText("Word tracking isn't available for Japanese").assertExists()
-        rule.waitForIdle()
-        assertEquals(emptyList<Pair<String, String?>>(), counted)
+        rule.waitUntil(5_000) { rule.onAllText("Matched 6410 notes").size == 3 }
     }
 
     @Test fun choosingAFieldSavesItForThatNoteTypeOnlyAndFailedTypesDontHideTheOthers() {

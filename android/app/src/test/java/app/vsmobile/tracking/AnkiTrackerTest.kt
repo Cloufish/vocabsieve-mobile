@@ -355,7 +355,7 @@ class AnkiTrackerTest {
         r.tracker.stop()
     }
 
-    @Test fun noCallsWhenAnkiIsDisabledNotConnectedOrJapanese() = runTest {
+    @Test fun noCallsWhenAnkiIsDisabledOrNotConnected() = runTest {
         val r = Rig(this)
         r.notes(mature, 1); r.word(1, "a")
         r.status.value = AnkiStatus(conn = Conn.UNREACHABLE)
@@ -371,23 +371,16 @@ class AnkiTrackerTest {
         r.ankiSettings.setEnabled(false)
         assertTrue(r.tracker.refreshNow().isFailure)
         assertTrue(r.fake.calls.isEmpty())
-
-        r.ankiSettings.setEnabled(true)
-        r.profiles.migrateIfNeeded()
-        r.profiles.create("Japanese", "ja", switchTo = true)
-        val ja = r.tracker.refreshNow().exceptionOrNull()
-        assertTrue(ja!!.message!!.contains("Japanese", ignoreCase = true))
     }
 
-    @Test fun theLoopSkipsJapaneseProfiles() = runTest {
+    @Test fun aJapaneseProfilesNotesAreCountedToo() = runTest {
         val r = Rig(this)
-        r.notes(mature, 1); r.word(1, "a")
+        r.notes(mature, 1); r.word(1, "学校")
         r.profiles.migrateIfNeeded()
-        r.profiles.create("Japanese", "ja", switchTo = true)
-        r.tracker.start()
-        advanceTimeBy(70_000)
-        assertTrue(r.fake.calls.isEmpty())
-        r.tracker.stop()
+        val ja = r.profiles.create("Japanese", "ja", switchTo = true)
+        r.tracker.refreshNow().getOrThrow()
+        assertNull(r.tracker.state.value.unavailable)
+        assertEquals(1, r.store.records("ja", ja.id)["学校"]!!.matureTgt)
     }
 
     @Test fun profilesThatNoLongerExistAreDropped() = runTest {
@@ -487,19 +480,6 @@ class AnkiTrackerTest {
         r.tracker.stop()
     }
 
-    @Test fun theJapaneseMessageGoesWhenTheProfileIsGermanAgain() = runTest {
-        val r = Rig(this)
-        r.notes(mature, 1); r.word(1, "a")
-        r.profiles.migrateIfNeeded()
-        r.profiles.create("Japanese", "ja", switchTo = true)
-        r.tracker.refreshNow()
-        assertTrue(r.tracker.state.value.unavailable!!.contains("Japanese"))
-        r.profiles.switchTo("1")
-        r.tracker.start()
-        advanceTimeBy(10_000)
-        assertNull(r.tracker.state.value.unavailable)
-        r.tracker.stop()
-    }
 
     @Test fun aFailureIsForgottenWhenTheProfileChanges() = runTest {
         val r = Rig(this)

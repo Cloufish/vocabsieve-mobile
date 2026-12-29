@@ -8,6 +8,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import app.vsmobile.data.AnkiRefresh
 import app.vsmobile.data.AppDatabase
+import app.vsmobile.lang.LemmatizerRegistry
 import app.vsmobile.lang.languageInfo
 import app.vsmobile.settings.AnkiSettings
 import app.vsmobile.settings.ColourBy
@@ -71,7 +72,7 @@ class WordStatesTest {
     private val ctx: Context get() = ApplicationProvider.getApplicationContext()
     private val cues = listOf(Cue(0, 1000, "Das Haus ist tragisch.", false), Cue(1000, 2000, "Haus und Hund", false))
 
-    private inner class Rig {
+    private inner class Rig(lemmatizers: LemmatizerRegistry? = null) {
         val db = Room.inMemoryDatabaseBuilder(ctx, AppDatabase::class.java)
             .allowMainThreadQueries().setQueryExecutor { it.run() }.setTransactionExecutor { it.run() }.build().also { dbs += it }
         val store = TrackingStore(db) { 0L }
@@ -105,7 +106,7 @@ class WordStatesTest {
             keysFor = { l ->
                 keysCalls += l
                 keysFailure?.let { throw it }
-                object : WordKeys(languageInfo(l), null) {
+                object : WordKeys(languageInfo(l), lemmatizers?.forLanguage(l)) {
                     override suspend fun key(word: String): String? { keyLookups.incrementAndGet(); return super.key(word) }
                 }
             },
@@ -183,12 +184,32 @@ class WordStatesTest {
         assertNull(r.settle())
     }
 
-    @Test fun nullForAJapaneseProfile() = runBlocking {
-        val r = Rig()
+    @Test fun wordsWithoutSpacesBetweenThemAreColouredByTheirPlace() = runBlocking {
+        val r = Rig(lemmatizers = LemmatizerRegistry { ctx.assets.open(it) })
         r.profiles.create("Japanese", "ja", switchTo = true)
-        r.refreshed("2")
-        r.collect()
-        assertNull(r.settle())
+        r.refreshed("2", "ja\nq", "学校" to WordRecord(matureTgt = 1), "食べる" to WordRecord(youngTgt = 1))
+        val text = "学校で食べました。"
+        r.collect(listOf(Cue(0, 1000, text, false)))
+        val colours = r.settle()!!
+        assertEquals(emptyMap<String, WordState>(), colours.states)
+        val places = colours.places.getValue(text)
+        // Both characters of the known word, every character of the inflected one, and the particle between them.
+        assertEquals(listOf(WordState.KNOWN, WordState.KNOWN), listOf(places[0], places[1]))
+        assertEquals(WordState.UNKNOWN, places[2])
+        assertEquals(List(5) { WordState.LEARNING }, (3..7).map { places[it] })
+        assertNull(places[8])
+    }
+
+    @Test fun bothSyllablesOfAVietnameseWordHaveItsColour() = runBlocking {
+        val r = Rig(lemmatizers = LemmatizerRegistry { ctx.assets.open(it) })
+        r.profiles.create("Vietnamese", "vi", switchTo = true)
+        r.refreshed("2", "vi\nq", "sinh viên" to WordRecord(matureTgt = 1))
+        val text = "Tôi là sinh viên."
+        r.collect(listOf(Cue(0, 1000, text, false)))
+        val places = r.settle()!!.places.getValue(text)
+        assertEquals(WordState.UNKNOWN, places[0])
+        assertEquals(WordState.KNOWN, places[7])
+        assertEquals(WordState.KNOWN, places[12])
     }
 
     @Test fun scoreModeIsNullWhenAnkiIsEnabledButNeverRefreshedAndColoursWithoutAnki() = runBlocking {

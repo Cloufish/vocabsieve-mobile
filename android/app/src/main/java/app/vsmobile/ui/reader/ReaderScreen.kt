@@ -70,6 +70,7 @@ import app.vsmobile.ui.player.CueWords
 import app.vsmobile.ui.player.highlighted
 import app.vsmobile.ui.player.tapDictionaryOf
 import app.vsmobile.ui.theme.ScaledText
+import app.vsmobile.ui.theme.inLanguage
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -133,8 +134,9 @@ fun ReaderScreen(
     val readerFont by remember(container) { container.playerSettings.prefs.map { it.readerFont }.distinctUntilChanged() }.collectAsStateWithLifecycle("DEFAULT")
     val fontVersion by container.fonts.version.collectAsStateWithLifecycle()
     val fontFamily = remember(readerFont, fontVersion) { container.fonts.family(app.vsmobile.ui.theme.ReaderFont.of(readerFont)) }
-    val tokenizerMode by remember(container) { container.profileStore.active.map { languageInfo(it.lang).tokenizer } }
-        .collectAsStateWithLifecycle(TokenizerMode.SPACED)
+    val language by remember(container) { container.profileStore.active.map { languageInfo(it.lang) } }
+        .collectAsStateWithLifecycle(languageInfo("de"))
+    val tokenizerMode = language.tokenizer
     val hardcoverToken by container.hardcoverSettings.token.collectAsStateWithLifecycle("")
     val languageName by container.profileStore.active.collectAsStateWithLifecycle(null)
 
@@ -147,7 +149,7 @@ fun ReaderScreen(
     }
     ScaledText(interfacePrefs.textScale) {
         val typography = MaterialTheme.typography
-        MaterialTheme(typography = typography.copy(bodyLarge = typography.bodyLarge.copy(fontFamily = fontFamily))) {
+        MaterialTheme(typography = typography.copy(bodyLarge = typography.bodyLarge.copy(fontFamily = fontFamily)).inLanguage(language.code)) {
             ReaderContent(
                 doc = doc,
                 position = position,
@@ -160,6 +162,7 @@ fun ReaderScreen(
                 onSelection = { c, span -> vm.onSelection(c, span, tokenizerMode) },
                 tokenizerMode = tokenizerMode,
                 wordStates = wordColours?.states,
+                wordPlaces = wordColours?.places.orEmpty(),
                 ankiLabels = wordColours?.anki ?: true,
                 modifier = modifier,
                 onRate = if (hardcoverToken.isNotBlank()) { { sheets.rate = true } } else null,
@@ -183,7 +186,7 @@ fun ReaderScreen(
             key = "mining:${session.serial}",
             factory = MiningViewModelFactory(session.request, container, context),
         )
-        MiningSheet(miningVm, interfacePrefs.textScale, onDismiss = vm::dismissMining, onMessage = onMessage, onAdded = onAdded)
+        MiningSheet(miningVm, interfacePrefs.textScale, onDismiss = vm::dismissMining, onMessage = onMessage, lang = language.code, onAdded = onAdded)
     }
     if (sheets.deck) BookDeckDialogHost(b, container, onDismiss = { sheets.deck = false }, onMessage = onMessage)
     if (sheets.about) {
@@ -232,6 +235,8 @@ internal fun ReaderContent(
     modifier: Modifier = Modifier,
     tokenizerMode: TokenizerMode = TokenizerMode.SPACED,
     wordStates: Map<String, WordState>? = null,
+    /** For text without spaces between its words: a paragraph -> where a token starts -> its word's state. */
+    wordPlaces: Map<String, Map<Int, WordState>> = emptyMap(),
     ankiLabels: Boolean = true,
     /** Rates the book on Hardcover, offered at the end; null when no Hardcover token is set. */
     onRate: (() -> Unit)? = null,
@@ -254,7 +259,7 @@ internal fun ReaderContent(
                 Text(doc.message, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(24.dp).testTag("reader-error"))
             }
             is ReaderUi.Ready -> Book(
-                doc.doc, position, onScrolled, onReachedEnd, onWordTap, onSelection, tokenizerMode, wordStates, ankiLabels, onRate, nextInSeries,
+                doc.doc, position, onScrolled, onReachedEnd, onWordTap, onSelection, tokenizerMode, wordStates, wordPlaces, ankiLabels, onRate, nextInSeries,
             )
         }
     }
@@ -287,6 +292,7 @@ private fun Book(
     onSelection: (chapter: Int, WordSpan) -> Unit,
     tokenizerMode: TokenizerMode,
     wordStates: Map<String, WordState>?,
+    wordPlaces: Map<String, Map<Int, WordState>>,
     ankiLabels: Boolean,
     onRate: (() -> Unit)?,
     nextInSeries: (suspend () -> String?)?,
@@ -329,7 +335,7 @@ private fun Book(
                         onSelected = { selected = it },
                         onWordTap = { _, t, w -> onWordTap(c, i, t, w) },
                         onSelection = { span -> onSelection(c, span.copy(cueIndex = i)) },
-                        tokenizerMode = tokenizerMode, wordStates = wordStates, ankiLabels = ankiLabels,
+                        tokenizerMode = tokenizerMode, wordStates = wordStates, places = wordPlaces[text], ankiLabels = ankiLabels,
                         modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp),
                     )
                 }

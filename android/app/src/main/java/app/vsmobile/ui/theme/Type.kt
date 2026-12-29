@@ -7,8 +7,12 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.intl.LocaleList
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.sp
 import app.vsmobile.R
+import app.vsmobile.lang.isRightToLeft
+import app.vsmobile.lang.textLocale
 
 /*
  * Two families, both SIL OFL (licences in android/third_party/fonts):
@@ -59,6 +63,22 @@ val VsTypography = Typography(
     labelMedium = ui(12, 16, FontWeight.SemiBold, 0.2),
     labelSmall = ui(11, 16, FontWeight.SemiBold, 0.3),
 )
+
+/** These styles for a screen that shows text of [lang]: the right shapes of Chinese characters, and lines that begin on the right side. */
+fun Typography.inLanguage(lang: String): Typography {
+    val locales = LocaleList(textLocale(lang))
+    fun TextStyle.adapted() = copy(
+        localeList = locales,
+        // By the text, so an English definition beside an Arabic sentence still reads from left to right.
+        textDirection = if (isRightToLeft(lang)) TextDirection.Content else textDirection,
+        // Atkinson has only some of the Vietnamese letters; the rest would come from another font, in the middle of a word.
+        fontFamily = if (lang == "vi" && fontFamily == InterfaceFamily) FontFamily.SansSerif else fontFamily,
+    )
+    return copy(
+        headlineSmall = headlineSmall.adapted(), titleLarge = titleLarge.adapted(), titleMedium = titleMedium.adapted(), titleSmall = titleSmall.adapted(),
+        bodyLarge = bodyLarge.adapted(), bodyMedium = bodyMedium.adapted(), bodySmall = bodySmall.adapted(),
+    )
+}
 
 /** Literata's figures: Atkinson draws zero with a slash, which reads oddly in times like 0:05. */
 private val Figures = androidx.compose.ui.text.SpanStyle(fontFamily = ReadingFamily, fontFeatureSettings = "lnum, tnum")

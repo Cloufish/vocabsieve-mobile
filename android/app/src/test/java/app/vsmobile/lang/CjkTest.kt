@@ -2,6 +2,7 @@ package app.vsmobile.lang
 
 import app.vsmobile.transcript.tokenize
 import app.vsmobile.ui.player.TapDictionary
+import app.vsmobile.ui.player.TappedWord
 import app.vsmobile.ui.player.resolveTap
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -81,28 +82,39 @@ class CjkTest {
     @Test fun cjkTapOnAHanCharacterSelectsTheMatchedSpan() = runBlocking {
         val tokens = tokenize(text, TokenizerMode.CJK)
         val t = tokens.indexOfFirst { it.text == "学" }
-        assertEquals("学习" to null, resolveTap(text, tokens, t, "学", dict("zh", zh)))
+        assertEquals(TappedWord(t, "学习"), resolveTap(text, tokens, t, "学", dict("zh", zh)))
         val none = tokens.indexOfFirst { it.text == "我" }
-        assertEquals("我" to null, resolveTap(text, tokens, none, "我", dict("zh", zh)))
+        assertEquals(TappedWord(none, "我"), resolveTap(text, tokens, none, "我", dict("zh", zh)))
     }
+
+    @Test fun aTapInsideAWordSelectsAllOfIt() = runBlocking {
+        val finder = WordFinder(languageInfo("zh"), Lemmatizer(ranked = true) { gz("中文\t\n喜欢\t喜歡\n学习\t學習\n").inputStream() }) { BooleanArray(it.length + 1) { true } }
+        val dict = TapDictionary("zh", words = finder::find) { it in zh }
+        val tokens = tokenize(text, TokenizerMode.CJK)
+        assertEquals(TappedWord(1, "喜欢"), resolveTap(text, tokens, 2, "欢", dict))
+        assertEquals(TappedWord(1, "喜欢"), resolveTap(text, tokens, 1, "喜", dict))
+        assertEquals(TappedWord(5, "中文"), resolveTap(text, tokens, 6, "文", dict))
+    }
+
+    private fun gz(text: String) = java.io.ByteArrayOutputStream().also { o -> java.util.zip.GZIPOutputStream(o).use { it.write(text.toByteArray()) } }.toByteArray()
 
     @Test fun cjkTapInJapanesePrefillsTheDeinflectedWord() = runBlocking {
         val s = "昨日りんごを食べました"
         val tokens = tokenize(s, TokenizerMode.CJK)
         val t = tokens.indexOfFirst { it.text == "食" }
-        assertEquals("食べました" to "食べる", resolveTap(s, tokens, t, "食", dict("ja", setOf("食べる", "りんご"))))
+        assertEquals(TappedWord(t, "食べました", "食べる"), resolveTap(s, tokens, t, "食", dict("ja", setOf("食べる", "りんご"))))
     }
 
     @Test fun chineseIsNotDeinflected() = runBlocking {
         val s = "食べました"
         val tokens = tokenize(s, TokenizerMode.CJK)
-        assertEquals("食" to null, resolveTap(s, tokens, 0, "食", dict("zh", setOf("食べる"))))
+        assertEquals(TappedWord(0, "食"), resolveTap(s, tokens, 0, "食", dict("zh", setOf("食べる"))))
     }
 
     @Test fun cjkTapOnALatinRunKeepsTheToken() = runBlocking {
         val s = "日本語abc"
         val tokens = tokenize(s, TokenizerMode.CJK)
         val t = tokens.indexOfFirst { it.text == "abc" }
-        assertEquals("abc" to null, resolveTap(s, tokens, t, "abc", dict("ja", setOf("abc日"))))
+        assertEquals(TappedWord(t, "abc"), resolveTap(s, tokens, t, "abc", dict("ja", setOf("abc日"))))
     }
 }

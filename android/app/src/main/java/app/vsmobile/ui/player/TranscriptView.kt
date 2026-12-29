@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,6 +21,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.remember
@@ -32,8 +34,11 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.vsmobile.lang.TokenizerMode
+import app.vsmobile.lang.runsRightToLeft
+import app.vsmobile.lang.writtenLeftToRight
 import app.vsmobile.tracking.WordState
 import app.vsmobile.transcript.Cue
 import app.vsmobile.transcript.tokenize
@@ -50,6 +55,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -82,6 +88,8 @@ fun TranscriptView(
     tokenizerMode: TokenizerMode = TokenizerMode.SPACED,
     /** Word as the view tokenizes it -> state; null (or a word missing) means the normal colour and no description. */
     wordStates: Map<String, WordState>? = null,
+    /** For text without spaces between its words, instead of [wordStates]: a cue's text -> where a token starts -> its word's state. */
+    wordPlaces: Map<String, Map<Int, WordState>> = emptyMap(),
     /** Describes states by Anki cards ("mature") instead of by score ("known"). */
     ankiLabels: Boolean = false,
     /** After a manual scroll, follow playback again once it has played this long since the last scroll; 0: only "Follow" does. */
@@ -146,7 +154,7 @@ fun TranscriptView(
                         selected = selected?.takeIf { it.cueIndex == index },
                         onSelected = { selected = it },
                         onWordTap = onWordTap, onSelection = onSelection,
-                        tokenizerMode = tokenizerMode, wordStates = wordStates, ankiLabels = ankiLabels,
+                        tokenizerMode = tokenizerMode, wordStates = wordStates, places = wordPlaces[cue.text], ankiLabels = ankiLabels,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -175,8 +183,8 @@ private fun nearestWord(rects: Map<Int, Rect>, p: Offset, maxDistance: Float = F
     rects.minByOrNull { it.value.distanceTo(p) }?.takeIf { it.value.distanceTo(p) <= maxDistance }?.key
 
 /**
- * One cue's words. A tap on a word reports it; a long press starts a selection that a drag extends over the
- * adjacent words (clamped to this cue), and releasing reports it.
+ * One cue's words, from the side its text is read from. A tap on a word reports it; a long press starts a selection that a
+ * drag extends over the adjacent words (clamped to this cue), and releasing reports it.
  */
 @Composable
 internal fun CueWords(
@@ -191,7 +199,10 @@ internal fun CueWords(
     wordStates: Map<String, WordState>?,
     ankiLabels: Boolean,
     modifier: Modifier = Modifier,
+    /** Where a token starts in the cue -> the state of the word it is part of; for text without spaces between its words. */
+    places: Map<Int, WordState>? = null,
 ) {
+    val rightToLeft = remember(cue.text) { runsRightToLeft(cue.text) }
     val tokens = remember(cue.text, tokenizerMode) { tokenize(cue.text, tokenizerMode) }
     val wordTokenIndices = remember(tokens) { tokens.indices.filter { tokens[it].isWord } }
     // Word number -> its box inside this WordFlow, filled in as the words are laid out.
@@ -205,9 +216,11 @@ internal fun CueWords(
     // Not bold for the current line: a weight change would reflow the text under the reader's eyes.
     val weight = FontWeight.Normal
 
+    // The text's own direction, not the phone's: an Arabic book on an English phone, or the other way round.
+    CompositionLocalProvider(LocalLayoutDirection provides if (rightToLeft) LayoutDirection.Rtl else LayoutDirection.Ltr) {
     WordFlow(
         modifier
-            .padding(end = 8.dp, top = 8.dp, bottom = 8.dp)
+            .absolutePadding(right = 8.dp, top = 8.dp, bottom = 8.dp)
             .testTag("cue-$cueIndex")
             .pointerInput(cue.text, tokenizerMode) {
                 detectTapGestures { p ->
@@ -238,20 +251,27 @@ internal fun CueWords(
             },
     ) {
         var word = 0
+        var leftToRight = false
         for (piece in layoutPieces(tokens)) {
             when (piece) {
                 // Spaces apart: one at a line's start or end takes no room.
                 is LinePiece.Gap -> for ((run, blank) in gapRuns(piece.text)) {
                     Text(run, style = style, fontWeight = weight, modifier = if (blank) Modifier.spaceRun() else Modifier)
                 }
-                is LinePiece.Word -> Row {
+                is LinePiece.Word -> Row(
+                    if (!rightToLeft) Modifier
+                    else {
+                        leftToRight = writtenLeftToRight(tokens[piece.tokenIndex].text) ?: leftToRight
+                        if (leftToRight) Modifier.leftToRightWord() else Modifier
+                    },
+                ) {
                     // The punctuation touching a word moves to the next line with it: no "„" left at a line's end.
                     if (piece.before.isNotEmpty()) Text(piece.before, style = style, fontWeight = weight)
                     val tokenIndex = piece.tokenIndex
                     val token = tokens[tokenIndex]
                     val w = word++
                     val inSelection = selected != null && w in minOf(selected.fromToken, selected.toToken)..maxOf(selected.fromToken, selected.toToken)
-                    val state = wordStates?.get(token.text)
+                    val state = places?.get(token.start) ?: wordStates?.get(token.text)
                     Text(
                         token.text,
                         style = style,
@@ -275,6 +295,7 @@ internal fun CueWords(
                 }
             }
         }
+    }
     }
 }
 

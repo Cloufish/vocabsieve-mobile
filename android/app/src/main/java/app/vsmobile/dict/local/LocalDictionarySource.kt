@@ -5,8 +5,8 @@ import app.vsmobile.dict.Definition
 import app.vsmobile.dict.DictionarySource
 import app.vsmobile.dict.LookupLang
 import app.vsmobile.dict.LookupResult
+import app.vsmobile.lang.dictionaryKey
 import kotlinx.coroutines.CancellationException
-import java.util.Locale
 
 /** One imported dictionary; all entries sharing the term's key are combined, in file order, into one definition. */
 class LocalDictionarySource(
@@ -18,7 +18,7 @@ class LocalDictionarySource(
 
     override suspend fun lookup(term: String, lang: LookupLang): LookupResult {
         val rows = try {
-            dao.entries(dictId, term.trim().lowercase(Locale.ROOT))
+            dao.entries(dictId, dictionaryKey(term))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

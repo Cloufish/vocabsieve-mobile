@@ -58,10 +58,10 @@ import app.vsmobile.playback.rememberNotificationPermissionRequester
 import app.vsmobile.ui.mining.BookDeckDialogHost
 import app.vsmobile.ui.mining.MiningSheet
 import app.vsmobile.ui.theme.ScaledText
+import app.vsmobile.ui.theme.inLanguage
 import app.vsmobile.settings.InterfacePrefs
 import app.vsmobile.ui.mining.MiningViewModel
 import app.vsmobile.ui.mining.MiningViewModelFactory
-import app.vsmobile.lang.TokenizerMode
 import app.vsmobile.lang.languageInfo
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -116,8 +116,9 @@ fun PlayerScreen(
     val view by remember(container) {
         container.playerSettings.prefs.map { PlayerView(it.showTranscript, it.followAfterSeconds, it.downloadCovers) }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(PlayerView())
-    val tokenizerMode by remember(container) { container.profileStore.active.map { languageInfo(it.lang).tokenizer } }
-        .collectAsStateWithLifecycle(TokenizerMode.SPACED)
+    val language by remember(container) { container.profileStore.active.map { languageInfo(it.lang) } }
+        .collectAsStateWithLifecycle(languageInfo("de"))
+    val tokenizerMode = language.tokenizer
     val hardcoverToken by container.hardcoverSettings.token.collectAsStateWithLifecycle("")
     val languageName by container.profileStore.active.collectAsStateWithLifecycle(null)
     val finishedIds by remember(container) { container.bookStateRepository.finishedIds() }.collectAsStateWithLifecycle(emptySet())
@@ -165,7 +166,7 @@ fun PlayerScreen(
                     if (t.stale) AssistChip(onClick = {}, enabled = false, label = { Text("Transcript older than audio") }, modifier = Modifier.padding(horizontal = 16.dp))
                     ScaledText(interfacePrefs.textScale) {
                         val typography = MaterialTheme.typography
-                        MaterialTheme(typography = typography.copy(bodyLarge = typography.bodyLarge.copy(fontFamily = fontFamily))) {
+                        MaterialTheme(typography = typography.copy(bodyLarge = typography.bodyLarge.copy(fontFamily = fontFamily)).inLanguage(language.code)) {
                         TranscriptView(
                             cues = t.cues,
                             currentIndex = currentIndex,
@@ -177,6 +178,7 @@ fun PlayerScreen(
                             onSelection = { vm.onSelection(it, tokenizerMode) },
                             tokenizerMode = tokenizerMode,
                             wordStates = wordColours?.states,
+                            wordPlaces = wordColours?.places.orEmpty(),
                             ankiLabels = wordColours?.anki ?: true,
                             modifier = Modifier.weight(1f),
                         )
@@ -221,7 +223,7 @@ fun PlayerScreen(
             key = "mining:${session.serial}",
             factory = MiningViewModelFactory(session.request, container, context),
         )
-        MiningSheet(miningVm, interfacePrefs.textScale, onDismiss = vm::dismissMining, onMessage = onMessage, onAdded = onAdded)
+        MiningSheet(miningVm, interfacePrefs.textScale, onDismiss = vm::dismissMining, onMessage = onMessage, lang = language.code, onAdded = onAdded)
     }
     if (sheets.deck) BookDeckDialogHost(b, container, onDismiss = { sheets.deck = false }, onMessage = onMessage)
     if (sheets.bookmarks) {
@@ -378,8 +380,8 @@ private fun SpeedDialog(speed: Float, onPick: (Float) -> Unit, onDismiss: () -> 
 
 
 /**
- * The active profile's language and a key check over its Group 1 and Group 2 local dictionaries (complete imports
- * only; Wiktionary, Lingva and other remote sources are never asked).
+ * The active profile's language and a key check over its word table and its Group 1 and Group 2 local dictionaries
+ * (complete imports only; Wiktionary, Lingva and other remote sources are never asked).
  */
 internal suspend fun tapDictionaryOf(container: AppContainer): TapDictionary {
     // Two reads of the settings store: re-read if a profile switch slipped in between, so the language and the
@@ -395,7 +397,8 @@ internal suspend fun tapDictionaryOf(container: AppContainer): TapDictionary {
     val lang = profile.lang
     val ids = container.dictionaryRegistry.localIds(prefs.group1 + prefs.group2)
     val dao = container.database.dictDao()
-    return TapDictionary(lang) { key -> ids.isNotEmpty() && dao.hasKey(ids, key) }
+    val table = container.lemmatizers.forLanguage(lang)
+    return TapDictionary(lang, words = { container.wordKeysFor(lang).found(it) }) { key -> table?.lemmas(key).orEmpty().isNotEmpty() || ids.isNotEmpty() && dao.hasKey(ids, key) }
 }
 
 /** The player's layout settings: transcript or cover, seconds before following again (0: wait for a tap), online covers. */

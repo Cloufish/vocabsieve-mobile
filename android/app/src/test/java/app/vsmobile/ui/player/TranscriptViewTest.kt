@@ -72,6 +72,39 @@ class TranscriptViewTest {
         assertEquals(listOf(Triple(0, 3, "学")), taps)
     }
 
+    private fun left(tag: String) = rule.onNodeWithTag(tag, useUnmergedTree = true).getBoundsInRoot().left
+
+    @Test fun anArabicLineRunsFromRightToLeftAndItsLatinWordsFromLeftToRight() {
+        val taps = mutableListOf<String>()
+        rule.setContent {
+            TranscriptView(
+                listOf(Cue(0, 1000, "هاتف iPhone Pro جديد", false), Cue(1000, 2000, "Ein Satz.", false)), currentIndex = 0,
+                follow = FollowState(), onSeekToCue = {}, onWordTap = { _, _, w -> taps += w },
+            )
+        }
+        assertTrue(left("word-0-0") > left("word-0-4"))
+        assertTrue(left("word-0-4") > left("word-0-2"))
+        assertTrue(left("word-0-2") > left("word-0-6"))
+        assertTrue(left("word-1-0") < left("word-1-2"))
+        rule.onNodeWithTag("word-0-6", useUnmergedTree = true).performClick()
+        rule.onNodeWithTag("word-0-2", useUnmergedTree = true).performClick()
+        assertEquals(listOf("جديد", "iPhone"), taps)
+    }
+
+    @Test fun aCharacterHasTheStateOfTheWordAtItsPlace() {
+        val text = "学校。学生"
+        rule.setContent {
+            TranscriptView(
+                listOf(Cue(0, 1000, text, false)), currentIndex = 0, follow = FollowState(), onSeekToCue = {}, onWordTap = { _, _, _ -> },
+                tokenizerMode = app.vsmobile.lang.TokenizerMode.CJK, ankiLabels = true,
+                wordPlaces = mapOf(text to mapOf(0 to WordState.KNOWN, 1 to WordState.KNOWN, 3 to WordState.UNKNOWN, 4 to WordState.UNKNOWN)),
+            )
+        }
+        fun state(token: Int) = rule.onNodeWithTag("word-0-$token", useUnmergedTree = true).fetchSemanticsNode().config[SemanticsProperties.StateDescription]
+        assertEquals(state(0), state(1))
+        assertTrue(state(0) != state(3))
+    }
+
     @Test fun tappingTimestampSeeksToCue() {
         val seeks = mutableListOf<Int>()
         show(onSeek = { seeks += it })

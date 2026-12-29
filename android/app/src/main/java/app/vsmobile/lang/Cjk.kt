@@ -12,6 +12,19 @@ fun isCjkChar(codePoint: Int): Boolean {
     }
 }
 
+private fun isUnspaced(c: Char) = isCjkChar(c.code) && Character.UnicodeScript.of(c.code) != Character.UnicodeScript.HANGUL ||
+    c in '\u3001'..'\u301F' || c in '\uFF01'..'\uFF0F' || c in '\uFF1A'..'\uFF20'
+
+/** [lines] of one text as one line: with a space between them, but none where Chinese or Japanese runs on. */
+fun joinLines(lines: List<String>): String = buildString {
+    for (line in lines) {
+        val l = line.trim()
+        if (l.isEmpty()) continue
+        if (isNotEmpty() && !(isUnspaced(last()) && isUnspaced(l.first()))) append(' ')
+        append(l)
+    }
+}
+
 /** A dictionary match from a tap: it ends at [end]; [dictionaryForm] is set when only a deinflected form matched. */
 data class CjkMatch(val end: Int, val dictionaryForm: String?)
 

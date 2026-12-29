@@ -1,9 +1,11 @@
 package app.vsmobile.epub
 
 import app.vsmobile.dict.htmlToPlain
+import app.vsmobile.lang.joinLines
 import java.io.InputStream
 import java.net.URLDecoder
 import java.nio.charset.Charset
+import java.text.Normalizer
 import java.util.zip.ZipInputStream
 
 /** One chapter of an e-book: its spine file's title and its text as paragraphs. */
@@ -196,13 +198,22 @@ private val BLOCK = Regex("""<\s*/?\s*(p|div|h[1-6]|li|blockquote|tr|td|th|secti
 private val HEADING = Regex("""<h[1-6]\b[^>]*>(.*?)</h[1-6]\s*>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
 private val SPACES = Regex("\\s+")
 
+/** The reading printed small above Japanese characters (and its brackets): a second copy of the word in plain text. */
+private val RUBY_READING = Regex("""<(rt|rp|rtc)\b[^>]*>.*?</\1\s*>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+
 /** The text of an XHTML file as paragraphs: each block element is one; inline tags are dropped, entities decoded. */
 internal fun paragraphsOf(html: String): List<String> {
-    val body = HEAD_SCRIPT_STYLE.replace(html, " ")
+    val body = RUBY_READING.replace(HEAD_SCRIPT_STYLE.replace(html, " "), "")
     return BLOCK.replace(body, "\u0000").split('\u0000')
-        .map { htmlToPlain(it.replace('\n', ' ')).replace(SPACES, " ").trim() }
+        .map { plainText(it) }
         .filter { p -> p.any { it.isLetterOrDigit() } }
 }
 
+/** Tags inside a sentence. They go before the file's lines are joined, which looks at the letters on both sides of a line's end. */
+private val INLINE_TAG = Regex("""</?(ruby|rb|span|a|b|i|em|strong|small|u)\b[^>]*>""", RegexOption.IGNORE_CASE)
+
+private fun plainText(html: String): String =
+    Normalizer.normalize(htmlToPlain(joinLines(INLINE_TAG.replace(html, "").lines())).replace(SPACES, " ").trim(), Normalizer.Form.NFC)
+
 private fun firstHeading(html: String): String? =
-    HEADING.find(html)?.groupValues?.get(1)?.let { htmlToPlain(it).replace(SPACES, " ").trim() }?.takeIf { it.isNotEmpty() }
+    HEADING.find(RUBY_READING.replace(html, ""))?.groupValues?.get(1)?.let { plainText(it) }?.takeIf { it.isNotEmpty() }

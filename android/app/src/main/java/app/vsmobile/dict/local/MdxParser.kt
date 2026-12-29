@@ -8,7 +8,6 @@ import java.io.DataInputStream
 import java.io.EOFException
 import java.io.InputStream
 import java.nio.charset.Charset
-import java.util.Locale
 import java.util.zip.Adler32
 import java.util.zip.DataFormatException
 import java.util.zip.Inflater
@@ -350,7 +349,7 @@ class MdxParser : DictionaryParser {
         val IMG = Regex("<\\s*img\\b[^>]*>", RegexOption.IGNORE_CASE)
 
         fun corrupt(what: String): Nothing = throw ImportException("MDX file is corrupt: $what")
-        fun key(s: String) = s.trim().lowercase(Locale.ROOT)
+        fun key(s: String) = app.vsmobile.lang.dictionaryKey(s)
         fun adler32(b: ByteArray, off: Int, len: Int): Long = Adler32().also { it.update(b, off, len) }.value
         fun unescapeXml(s: String) = s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
     }

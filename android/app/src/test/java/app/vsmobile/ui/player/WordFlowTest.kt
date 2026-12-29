@@ -37,6 +37,18 @@ class WordFlowTest {
         assertEquals(listOf(listOf("0@0", "1@20", "2@25", "3@30")), lines(100, w(20), s(5), s(5), w(20)))
     }
 
+    @Test fun inATextFromRightToLeftLatinWordsKeepTheirOwnOrder() {
+        // Placed from the right: ar(0) space(1) "iPhone"(2) space(3) "Pro"(4) space(5) ar(6). "iPhone" must end up left of "Pro".
+        val widths = listOf(20, 5, 40, 5, 30, 5, 20)
+        val space = listOf(false, true, false, true, false, true, false)
+        val latin = listOf(false, false, true, false, true, false, false)
+        val line = flowLines(widths, space, 1000).single()
+        assertEquals(listOf(0, 20, 25, 65, 70, 100, 105), line.map { it.x })
+        val turned = turnLeftToRight(line, widths, space, latin).associate { it.index to it.x }
+        assertEquals(mapOf(0 to 0, 1 to 20, 4 to 25, 3 to 55, 2 to 60, 5 to 100, 6 to 105), turned)
+        assertEquals(line, turnLeftToRight(line, widths, space, List(7) { it == 2 }))
+    }
+
     @Test fun nothingGivesNoLines() {
         assertEquals(emptyList<List<String>>(), lines(100))
     }

@@ -69,7 +69,7 @@ class ProfilesScreenTest {
         assertEquals(listOf(french), deleted)
     }
 
-    @Test fun japaneseNotesTheDictionaryImport() {
+    @Test fun japaneseSaysHowItsWordsAreFound() {
         rule.setContent {
             ProfileEditDialog(
                 initial = null, existingNames = emptyList(),
@@ -79,7 +79,7 @@ class ProfilesScreenTest {
         rule.onNodeWithTag("lang-search").performTextInput("japan")
         rule.onNodeWithText("Japanese (ja)").performClick()
         rule.onNodeWithText(
-            "Import a Japanese dictionary (e.g. JMdict / CC-CEDICT) in Manage local resources to select words",
+            "Words are found with the built-in Japanese word list. A dictionary added in Manage local resources finds more.",
         ).assertIsDisplayed()
     }
 

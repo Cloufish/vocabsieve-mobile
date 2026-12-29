@@ -73,6 +73,15 @@ class EpubTest {
         assertEquals(listOf("Ich habe also die Zeichnung gezeigt & gefragt."), doc.chapters[1].paragraphs)
     }
 
+    @Test fun theReadingsPrintedAboveJapaneseWordsAreLeftOut() {
+        val doc = parse(zipOf(
+            "META-INF/container.xml" to CONTAINER,
+            "OEBPS/content.opf" to """<package><manifest><item id="a" href="a.html"/></manifest><spine><itemref idref="a"/></spine></package>""",
+            "OEBPS/a.html" to "<p><ruby>学校<rp>(</rp><rt>がっこう</rt><rp>)</rp></ruby>で\n<ruby>食<rt>た</rt></ruby>べました。</p>",
+        ))
+        assertEquals(listOf("学校で食べました。"), doc.chapters.single().paragraphs)
+    }
+
     @Test fun findsTheCoverImage() {
         val bytes = sampleEpub(cover = byteArrayOf(9, 8, 7))
         val doc = parse(bytes)

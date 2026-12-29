@@ -84,8 +84,13 @@ class YomitanParser(private val maxBankChars: Int = defaultMaxBankChars()) : Dic
             sb.append("<ol>")
             items.forEach { sb.append("<li>").append(it).append("</li>") }
             sb.append("</ol>")
-            emit(DictEntry(term, sanitizeDefinitionHtml(sb.toString())))
+            emit(DictEntry(term, sanitizeDefinitionHtml(sb.toString()), reading.takeIf { it != term && isKana(it) }))
         }
+    }
+
+    /** たべる for 食べる: books write many words in kana alone. Other languages' readings (pinyin, vowelled Arabic) aren't how a word is written. */
+    private fun isKana(s: String) = s.isNotEmpty() && s.all {
+        it == 'ー' || Character.UnicodeScript.of(it.code).let { u -> u == Character.UnicodeScript.HIRAGANA || u == Character.UnicodeScript.KATAKANA }
     }
 
     private fun glossaryHtml(g: JsonElement): String = when (g) {

@@ -1,6 +1,7 @@
 package app.vsmobile.pron
 
 import app.vsmobile.dict.HttpGet
+import app.vsmobile.dict.download.DictionaryCatalog
 import app.vsmobile.dict.SOURCE_TIMEOUT_MS
 import app.vsmobile.dict.reasonOf
 import kotlinx.coroutines.CancellationException
@@ -13,7 +14,9 @@ import java.io.IOException
 import java.util.Locale
 
 private val AUDIO_EXTENSIONS = setOf("ogg", "oga", "mp3", "wav", "flac")
-private val ISO_639_3 = mapOf("de" to "deu", "fr" to "fra", "es" to "spa", "it" to "ita", "ru" to "rus", "ja" to "jpn", "zh" to "cmn", "pl" to "pol", "en" to "eng")
+
+/** The code Lingua Libre's file names carry: "LL-Q188 (deu)-…". Its Chinese recordings are filed under Mandarin. */
+private fun linguaLibreCode(lang: String): String = if (lang == "zh") "cmn" else DictionaryCatalog.iso3(lang)
 
 /** Audio files on a word's English Wiktionary page, found through the public MediaWiki API. */
 class WiktionaryAudioSource(private val http: HttpGet) : PronunciationSource {
@@ -28,7 +31,7 @@ class WiktionaryAudioSource(private val http: HttpGet) : PronunciationSource {
             val pages = Json.parseToJsonElement(r.body).jsonObject["query"]?.jsonObject?.get("pages")?.jsonObject
                 ?: return PronResult.NotFound
             val code = lang.lowercase(Locale.ROOT)
-            val prefix = Regex("^(${Regex.escape(code)}-|LL-Q\\d+ \\(${Regex.escape(ISO_639_3[code] ?: "\u0000")}\\)-)", RegexOption.IGNORE_CASE)
+            val prefix = Regex("^(${Regex.escape(code)}-|LL-Q\\d+ \\(${Regex.escape(linguaLibreCode(code))}\\)-)", RegexOption.IGNORE_CASE)
             val list = pages.values.mapNotNull { page ->
                 val o = page.jsonObject
                 val file = o["title"]?.jsonPrimitive?.contentOrNull?.removePrefix("File:") ?: return@mapNotNull null

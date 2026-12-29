@@ -9,14 +9,18 @@ import java.util.Locale
 import java.util.zip.GZIPInputStream
 
 /**
- * German lemma lookup over assets/lemmas-de.bin (format documented in tools/BuildLemmas.java:
- * gzip of sorted "form TAB lemma|lemma" lines). To stay small on the heap (~8 MB instead of tens
+ * Lemma lookup over assets/lemmas-<code>.bin (format documented in tools/BuildLemmas.java and BuildWords.java:
+ * gzip of sorted "form TAB lemma|lemma" lines). To stay small on the heap (~8 MB for German instead of tens
  * of MB for a HashMap of Strings) the decompressed bytes are kept as one array with an IntArray of
  * line offsets, and looked up by binary search.
  */
 class Lemmatizer(
     /** Reorders the lemmas of a form, likeliest first; gets the form as written. */
     private val order: (word: String, lemmas: List<String>) -> List<String> = { _, l -> l },
+    /** The table puts the likeliest lemma first, the form itself included ([LemmaSource.Bundled.ranked]). */
+    val ranked: Boolean = false,
+    /** For a form the table doesn't list: other spellings to ask it for, the first it knows counts ([guessesFor]). */
+    private val guesses: ((String) -> Sequence<String>)? = null,
     private val load: () -> InputStream,
 ) {
     private class Table(val data: ByteArray, val starts: IntArray) {
@@ -51,12 +55,13 @@ class Lemmatizer(
             var p = s
             while (t.data[p] != TAB) p++
             p++
+            if (t.data[p] == NL) p = s // a word that has only itself
             while (true) {
                 var e = p
-                while (t.data[e] != NL && t.data[e] != BAR) e++
+                while (t.data[e] != NL && t.data[e] != BAR && t.data[e] != TAB) e++
                 if (n == out.size) out = out.copyOf(n * 2)
                 out[n++] = hash(t.data, p, e)
-                if (t.data[e] == NL) break
+                if (t.data[e] != BAR) break
                 p = e + 1
             }
         }
@@ -75,7 +80,12 @@ class Lemmatizer(
     }
 
     /** The lemmas of [word], case ignored, in the order the language prefers. Empty when the table doesn't know it. */
-    suspend fun lemmas(word: String): List<String> = order(word, tableLemmas(word))
+    suspend fun lemmas(word: String): List<String> {
+        val listed = tableLemmas(word)
+        if (listed.isNotEmpty() || guesses == null) return order(word, listed)
+        for (g in guesses.invoke(word)) tableLemmas(g).let { if (it.isNotEmpty()) return it }
+        return emptyList()
+    }
 
     private suspend fun tableLemmas(word: String): List<String> {
         val t = loaded()
@@ -93,6 +103,7 @@ class Lemmatizer(
                     val from = t.starts[mid] + q.size + 1
                     var end = from
                     while (t.data[end] != NL) end++
+                    if (end == from) return listOf(String(q, Charsets.UTF_8)) // a word that has only itself
                     return String(t.data, from, end - from, Charsets.UTF_8).split('|')
                 }
             }
@@ -136,7 +147,7 @@ class Lemmatizer(
  * before the verb it also looks like ("hausen"). Null otherwise; lowercase words are not touched.
  */
 suspend fun Lemmatizer.capitalisedLemma(word: String): String? =
-    word.takeIf { it.isNotEmpty() && it[0].isUpperCase() && isLemma(it) }
+    if (ranked) null else word.takeIf { it.isNotEmpty() && it[0].isUpperCase() && isLemma(it) }
 
 /** The lemma the mining sheet offers for [word]: a capitalised lemma stays as it is, else the first lemma. */
 suspend fun Lemmatizer.plainLemma(word: String): String? = capitalisedLemma(word) ?: lemmas(word).firstOrNull()

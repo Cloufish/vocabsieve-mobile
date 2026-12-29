@@ -9,7 +9,11 @@ import app.vsmobile.data.Bookmark
 import app.vsmobile.data.BookStateRepository
 import app.vsmobile.lang.TokenizerMode
 import app.vsmobile.lang.deinflectorFor
+import app.vsmobile.lang.FoundWord
+import app.vsmobile.lang.dictionaryKey
 import app.vsmobile.lang.isCjkChar
+import app.vsmobile.lang.languageInfo
+import app.vsmobile.lang.syllablesAt
 import app.vsmobile.lang.matchAt
 import app.vsmobile.transcript.Token
 import app.vsmobile.library.Book
@@ -65,7 +69,7 @@ class PlayerViewModel(
     private val contentResolver: ContentResolver,
     private val bookStates: BookStateRepository,
     private val miningSettings: MiningSettings,
-    /** The active profile's language and local dictionaries for CJK taps, resolved once per tap. */
+    /** What a tap looks for words in where spaces don't show them, resolved once per tap. */
     private val tapDictionary: suspend () -> TapDictionary,
     /** Colours for the transcript words. */
     private val wordStates: WordStates,
@@ -139,7 +143,7 @@ class PlayerViewModel(
     }
 
     private suspend fun loadTranscript(uri: String, stale: Boolean): TranscriptUi =
-        readTranscript(contentResolver, uri)?.let { TranscriptUi.Ready(it, stale) } ?: TranscriptUi.Unreadable
+        readTranscript(contentResolver, uri) { tapDictionary().lang }?.let { TranscriptUi.Ready(it, stale) } ?: TranscriptUi.Unreadable
 
     fun playPause() = connection.playPause()
     fun seekTo(ms: Long) = connection.seekTo(ms)
@@ -226,33 +230,33 @@ class PlayerViewModel(
     }
 
     /**
-     * A tap on a word. In [TokenizerMode.CJK] a tap on one Han/Kana/Hangul character selects the longest dictionary
-     * match from it (see [resolveTap]); [mode] must be the one the transcript view tokenized the cue with.
+     * A tap on a word. Where a token is only a character or a syllable, the dictionary word it belongs to is selected
+     * (see [resolveTap]); [mode] must be the one the transcript view tokenized the cue with.
      */
     fun onWordTap(cueIndex: Int, tokenIndex: Int, word: String, mode: TokenizerMode = TokenizerMode.SPACED) =
-        openWord(cueIndex, tokenIndex, word, mode, matchCjk = mode == TokenizerMode.CJK)
+        openWord(cueIndex, tokenIndex, word, mode, findWord = mode != TokenizerMode.SPACED)
 
-    private fun openWord(cueIndex: Int, tokenIndex: Int, word: String, mode: TokenizerMode, matchCjk: Boolean) {
+    private fun openWord(cueIndex: Int, tokenIndex: Int, word: String, mode: TokenizerMode, findWord: Boolean) {
         val ready = transcript.value as? TranscriptUi.Ready ?: return
         val cue = ready.cues.getOrNull(cueIndex) ?: return
         val b = book.value ?: return
         viewModelScope.launch {
             pauseForLookup(LookupResume.LineStart(connection.state.value.chapterIndex, cue.startMs))
-            val (selection, prefilled) = if (matchCjk) cjkSelection(cue.text, mode, tokenIndex, word) else word to null
-            val tap = WordTap(connection.state.value.chapterIndex, cueIndex, cue, tokenIndex, selection)
-            openMining(miningRequestFor(library.withEmbeddedCover(b), tap, mode, prefilled))
+            val found = if (findWord) wordAt(cue.text, mode, tokenIndex, word) else TappedWord(tokenIndex, word)
+            val tap = WordTap(connection.state.value.chapterIndex, cueIndex, cue, found.tokenIndex, found.selection)
+            openMining(miningRequestFor(library.withEmbeddedCover(b), tap, mode, found.dictionaryForm))
         }
     }
 
-    /** [resolveTap] against the active profile's local dictionaries; a failed dictionary read selects the tapped token. */
-    private suspend fun cjkSelection(cueText: String, mode: TokenizerMode, tokenIndex: Int, word: String): Pair<String, String?> =
+    /** [resolveTap] with the active profile's words; a failed dictionary read selects the tapped token. */
+    private suspend fun wordAt(cueText: String, mode: TokenizerMode, tokenIndex: Int, word: String): TappedWord =
         try {
             resolveTap(cueText, tokenize(cueText, mode), tokenIndex, word, tapDictionary())
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w("PlayerViewModel", "CJK dictionary match failed", e)
-            word to null
+            Log.w("PlayerViewModel", "Finding the tapped word failed", e)
+            TappedWord(tokenIndex, word)
         }
 
     /** A long-press selection of one or more adjacent words in a cue; the sheet's selection is its exact text. */
@@ -263,7 +267,7 @@ class PlayerViewModel(
         val text = selectionText(tokens, cue.text, span)
         if (text.isEmpty()) return
         val first = tokens.withIndex().filter { it.value.isWord }.getOrNull(span.fromToken.coerceAtLeast(0))?.index ?: 0
-        openWord(span.cueIndex, first, text, mode, matchCjk = false)
+        openWord(span.cueIndex, first, text, mode, findWord = false)
     }
 
     /** "Mine this moment" at the current position, for chapters without a transcript. */
@@ -422,22 +426,43 @@ fun bookmarkRequest(
     )
 }
 
-/** What a CJK tap matches against: the profile's language (for deinflection) and its Group 1 + 2 local dictionaries. */
-class TapDictionary(val lang: String, val hasKey: suspend (key: String) -> Boolean)
+/**
+ * What a tap finds words in: the profile's language, whether its word table or a Group 1 or 2 local dictionary has a key,
+ * and the words of a whole line as the colours show them ([words]; null when the language has no word table).
+ */
+class TapDictionary(
+    val lang: String,
+    val words: (suspend (text: String) -> List<FoundWord>?)? = null,
+    val hasKey: suspend (key: String) -> Boolean,
+)
+
+/** The word a tap selected: it starts at token [tokenIndex]; [dictionaryForm] is set when that is another form of it. */
+data class TappedWord(val tokenIndex: Int, val selection: String, val dictionaryForm: String? = null)
 
 /**
- * The selection and word-field prefill for a tap on [tokens]`[tokenIndex]` of [cueText] in CJK mode: on one Han, Kana
- * or Hangul character, the longest dictionary match from it within the cue ([matchAt]) and, when only a deinflected
- * form matched, that dictionary form; on anything else (a Latin run, digits) the tapped [word] alone. Keys are asked
- * trimmed and lowercased like the `dict_entries` keys.
+ * The word a tap on [tokens]`[tokenIndex]` of [cueText] selects where spaces don't show the words: on one Han, Kana
+ * or Hangul character, the word of the line it is inside of, or else the longest dictionary match from it within the cue
+ * ([matchAt]) and, when only a deinflected form matched, that dictionary form; on a Vietnamese syllable, the longest dictionary word around it ([syllablesAt]);
+ * on anything else (a Latin run, digits) the tapped [word] alone.
  */
-suspend fun resolveTap(cueText: String, tokens: List<Token>, tokenIndex: Int, word: String, dict: TapDictionary): Pair<String, String?> {
+suspend fun resolveTap(cueText: String, tokens: List<Token>, tokenIndex: Int, word: String, dict: TapDictionary): TappedWord {
+    val alone = TappedWord(tokenIndex, word)
     val token = tokens.getOrNull(tokenIndex)
-    if (token == null || token.text != word || word.isEmpty()) return word to null
+    if (token == null || token.text != word || word.isEmpty()) return alone
+    val known: suspend (String) -> Boolean = { dict.hasKey(dictionaryKey(it)) }
+    if (languageInfo(dict.lang).tokenizer == TokenizerMode.SYLLABLES) {
+        val m = syllablesAt(cueText, tokens, tokenIndex, known)
+        return TappedWord(tokens.indexOfFirst { it.start == m.start }, cueText.substring(m.start, m.end))
+    }
     val cp = word.codePointAt(0)
-    if (Character.charCount(cp) != word.length || !isCjkChar(cp)) return word to null
-    val m = matchAt(cueText, token.start, { dict.hasKey(it.trim().lowercase(Locale.ROOT)) }, deinflectorFor(dict.lang))
-    return cueText.substring(token.start, m.end) to m.dictionaryForm
+    if (Character.charCount(cp) != word.length || !isCjkChar(cp)) return alone
+    // A tap on 欢 in 喜欢 means the whole word, which begins before it.
+    dict.words?.invoke(cueText)?.firstOrNull { it.start < token.start && token.start < it.end }?.let { w ->
+        val whole = cueText.substring(w.start, w.end)
+        return TappedWord(tokens.indexOfFirst { it.start == w.start }, whole, w.word.takeIf { it != whole })
+    }
+    val m = matchAt(cueText, token.start, known, deinflectorFor(dict.lang))
+    return TappedWord(tokenIndex, cueText.substring(token.start, m.end), m.dictionaryForm)
 }
 
 /**

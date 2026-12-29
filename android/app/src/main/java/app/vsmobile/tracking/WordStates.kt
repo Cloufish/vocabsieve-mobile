@@ -37,7 +37,15 @@ fun ankiState(r: WordRecord?): WordState = when {
 }
 
 /** Word → state, with the mode the states were made in ([anki]: by Anki cards, else by score), so labels can't disagree. */
-data class WordColours(val states: Map<String, WordState>, val anki: Boolean)
+data class WordColours(
+    val states: Map<String, WordState>,
+    val anki: Boolean,
+    /**
+     * For text without a space between its words, where the token text alone ("学") doesn't tell the word ("学校"): a cue's
+     * text → where a token starts → the state of the word it belongs to. Empty for other languages.
+     */
+    val places: Map<String, Map<Int, WordState>> = emptyMap(),
+)
 
 /** Everything one colouring needs, read from one moment of the settings: the profile, its language and its prefs belong together. */
 private data class Inputs(val profile: Profile, val prefs: TrackingPrefs, val ankiEnabled: Boolean)
@@ -65,11 +73,18 @@ class WordStates(
     /** The words' lemmas for one language; filled as the words are asked, once per transcript. */
     private class KeyCache(val lang: String, val keys: WordKeys) {
         val byWord = HashMap<String, String?>()
+
+        /** Per cue text, the words found in it; null when the language's words are its tokens. */
+        var found: Map<String, List<app.vsmobile.lang.FoundWord>>? = null
+        var searched = false
+
+        suspend fun key(word: String): String? =
+            if (byWord.containsKey(word)) byWord[word] else keys.key(word).also { byWord[word] = it }
     }
 
     /**
      * Word as it appears in the transcript (the token text) → state; words that have no key are absent. Null means
-     * don't colour: colours are off, the language is Japanese or Chinese, there is no Anki data for the profile's
+     * don't colour: colours are off, there is no Anki data for the profile's
      * language yet, or computing failed. Emits again when the word data, the Tracking settings or the profile
      * change, never because a sentence was heard. A failure while computing (a database read, say) emits null and is not
      * retried: the next change of the word data or settings computes again. A failing settings or profile flow emits null and
@@ -86,7 +101,7 @@ class WordStates(
                 val result = try {
                     withContext(dispatcher) {
                         val c = cache?.takeIf { it.lang == i.profile.lang } ?: KeyCache(i.profile.lang, keysFor(i.profile.lang)).also { cache = it }
-                        compute(i, words, c)
+                        compute(i, cues, words, c)
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -108,9 +123,9 @@ class WordStates(
         }
     }
 
-    private suspend fun compute(i: Inputs, words: Set<String>, cache: KeyCache): WordColours? {
+    private suspend fun compute(i: Inputs, cues: List<Cue>, words: Set<String>, cache: KeyCache): WordColours? {
         val lang = i.profile.lang
-        if (!i.prefs.colours || lang == "ja" || lang == "zh") return null
+        if (!i.prefs.colours) return null
         val anki = i.prefs.colourBy == ColourBy.ANKI
         // Anki rows belong to a profile, and a profile's language can be edited: counts made for another language don't count.
         val refresh = store.refresh(i.profile.id)
@@ -119,20 +134,41 @@ class WordStates(
         if ((anki || i.ankiEnabled) && !ankiFresh) return null
         val records = store.records(lang, i.profile.id.takeIf { ankiFresh })
         val weights = i.prefs.weights
-        val out = HashMap<String, WordState>(words.size * 2)
-        for (word in words) {
-            val key = if (cache.byWord.containsKey(word)) cache.byWord[word] else cache.keys.key(word).also { cache.byWord[word] = it }
-            if (key == null) continue
+        suspend fun state(word: String): WordState? {
+            val key = cache.key(word) ?: return null
             val r = records[key]
-            out[word] = if (anki) ankiState(r) else {
-                var s = wordState(r, weights, i.prefs.threshold)
-                // A cognate of a known language needs less to count as known.
-                if (s != WordState.KNOWN && r != null && wordScore(r, weights) >= i.prefs.cognateThreshold &&
-                    cognates.isCognate(lang, key, i.prefs.knownLangs)
-                ) s = WordState.KNOWN
-                s
-            }
+            if (anki) return ankiState(r)
+            val s = wordState(r, weights, i.prefs.threshold)
+            // A cognate of a known language needs less to count as known.
+            val cognate = s != WordState.KNOWN && r != null && wordScore(r, weights) >= i.prefs.cognateThreshold &&
+                cognates.isCognate(lang, key, i.prefs.knownLangs)
+            return if (cognate) WordState.KNOWN else s
         }
+        if (!cache.searched) {
+            cache.found = found(cues, cache.keys)
+            cache.searched = true
+        }
+        cache.found?.let { found ->
+            val places = found.mapValues { (text, inText) ->
+                val at = HashMap<Int, WordState>()
+                for (w in inText) {
+                    val s = state(w.word) ?: continue
+                    // Every token of the word carries its state: a character, or a syllable.
+                    for (t in tokenize(text.substring(w.start, w.end), cache.keys.language.tokenizer)) if (t.isWord) at[w.start + t.start] = s
+                }
+                at
+            }
+            return WordColours(emptyMap(), anki, places)
+        }
+        val out = HashMap<String, WordState>(words.size * 2)
+        for (word in words) state(word)?.let { out[word] = it }
         return WordColours(out, anki)
+    }
+
+    /** The words of each cue where spaces don't show them, or null when the language's tokens are its words. */
+    private suspend fun found(cues: List<Cue>, keys: WordKeys): Map<String, List<app.vsmobile.lang.FoundWord>>? {
+        val out = HashMap<String, List<app.vsmobile.lang.FoundWord>>()
+        for (c in cues) if (c.text !in out) out[c.text] = keys.found(c.text) ?: return null
+        return out
     }
 }
