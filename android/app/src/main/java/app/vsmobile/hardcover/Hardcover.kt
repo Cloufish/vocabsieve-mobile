@@ -72,8 +72,19 @@ interface HardcoverStore {
     suspend fun setRated(bookId: String, rating: Double) {}
 }
 
+/** The permissions (scopes) this app's Hardcover token needs, each with what it is for, as Settings → Hardcover lists them. */
+val HARDCOVER_SCOPES = listOf(
+    "read:me" to "See whose token it is",
+    "read:me:content" to "Read your shelves, ratings and reading progress",
+    "read:catalog" to "Find books, book info, series and Discover's lists",
+    "read:library" to "Find your copy of a book and your Want to Read shelf",
+    "write:library" to "Rate books, move them between shelves, set read dates and upload how far you are",
+    "write:reviews" to "Save your review text",
+    "read:goals" to "Show your reading goal in the library",
+)
+
 /** Where the user makes an API token: Hardcover's new-token form with the permissions this app uses already ticked. */
-const val HARDCOVER_TOKEN_PAGE = "https://hardcover.app/account/api/keys/new?scope=read:me+read:me:content+read:catalog+read:library+write:library+write:reviews+read:goals"
+val HARDCOVER_TOKEN_PAGE = "https://hardcover.app/account/api/keys/new?scope=" + HARDCOVER_SCOPES.joinToString("+") { it.first }
 const val STATUS_WANT_TO_READ = 1
 const val STATUS_READING = 2
 const val STATUS_READ = 3
@@ -86,6 +97,7 @@ internal const val BACKGROUND_SPACING_MS = 1_500L
 private const val BUSY_PAUSE_MS = 60_000L
 private const val FOUND_FOR_MS = 14L * 24 * 3600 * 1000
 private const val NONE_FOR_MS = 7L * 24 * 3600 * 1000
+private const val CACHE_VERSION = "2"
 private const val UNRATED_FOR_MS = 24L * 3600 * 1000
 private const val BUSY = "Hardcover is busy; try again in a minute"
 private const val NO_TOKEN = "Add your Hardcover token in Settings \u2192 Hardcover"
@@ -290,7 +302,9 @@ class Hardcover(
         for (q in queries) {
             val want = ownTitle ?: q
             if (significantWords(want).isEmpty()) continue
-            searchHits(q, background).firstOrNull { namesBook(want, it.names) }?.let { return it.book }
+            val fits = searchHits(q, background).mapNotNull { h -> fit(want, h)?.let { h.book to it } }
+            fits.firstOrNull { it.second == 0 }?.let { return it.first }
+            fits.maxByOrNull { it.first.ratingsCount }?.let { return it.first }
         }
         return null
     }
@@ -353,6 +367,8 @@ class Hardcover(
 
     private fun readCache(bookId: String): Cached? = try {
         val o = Json.parseToJsonElement(cacheFile(bookId).readText()) as JsonObject
+        // Up to 0.14.1 matches were loose (no version): look those up again.
+        if (o.str("v") != CACHE_VERSION) null else
         Cached(o.str("at")!!.toLong(), (o["book"] as? JsonObject)?.let(::hcBookOf))
     } catch (e: Exception) {
         null
@@ -361,15 +377,24 @@ class Hardcover(
     private fun writeCache(bookId: String, book: HcBook?) {
         try {
             dir.mkdirs()
-            cacheFile(bookId).writeText(buildJsonObject { put("at", now()); if (book != null) put("book", book.toJson()) }.toString())
+            cacheFile(bookId).writeText(buildJsonObject { put("at", now()); put("v", CACHE_VERSION); if (book != null) put("book", book.toJson()) }.toString())
         } catch (e: IOException) {
             // A cache that can't be written only means asking again.
         }
     }
 }
 
-/** A search hit: the book, its ISBNs (13 digits) and every name it goes by, for matching. */
-internal class Hit(val book: HcBook, val isbns: Set<String>, val names: String)
+/**
+ * A search hit: the book, its ISBNs (13 digits), every name it goes by, its [titles] (with any subtitle, and alternative
+ * titles) and the [known] words of its authors and series names, for matching.
+ */
+internal class Hit(
+    val book: HcBook,
+    val isbns: Set<String>,
+    val names: String,
+    val titles: List<String> = listOf(book.title),
+    val known: Set<String> = emptySet(),
+)
 
 /** The hits of a search's `results` (Typesense's answer, as an object or as a JSON string). */
 internal fun parseHits(results: JsonElement?): List<Hit> {
@@ -388,7 +413,10 @@ internal fun parseHits(results: JsonElement?): List<Hit> {
             d.str("rating")?.toDoubleOrNull(), d.str("ratings_count")?.toIntOrNull() ?: 0,
         )
         val names = listOfNotNull(title, d.str("subtitle")) + d.strings("alternative_titles") + authors + d.strings("series_names")
-        Hit(book, d.strings("isbns").mapNotNull(::isbn13).toSet(), names.joinToString(" "))
+        val subtitle = d.str("subtitle")?.takeIf { it.isNotBlank() }
+        val titles = listOf(if (subtitle != null) "$title: $subtitle" else title) + d.strings("alternative_titles")
+        val known = coverWords((authors + d.strings("series_names")).joinToString(" ")).toSet()
+        Hit(book, d.strings("isbns").mapNotNull(::isbn13).toSet(), names.joinToString(" "), titles, known)
     }
 }
 
@@ -406,6 +434,26 @@ internal fun namesBook(want: String, names: String): Boolean {
     val have = coverWords(names).toSet()
     return words.all { it in have }
 }
+
+/**
+ * How well [hit] is the book called [want]: 0 when one of its titles says nothing besides [want]'s words and its authors'
+ * and series' names, 1 when only the part before its subtitle does, null when it is another book that only mentions
+ * [want] (a study guide, a book about it, a collection).
+ */
+internal fun fit(want: String, hit: Hit): Int? {
+    if (!namesBook(want, hit.names)) return null
+    val wanted = significantWords(want).toSet()
+    val allowed = wanted + hit.known
+    fun saysMore(title: String) = titleWords(title).any { it !in allowed }
+    return when {
+        hit.titles.any { !saysMore(it) } -> 0
+        hit.titles.any { t -> val main = t.substringBefore(':'); !saysMore(main) && titleWords(main).any { it in wanted } } -> 1
+        else -> null
+    }
+}
+
+/** The words of a hit's [title] that tell books apart: three letters or longer, not a series word. */
+private fun titleWords(title: String): List<String> = coverWords(coverQuery(title)).filter { it.length >= 3 && it !in SERIES_WORDS }
 
 /** [s] as a GraphQL string literal. */
 internal fun gql(s: String): String = JsonPrimitive(s).toString()

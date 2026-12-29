@@ -99,7 +99,20 @@ class HardcoverSettingsTest {
         assertEquals(mapOf("a" to 100L, "b" to null, "c" to 300L), settings.startedOn())
     }
 
+    @Test fun whatWasSyncedWithLooseMatchesIsForgottenOnce() = runTest {
+        settings.setReadingSynced("old")
+        settings.setShelfSynced("a", 3)
+        settings.setProgressSent("c", 12)
+        assertEquals(true, settings.forgetLooseMatchSyncs())
+        assertEquals(emptyMap<String, Int>(), settings.shelvesSynced())
+        assertEquals(emptyMap<String, Int>(), settings.progressSent())
+        settings.setShelfSynced("a", 3)
+        assertEquals(false, settings.forgetLooseMatchSyncs())
+        assertEquals(mapOf("a" to 3), settings.shelvesSynced())
+    }
+
     @Test fun resettingTheSettingsKeepsTheTokenAndTheChosenBooks() = runTest {
+        settings.forgetLooseMatchSyncs()
         settings.setShelfSynced("s", 4)
         settings.noteStarted(mapOf("s" to 5L))
         settings.setWantToRead(true)
@@ -119,5 +132,6 @@ class HardcoverSettingsTest {
         assertEquals(4, settings.shelvesSynced()["s"])
         assertEquals(mapOf("s" to 5L), settings.startedOn())
         assertEquals(true, settings.wantToRead.first())
+        assertEquals(false, settings.forgetLooseMatchSyncs())
     }
 }

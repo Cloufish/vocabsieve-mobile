@@ -52,6 +52,15 @@ class HardcoverScreenTest {
         rule.waitUntil(5_000) { rule.onAllNodesWithText("Hardcover refused the token").fetchSemanticsNodes().isNotEmpty() }
     }
 
+    @Test fun thePermissionsTheTokenNeedsAreListedWithWhatEachIsFor() {
+        rule.setContent { HardcoverScreen(settings, check = { "leser" }) }
+        rule.onNodeWithText("Permissions the token needs").performScrollTo().assertExists()
+        for (scope in listOf("read:me", "read:me:content", "read:catalog", "read:library", "write:library", "write:reviews", "read:goals")) {
+            rule.onNodeWithText(scope).performScrollTo().assertExists()
+        }
+        rule.onNodeWithText("Save your review text").performScrollTo().assertExists()
+    }
+
     @Test fun wantToReadAndPausingCanBeSwitched() {
         rule.setContent { HardcoverScreen(settings, check = { "leser" }) }
         rule.onNodeWithTag("hardcover-want-to-read").performScrollTo().performClick()

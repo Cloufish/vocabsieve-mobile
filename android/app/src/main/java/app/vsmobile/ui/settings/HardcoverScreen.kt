@@ -27,10 +27,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import app.vsmobile.hardcover.HARDCOVER_SCOPES
 import app.vsmobile.hardcover.HARDCOVER_TOKEN_PAGE
 import app.vsmobile.hardcover.HardcoverException
 import app.vsmobile.settings.HardcoverSettings
@@ -91,6 +93,20 @@ fun HardcoverScreen(
             ) { Text("Check") }
         }
         result?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        Text("Permissions the token needs", style = MaterialTheme.typography.titleSmall)
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            HARDCOVER_SCOPES.forEach { (scope, use) ->
+                Column {
+                    Text(scope, style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace)
+                    Text(use, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        Text(
+            "Without one of them, only what it is for stops working, and the app says which permission is missing.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         val wantToRead by settings.wantToRead.collectAsStateWithLifecycle(false)
         val pause by settings.pause.collectAsStateWithLifecycle(true)
         ShelfSwitch(

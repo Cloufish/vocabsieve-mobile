@@ -27,6 +27,7 @@ internal const val HARDCOVER_SHELVES_KEY = "hardcover_shelves"
 internal const val HARDCOVER_WANT_KEY = "hardcover_want_to_read"
 internal const val HARDCOVER_PAUSE_KEY = "hardcover_pause"
 internal const val HARDCOVER_STARTED_KEY = "hardcover_started_on"
+internal const val HARDCOVER_STRICT_KEY = "hardcover_strict_matching"
 
 /** Hardcover: the user's API token (shared by all profiles), the books they picked, and the finished-book prompts handled. */
 class HardcoverSettings(private val dataStore: DataStore<Preferences>) : HardcoverStore {
@@ -34,6 +35,7 @@ class HardcoverSettings(private val dataStore: DataStore<Preferences>) : Hardcov
     private val chosenKey = stringPreferencesKey(HARDCOVER_CHOSEN_KEY)
     private val promptsKey = stringSetPreferencesKey(HARDCOVER_PROMPTS_KEY)
     private val readingKey = stringSetPreferencesKey(HARDCOVER_READING_KEY)
+    private val strictKey = androidx.datastore.preferences.core.booleanPreferencesKey(HARDCOVER_STRICT_KEY)
     private val ratingsKey = stringPreferencesKey(HARDCOVER_RATINGS_KEY)
     private val progressKey = stringPreferencesKey(HARDCOVER_PROGRESS_KEY)
     private val shelvesKey = stringPreferencesKey(HARDCOVER_SHELVES_KEY)
@@ -52,6 +54,24 @@ class HardcoverSettings(private val dataStore: DataStore<Preferences>) : Hardcov
 
     override suspend fun chosen(bookId: String): HcBook? =
         (chosenMap(dataStore.data.first()[chosenKey])[bookId] as? JsonObject)?.let(::hcBookOf)
+
+    /**
+     * Once, the first time this runs: forgets which shelf and progress were sent for each book, so they are sent again for
+     * the right books. Up to 0.14.1 a book could be matched to another that only mentioned its title (a study guide, a
+     * book about it). True when it forgot them.
+     */
+    suspend fun forgetLooseMatchSyncs(): Boolean {
+        var forgot = false
+        dataStore.edit { p ->
+            if (p[strictKey] == true) return@edit
+            p[strictKey] = true
+            p.remove(readingKey)
+            p.remove(progressKey)
+            p.remove(shelvesKey)
+            forgot = true
+        }
+        return forgot
+    }
 
     override suspend fun choose(bookId: String, book: HcBook) {
         dataStore.edit { p ->

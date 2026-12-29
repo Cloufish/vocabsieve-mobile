@@ -48,7 +48,10 @@ class HardcoverTest {
     private fun hit(
         id: Any, title: String, authors: List<String> = emptyList(), rating: Double? = 4.2, count: Int = 100,
         isbns: List<String> = emptyList(), alt: List<String> = emptyList(), year: Int? = 1949,
+        series: List<String> = emptyList(), subtitle: String? = null,
     ): JsonObject = buildJsonObject {
+        put("series_names", JsonArray(series.map(::JsonPrimitive)))
+        if (subtitle != null) put("subtitle", subtitle)
         if (id is String) put("id", id) else put("id", (id as Number).toLong())
         put("title", title)
         put("slug", "slug-$id")
@@ -120,6 +123,45 @@ class HardcoverTest {
         // With its series the search names something: the series' words must be in the hit.
         http.reply = { searchReply(hit(3, "Die Tribute von Panem: Tödliche Spiele", listOf("Suzanne Collins"))) }
         assertEquals(3L, client(http).bookFor("y", BookRef("Band 1", "Die Tribute von Panem"))?.id)
+    }
+
+    @Test fun aHitWhoseTitleSaysMoreThanTheBooksIsNotTheBook() = runTest {
+        // Wrong matches 0.14 put on a real Read shelf: each names the book but is another book.
+        val wrong = listOf(
+            "Stoner" to hit(1, "The Man Who Wrote the Perfect Novel: John Williams, Stoner, and the Writing Life", listOf("Charles J. Shields")),
+            "Dschinns" to hit(2, "Fatma Aydemir und ihr Roman \"Dschinns\"", listOf("Fatma Aydemir")),
+            "Der kleine Hobbit" to hit(3, "J.R.R. Tolkien, Der kleine Hobbit. Lektüre", listOf("Sigrid Thielking", "J.R.R. Tolkien")),
+            "The Green Mile" to hit(4, "Stephen King Collection: Dolores Claiborne, The Girl Who Loved Tom Gordon, Rose Madder, The Green Mile", listOf("Stephen King")),
+        )
+        for ((title, h) in wrong) {
+            val http = FakeHttp().apply { reply = { searchReply(h) } }
+            assertNull(title, client(http).bookFor(title, BookRef(title, null)))
+        }
+    }
+
+    @Test fun theBookItselfWinsOverOneThatOnlyStartsWithItsTitle() = runTest {
+        val http = FakeHttp().apply {
+            reply = { searchReply(hit(1, "Das Tagebuch der Anne Frank: Graphic Diary", listOf("Ari Folman"), count = 900), hit(2, "Das Tagebuch der Anne Frank", listOf("Anne Frank"), count = 50)) }
+        }
+        assertEquals(2L, client(http).bookFor("a", BookRef("Das Tagebuch der Anne Frank", null))?.id)
+    }
+
+    @Test fun aTitleWithItsAuthorOrSeriesOrASubtitleStillMatches() = runTest {
+        val http = FakeHttp().apply { reply = { searchReply(hit(5, "Stephen King: The Green Mile", listOf("Stephen King"))) } }
+        assertEquals(5L, client(http).bookFor("g", BookRef("The Green Mile", null))?.id)
+        http.reply = { searchReply(hit(6, "Flammender Zorn", listOf("Suzanne Collins"), series = listOf("Die Tribute von Panem"))) }
+        assertEquals(6L, client(http).bookFor("f", BookRef("Flammender Zorn", "Die Tribute von Panem"))?.id)
+        http.reply = { searchReply(hit(7, "Stoner", listOf("John Williams"), subtitle = "Roman")) }
+        assertEquals(7L, client(http).bookFor("s", BookRef("Stoner", null))?.id)
+    }
+
+    @Test fun aMatchFoundBy014IsLookedForAgain() = runTest {
+        // 0.14 matched loosely: its cache file (no version) must not be trusted.
+        val dir = java.io.File(tmp.root, "hardcover").apply { mkdirs() }
+        val name = java.security.MessageDigest.getInstance("SHA-1").digest("b".toByteArray()).joinToString("") { "%02x".format(it) }
+        java.io.File(dir, "$name.json").writeText("""{"at":$clock,"book":{"id":1,"title":"Fatma Aydemir und ihr Roman Dschinns","authors":["Fatma Aydemir"]}}""")
+        val http = FakeHttp().apply { reply = { searchReply(hit(2, "Dschinns", listOf("Fatma Aydemir"))) } }
+        assertEquals(2L, client(http).bookFor("b", BookRef("Dschinns", null))?.id)
     }
 
     @Test fun aMatchIsCachedAndNothingFoundIsRememberedForAWeek() = runTest {
@@ -239,6 +281,14 @@ class HardcoverTest {
 
     @Test fun theTokenPageAsksForThePermissionsTheAppUses() {
         assertEquals("https://hardcover.app/account/api/keys/new?scope=read:me+read:me:content+read:catalog+read:library+write:library+write:reviews+read:goals", HARDCOVER_TOKEN_PAGE)
+    }
+
+    @Test fun theTokenPageAsksForExactlyThePermissionsListedInSettings() {
+        assertEquals(
+            listOf("read:me", "read:me:content", "read:catalog", "read:library", "write:library", "write:reviews", "read:goals"),
+            HARDCOVER_SCOPES.map { it.first },
+        )
+        assertEquals(HARDCOVER_SCOPES.joinToString("+") { it.first }, HARDCOVER_TOKEN_PAGE.substringAfter("scope="))
     }
 
     @Test fun anErrorHardcoverReportsIsShown() = runTest {

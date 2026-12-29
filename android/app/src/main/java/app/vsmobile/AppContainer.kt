@@ -160,6 +160,10 @@ class AppContainer(context: Context) {
     private val shelfSync = app.vsmobile.hardcover.ShelfSync(hardcover, synced = hardcoverSettings::shelvesSynced, markSynced = hardcoverSettings::setShelfSynced)
     private val progressSync = app.vsmobile.hardcover.ProgressSync(hardcover, sent = hardcoverSettings::progressSent, markSent = hardcoverSettings::setProgressSent)
 
+    // Before anything is synced, once: forget what 0.14.1 and earlier sent for loosely matched books, so it is sent again
+    // for the right ones.
+    private val strictMatching = appScope.async { runCatching { hardcoverSettings.forgetLooseMatchSyncs() } }
+
     init {
         // The day each book is first seen started, for its start date on Hardcover. Books already started when this
         // first runs get no day: when they were started isn't known.
@@ -174,6 +178,7 @@ class AppContainer(context: Context) {
         // Each book goes on the Hardcover shelf its state says (Currently Reading, Read, Paused, Want to Read), once.
         appScope.launch {
             ready.await()
+            strictMatching.await()
             kotlinx.coroutines.flow.combine(
                 hardcoverSettings.token, libraryRepository.books, bookStateRepository.allStates(), hardcoverSettings.wantToRead, hardcoverSettings.pause,
             ) { token, books, states, want, pause ->
@@ -189,6 +194,7 @@ class AppContainer(context: Context) {
         // How far the user is into each started book goes to its read on Hardcover, at most every few minutes.
         appScope.launch {
             ready.await()
+            strictMatching.await()
             kotlinx.coroutines.flow.combine(hardcoverSettings.token, libraryRepository.books, bookStateRepository.allStates()) { token, books, states ->
                 if (token.isBlank()) emptyList() else books.mapNotNull { b -> states[b.id]?.takeIf { !it.finished }?.let { b to it } }
             }
