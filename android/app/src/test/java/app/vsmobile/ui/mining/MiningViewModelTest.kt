@@ -89,6 +89,8 @@ class MiningViewModelTest {
     private var freqRanks = mapOf<String, Int>()
 
     private var cutGate: java.util.concurrent.CountDownLatch? = null
+    /** How many cuts have begun, including one still held at the gate. */
+    private val cutStarts = java.util.concurrent.atomic.AtomicInteger()
     private var ankiPrefsValue = AnkiPrefs(fields = app.vsmobile.settings.FieldMap(pronunciation = "Pron"))
     private val pronCalls = mutableListOf<Triple<List<String>, String, LemmaPolicy>>()
     private var pronResult: suspend () -> app.vsmobile.pron.PronOutcome = { app.vsmobile.pron.PronOutcome(emptyList(), emptyList()) }
@@ -120,6 +122,7 @@ class MiningViewModelTest {
                 }
             },
             cut = { s: Long, e: Long, out: OutputStream ->
+                cutStarts.incrementAndGet()
                 cutGate?.await()
                 cuts += s to e
                 if (cutBytes > 0) out.write(ByteArray(cutBytes.toInt()))
@@ -483,6 +486,7 @@ class MiningViewModelTest {
     @Test fun nudgeDuringTheFirstCutDoesNotRunTwoCutsAtOnce() = runTest {
         cutGate = java.util.concurrent.CountDownLatch(1)
         val vm = vm(io = Dispatchers.IO)
+        awaitReal { cutStarts.get() == 1 } // a cut cancelled before it begins never runs at all
         vm.nudgeStart(-500)
         cutGate!!.countDown()
         awaitReal { cuts.size >= 2 }
