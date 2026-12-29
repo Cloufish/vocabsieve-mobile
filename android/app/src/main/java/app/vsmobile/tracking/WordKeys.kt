@@ -15,7 +15,7 @@ open class WordKeys(val language: LanguageInfo, private val lemmatizer: Lemmatiz
      * the word itself when the table lists it as a lemma ("Haus"); its lowercase form when the word is capitalised and
      * that is a lemma; else the first lemma of the word's forms; else the word. In German a past participle that the
      * table lists as a lemma ("gemacht") is counted under its verb ("machen"), see [germanParticipleKey];
-     * so are its other forms ("verbrachte").
+     * so are its other forms ("verbrachte"). So is a French one ("écrit" under "écrire", see [frenchParticipleKey]).
      */
     open suspend fun key(word: String): String? {
         var w = normalizeWord(word)
@@ -38,8 +38,11 @@ open class WordKeys(val language: LanguageInfo, private val lemmatizer: Lemmatiz
         return key.takeIf { k -> k.any { it.isLetter() } && k.none { it.isWhitespace() } }
     }
 
-    private suspend fun participle(c: String, l: Lemmatizer): String =
-        if (language.code == "de") germanParticipleKey(c, l::lemmas) else c
+    private suspend fun participle(c: String, l: Lemmatizer): String = when (language.code) {
+        "de" -> germanParticipleKey(c, l::lemmas)
+        "fr" -> frenchParticipleKey(c, l::lemmas)
+        else -> c
+    }
 
     /** Keys of every word in [text], repeats included. */
     suspend fun keys(text: String): List<String> =

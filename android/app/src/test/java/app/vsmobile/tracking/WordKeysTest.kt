@@ -99,6 +99,19 @@ class WordKeysTest {
     @Test fun participleShapeIsSafeForAndroidRegex() {
         assertEquals(null, app.vsmobile.RegexLiteralsTest().problem(PARTICIPLE_SHAPE.pattern))
     }
+    @Test fun frenchParticiplesCountUnderTheirVerb() = check(
+        "fr",
+        "écrit" to "écrire", "Écrit" to "écrire", "écrite" to "écrire", "écrits" to "écrire",
+        "fait" to "faire", "faite" to "faire", "dit" to "dire", "mort" to "mourir", "morte" to "mourir",
+        "connu" to "connaître", "abandonné" to "abandonner", "allé" to "aller",
+    )
+
+    @Test fun frenchNounsThatAreAlsoVerbFormsStay() = check(
+        "fr",
+        "livre" to "livre", "nuit" to "nuit", "porte" to "porte", "lit" to "lit", "point" to "point",
+        "reste" to "reste", "place" to "place", "maison" to "maison", "allée" to "allée", "pensée" to "pensée",
+    )
+
     @Test fun frenchLemmaChoice() = check("fr", "maison" to "maison", "maisons" to "maison", "est" to "être")
 
     @Test fun russianLemmaChoice() = check("ru", "дом" to "дом", "дома" to "дом")
