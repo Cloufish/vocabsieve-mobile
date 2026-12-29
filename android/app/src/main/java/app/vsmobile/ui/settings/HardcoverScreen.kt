@@ -60,7 +60,7 @@ fun HardcoverScreen(
         Text(
             "With your Hardcover token, the library shows each book's rating and your reading goal, and what Hardcover knows " +
                 "about a book (series, length, genres). Books you start go on Currently Reading with how far you are, finished " +
-                "ones are marked Read, and you can rate and review them. Discover lists popular books in your language.",
+                "ones are marked Read, and you can rate and review them.",
             style = MaterialTheme.typography.bodyMedium,
         )
         OutlinedTextField(

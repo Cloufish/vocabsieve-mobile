@@ -200,7 +200,6 @@ fun AppNav(container: AppContainer) {
                             "settings/processing" -> "Processing"
                             "settings/local" -> "Local resources"
                             "settings/hardcover" -> "Hardcover"
-                            "discover" -> "Discover on Hardcover"
                             "settings/profiles" -> "Profiles"
                             "status" -> "Anki status"
                             "cards" -> "Cards added"
@@ -252,9 +251,6 @@ fun AppNav(container: AppContainer) {
                                 }
                             },
                         ) { Icon(painterResource(R.drawable.ic_refresh), contentDescription = "Find new books") }
-                        if (!searching && hardcoverToken.isNotBlank()) IconButton(onClick = { nav.navigate("discover") }) {
-                            Icon(painterResource(R.drawable.ic_explore), contentDescription = "Discover books on Hardcover")
-                        }
                     }
                     if (route == "library") IconButton(onClick = { nav.navigate("settings") }) { Icon(painterResource(R.drawable.ic_tune), contentDescription = "Settings") }
                 },
@@ -361,13 +357,6 @@ fun AppNav(container: AppContainer) {
                         }
                     },
                 )
-            }
-            composable("discover") {
-                val profile = activeProfile
-                val books by container.libraryRepository.books.collectAsStateWithLifecycle()
-                if (profile != null) {
-                    app.vsmobile.ui.hardcover.HardcoverDiscover(container.hardcover, profile.lang, app.vsmobile.lang.languageInfo(profile.lang).englishName, books, onMessage = showMessage, onOpenBook = { book -> nav.navigate((if (book.isEbook) "reader/" else "player/") + Uri.encode(book.id)) })
-                }
             }
             composable("settings/hardcover") {
                 app.vsmobile.ui.settings.HardcoverScreen(container.hardcoverSettings, check = container.hardcover::username)

@@ -113,23 +113,6 @@ class HardcoverCatalogTest {
         assertEquals("Hardcover goal: 2,500 of 10,000 pages", goalLine(HcGoal(10000, 2500.0, "page")))
     }
 
-    @Test fun popularBooksInALanguageComeFromItsEditionsOncePerBook() = runTest {
-        val row = { id: Int, t: String -> """{"book":{"id":$id,"title":"$t","slug":"s$id","rating":4.0,"ratings_count":10,"cached_contributors":[]}}""" }
-        val http = FakeHttp { HttpReply(200, """{"data":{"editions":[${row(1, "Momo")},${row(2, "Krabat")},${row(1, "Momo")}]}}""") }
-        val books = client(http).popular("de", audio = true)
-        assertEquals(listOf("Momo", "Krabat"), books.map { it.title })
-        val q = http.queries.single()
-        assertTrue(q, q.contains("""editions(where: {language: {code2: {_eq: "de"}}, reading_format_id: {_eq: 2}}, order_by: {users_count: desc}"""))
-        client(http).popular("fr", audio = false)
-        assertTrue(http.queries.last(), http.queries.last().contains("""code2: {_eq: "fr"}}, reading_format_id: {_in: [1, 4]}}"""))
-    }
-
-    @Test fun theWantToReadShelfIsListed() = runTest {
-        val http = FakeHttp { HttpReply(200, """{"data":{"me":[{"user_books":[{"book":{"id":3,"title":"Krabat","cached_contributors":[{"author":{"name":"Otfried Preußler"}}]}}]}]}}""") }
-        assertEquals(listOf(HcBook(3, "Krabat", authors = listOf("Otfried Preußler"))), client(http).wantToRead())
-        assertTrue(http.queries.single(), http.queries.single().contains("user_books(where: {status_id: {_eq: 1}}"))
-    }
-
     @Test fun aHardcoverBookIsFoundInTheLibraryByItsTitleWords() {
         val books = listOf(
             Book("a", "10 Flammender Zorn", emptyList(), null, CollectionRef("c", "Die Tribute von Panem", null)),

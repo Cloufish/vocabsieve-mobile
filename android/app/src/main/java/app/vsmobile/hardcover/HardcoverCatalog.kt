@@ -78,22 +78,6 @@ suspend fun Hardcover.goal(today: LocalDate, background: Boolean = false): HcGoa
     return null
 }
 
-/** The books most read in language [lang] (ISO 639-1), from their audiobook editions or their printed and e-book ones. */
-suspend fun Hardcover.popular(lang: String, audio: Boolean): List<HcBook> {
-    val format = if (audio) "reading_format_id: {_eq: $FORMAT_AUDIOBOOK}" else "reading_format_id: {_in: [1, 4]}"
-    val query = "query { editions(where: {language: {code2: {_eq: ${gql(lang)}}}, $format}, order_by: {users_count: desc}, limit: 60) { book { $BOOK_FIELDS } } }"
-    val rows = (ask(query, background = false)["editions"] as? JsonArray).orEmpty()
-    return rows.mapNotNull { ((it as? JsonObject)?.get("book") as? JsonObject)?.let(::bookOfRow) }.distinctBy { it.id }.take(30)
-}
-
-/** The books on the user's Want to Read shelf, newest first. */
-suspend fun Hardcover.wantToRead(): List<HcBook> {
-    val query = "query { me { user_books(where: {status_id: {_eq: $STATUS_WANT_TO_READ}}, order_by: {date_added: desc}, limit: 100) { book { $BOOK_FIELDS } } } }"
-    val me = ask(query, background = false)["me"] as? JsonArray
-    val rows = ((me?.firstOrNull() as? JsonObject)?.get("user_books") as? JsonArray).orEmpty()
-    return rows.mapNotNull { ((it as? JsonObject)?.get("book") as? JsonObject)?.let(::bookOfRow) }
-}
-
 /** The library book that is Hardcover's [book]: one whose title and series have every word of its title. */
 fun libraryBookFor(book: HcBook, books: List<Book>): Book? {
     val words = coverWords(coverQuery(book.title)).filter { it.length >= 3 && it !in SERIES_WORDS }

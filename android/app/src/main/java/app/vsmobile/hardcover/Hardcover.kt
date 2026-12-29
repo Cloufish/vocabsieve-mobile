@@ -76,8 +76,8 @@ interface HardcoverStore {
 val HARDCOVER_SCOPES = listOf(
     "read:me" to "See whose token it is",
     "read:me:content" to "Read your shelves, ratings and reading progress",
-    "read:catalog" to "Find books, book info, series and Discover's lists",
-    "read:library" to "Find your copy of a book and your Want to Read shelf",
+    "read:catalog" to "Find books, book info and series",
+    "read:library" to "Find your copy of a book",
     "write:library" to "Rate books, move them between shelves, set read dates and upload how far you are",
     "write:reviews" to "Save your review text",
     "read:goals" to "Show your reading goal in the library",
