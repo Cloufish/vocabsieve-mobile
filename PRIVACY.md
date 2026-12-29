@@ -11,7 +11,7 @@ VocabSieve Mobile is an audiobook player and e-book reader for language learners
 - the library folders you pick, your place in each book, bookmarks, favourites and finished books
 - your listening time per day, the words you have heard or looked up, and how well you know each word according to Anki
 - the cards you make, with their sentence and audio clip
-- dictionaries you import or download
+- dictionaries and word lists you import or download
 - your settings, including a Forvo API key or Hardcover token if you enter one
 
 The app reads the audiobooks, transcripts and e-books in the folders you pick. It never uploads the files.
@@ -26,7 +26,7 @@ Every service below also receives what any internet connection reveals: your IP 
 | Translations | the word, its language and yours | [Google Translate](https://policies.google.com/privacy), or the Lingva server you enter | only if you add Google Translate as a source. The version on Google Play only uses a Lingva server |
 | Pronunciations | the word and its language, and for Forvo your API key | Wiktionary, Forvo | only if you turn them on |
 | Missing covers | the title of a book without a cover, with its series or author | [Apple](https://www.apple.com/legal/privacy/) (iTunes search) and [Open Library](https://archive.org/about/terms) (Internet Archive) | when the library shows such a book. Turn it off with "Download missing covers" in Settings → Player |
-| Downloads | which file you download | [Hugging Face](https://huggingface.co/privacy) and [FreeDict](https://freedict.org/) for dictionaries | only when you look for or download one |
+| Downloads | which file you download | [Hugging Face](https://huggingface.co/privacy) and [FreeDict](https://freedict.org/) for dictionaries, [GitHub](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement) for cognate lists | only when you look for or download one |
 | Hardcover | your token, the titles and authors of your books, which shelf they are on, when you started and finished them, your progress, and the ratings and reviews you write | [Hardcover](https://hardcover.app) | only if you enter a token |
 | Goal webhook | the date, your profile's name and language, minutes listened, your goal, cards added and your streak | the address you enter | only if you enter one, once a day when you reach your goal |
 | Web lookup | the word | the website set in Settings → General, in your browser | when you tap "Web lookup" |

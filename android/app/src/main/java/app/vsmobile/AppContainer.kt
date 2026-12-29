@@ -222,7 +222,7 @@ class AppContainer(context: Context) {
     val goalCelebration = app.vsmobile.stats.GoalCelebration(dataStore, listeningStats, playerSettings, today = { LocalDate.now().toEpochDay() }) { text ->
         app.vsmobile.stats.postGoalReminder(appContext, text, title = app.vsmobile.stats.GOAL_REACHED)
     }.also { it.start(appScope) }
-    val cognates = Cognates { appContext.assets.open(it) }
+    val cognates = Cognates(File(appContext.filesDir, "cognates"), httpStream)
 
     suspend fun wordKeysFor(lang: String): WordKeys = WordKeys(languageInfo(lang), lemmatizers.forLanguage(lang))
     val wordStates = WordStates(trackingStore, trackingSettings, ankiSettings, profileStore, ::wordKeysFor, cognates)

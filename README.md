@@ -17,6 +17,7 @@
   <a href="https://github.com/Cloufish/vocabsieve-mobile/releases/latest"><img src="https://img.shields.io/github/v/release/Cloufish/vocabsieve-mobile?label=download&color=1F4E5F" alt="Latest release"></a>
   <a href="https://github.com/Cloufish/vocabsieve-mobile/actions/workflows/ci.yml"><img src="https://github.com/Cloufish/vocabsieve-mobile/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
   <img src="https://img.shields.io/badge/Android-10%2B-1F4E5F" alt="Android 10 or later">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-GPL--3.0-1F4E5F" alt="Licence: GPL 3.0"></a>
 </p>
 
 | Follow the transcript | Look up a word | Read an e-book | Keep track of your books |
@@ -112,7 +113,7 @@ There is no account, no advertising and no tracking. Your books stay on your pho
 
 - online definitions and pronunciations: Wiktionary, and Google Translate, your own Lingva server or Forvo if you turn them on
 - missing covers (Open Library and Apple's iTunes search)
-- dictionaries you choose to download
+- dictionaries and cognate lists you choose to download
 - Hardcover and the listening-goal webhook, if you set them up
 
 ## Build it yourself
@@ -130,14 +131,21 @@ The app is written in Kotlin with Jetpack Compose, Media3 and Room. The code is 
 
 Found a bug or missing something? [Open an issue](https://github.com/Cloufish/vocabsieve-mobile/issues).
 
+## Licence
+
+VocabSieve Mobile is free software under the [GNU General Public License, version 3](LICENSE). You may use, share and change it under that licence, and it comes with no warranty. The source of every released version is here, under the [tag](https://github.com/Cloufish/vocabsieve-mobile/tags) with its version number.
+
+The lists in [`data/cognates`](data/cognates) are not part of the app and have their own licence, for non-commercial use only.
+
 ## Credits
 
-VocabSieve Mobile is inspired by [VocabSieve](https://github.com/FreeLanguageTools/vocabsieve), the desktop sentence mining tool by FreeLanguageTools. It is a separate project and isn't affiliated with it.
+VocabSieve Mobile is inspired by [VocabSieve](https://github.com/FreeLanguageTools/vocabsieve), the desktop sentence mining tool by FreeLanguageTools. VocabSieve is also under the GPL, version 3. VocabSieve Mobile is a separate project and isn't affiliated with it.
 
-It ships with data and fonts under their own licences:
+The app ships with data and fonts under their own licences:
 
 - Dictionary forms: [lemmatization-lists](https://github.com/michmech/lemmatization-lists) by Michal Měchura, ODbL 1.0
-- Cognates: [CogNet](https://github.com/kbatsuren/CogNet) by Khuyagbaatar Batsuren, Gábor Bella and Fausto Giunchiglia, CC BY-NC-SA 4.0 (non-commercial use only)
 - Fonts: [Literata](android/third_party/fonts/Literata-OFL.txt) and [Atkinson Hyperlegible Next](android/third_party/fonts/AtkinsonHyperlegibleNext-OFL.txt), SIL OFL 1.1
 
-The [full data notices](android/app/src/main/assets/LICENSES-data.txt) are in the repository. The books in the screenshots are in the public domain.
+The cognate lists you can download in the app come from [CogNet](https://github.com/kbatsuren/CogNet) by Khuyagbaatar Batsuren, Gábor Bella and Fausto Giunchiglia, CC BY-NC-SA 4.0.
+
+The [full notices](android/app/src/main/assets/LICENSES-data.txt) are in the repository and in the app, under **Settings → About**. The books in the screenshots are in the public domain.

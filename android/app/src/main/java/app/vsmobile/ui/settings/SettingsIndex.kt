@@ -75,8 +75,10 @@ val SETTINGS_INDEX: List<SettingsEntry> = listOf(
     e("\"Mine this moment\" length", SettingsPage.PLAYER, "last seconds"),
     e("Dictionaries", SettingsPage.LOCAL_RESOURCES, "import delete dictionary"),
     e("Conjugations", SettingsPage.LOCAL_RESOURCES, "conjugations.json migaku import"),
+    e("Cognates", SettingsPage.LOCAL_RESOURCES, "cognet download similar words"),
     e("Privacy policy", SettingsPage.ABOUT, "data sent online tracking"),
-    e("Data and fonts", SettingsPage.ABOUT, "licence license credits attribution"),
+    e("Licence", SettingsPage.ABOUT, "license gpl free software copyright source"),
+    e("Libraries, data and fonts", SettingsPage.ABOUT, "licence license credits attribution"),
     e("Version", SettingsPage.ABOUT, "about source code github"),
 )
 

@@ -10,7 +10,9 @@ import app.vsmobile.data.DictDao
 import app.vsmobile.data.DictionaryEntity
 import app.vsmobile.lang.Conjugations
 import kotlinx.coroutines.flow.Flow
+import app.vsmobile.tracking.Cognates
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOf
 import app.vsmobile.dict.local.FormatDetect
 import app.vsmobile.dict.local.ImportFiles
 import app.vsmobile.dict.local.ImportManager
@@ -67,6 +69,7 @@ class LocalResourcesViewModel(
     /** Language code of the active profile (files are imported and downloaded for it). */
     private val activeLang: suspend () -> String = { "de" },
     private val conjugations: Conjugations? = null,
+    private val cognates: Cognates? = null,
     /** Downloads run here (like dictionary imports) so leaving the screen does not cancel them. */
     private val appScope: kotlinx.coroutines.CoroutineScope? = null,
     private val catalog: DictionaryCatalog? = null,
@@ -131,6 +134,35 @@ class LocalResourcesViewModel(
 
     /** The active profile's language and the number of its imported conjugation rules, null for none. */
     val conjugationRules: Flow<Int?> = conjugations?.let { c -> c.version.map { c.rules(activeLang())?.rules?.size } } ?: emptyFlow()
+
+    /** Whether the active language's cognate list is downloaded; null for a language that has none. */
+    val cognateList: Flow<Boolean?> = cognates?.let { c -> c.version.map { val l = activeLang(); if (l in Cognates.LANGUAGES) c.installed(l) else null } } ?: flowOf(null)
+
+    private val _cognateMessage = MutableStateFlow<String?>(null)
+    /** Progress or result of the last cognate list download; null when none to show. */
+    val cognateMessage: StateFlow<String?> = _cognateMessage.asStateFlow()
+
+    private val _cognateBusy = MutableStateFlow(false)
+    val cognateBusy: StateFlow<Boolean> = _cognateBusy.asStateFlow()
+
+    suspend fun downloadCognates() {
+        val c = cognates ?: return
+        if (!_cognateBusy.compareAndSet(false, true)) return
+        _cognateMessage.value = "Downloading…"
+        try {
+            _cognateMessage.value = c.download(activeLang()).fold({ "Downloaded $it words" }, { it.message ?: "Couldn't download the list" })
+        } finally {
+            _cognateBusy.value = false
+        }
+    }
+
+    suspend fun deleteCognates() {
+        cognates?.delete(activeLang())
+        _cognateMessage.value = null
+    }
+
+    fun launchDownloadCognates() { (appScope ?: viewModelScope).launch { downloadCognates() } }
+    fun launchDeleteCognates() { viewModelScope.launch { deleteCognates() } }
 
     private val _conjugationMessage = MutableStateFlow<String?>(null)
     val conjugationMessage: StateFlow<String?> = _conjugationMessage.asStateFlow()
@@ -249,12 +281,13 @@ class LocalResourcesViewModel(
         private val activeLang: suspend () -> String = { "de" },
         private val appScope: kotlinx.coroutines.CoroutineScope? = null,
         private val conjugations: Conjugations? = null,
+        private val cognates: Cognates? = null,
         private val catalog: DictionaryCatalog? = null,
         private val downloader: DictionaryDownloader? = null,
         private val translateTo: suspend () -> String = { "en" },
         private val groupNames: suspend () -> Pair<List<String>, List<String>>,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T = LocalResourcesViewModel(manager, dao, groupNames = groupNames, activeLang = activeLang, conjugations = conjugations, appScope = appScope, catalog = catalog, downloader = downloader, translateTo = translateTo) as T
+        override fun <T : ViewModel> create(modelClass: Class<T>): T = LocalResourcesViewModel(manager, dao, groupNames = groupNames, activeLang = activeLang, conjugations = conjugations, cognates = cognates, appScope = appScope, catalog = catalog, downloader = downloader, translateTo = translateTo) as T
     }
 }

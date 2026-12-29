@@ -52,6 +52,27 @@ private fun pickedFile(context: Context, uri: Uri): PickedFile {
     }
 }
 
+/** The cognate list of the profile's language: an extra download, because CogNet's licence keeps it out of the app. */
+@Composable
+internal fun CognateSection(downloaded: Boolean, busy: Boolean, message: String?, languageName: String, onDownload: () -> Unit, onDelete: () -> Unit) {
+    HorizontalDivider()
+    Text("Cognates for $languageName", style = MaterialTheme.typography.titleMedium)
+    Text(
+        "Words that resemble one in a language you know. When words are coloured by score, they count as known sooner (Settings → Tracking).",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(if (downloaded) "Downloaded" else "None yet", Modifier.weight(1f).testTag("cognate-state"), style = MaterialTheme.typography.bodySmall)
+        if (downloaded) TextButton(onClick = onDelete, enabled = !busy, modifier = Modifier.testTag("cognate-delete")) { Text("Delete") }
+        else OutlinedButton(onClick = onDownload, enabled = !busy, modifier = Modifier.testTag("cognate-download")) { Text("Download") }
+    }
+    message?.let { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("cognate-message")) }
+    Text(
+        "From CogNet by Batsuren, Bella and Giunchiglia, CC BY-NC-SA 4.0: for non-commercial use only.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
 @Composable
 fun LocalResourcesScreen(vm: LocalResourcesViewModel, languageName: String, modifier: Modifier = Modifier) {
     // Openers outlive the screen (imports run in the app scope), so they must not hold the Activity.
@@ -71,6 +92,9 @@ fun LocalResourcesScreen(vm: LocalResourcesViewModel, languageName: String, modi
     val conjugationRules by vm.conjugationRules.collectAsStateWithLifecycle(initialValue = null)
     val conjugationMessage by vm.conjugationMessage.collectAsStateWithLifecycle()
     val downloads by vm.downloads.collectAsStateWithLifecycle()
+    val cognateList by vm.cognateList.collectAsStateWithLifecycle(initialValue = null)
+    val cognateMessage by vm.cognateMessage.collectAsStateWithLifecycle()
+    val cognateBusy by vm.cognateBusy.collectAsStateWithLifecycle()
     val conjugationPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch { vm.importConjugations(pickedFile(context, uri)) }
     }
@@ -126,6 +150,8 @@ fun LocalResourcesScreen(vm: LocalResourcesViewModel, languageName: String, modi
             OutlinedButton(onClick = { conjugationPicker.launch(arrayOf("*/*")) }, modifier = Modifier.testTag("conjugation-import")) { Text("Import…") }
         }
         conjugationMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+
+        cognateList?.let { downloaded -> CognateSection(downloaded, cognateBusy, cognateMessage, languageName, vm::launchDownloadCognates, vm::launchDeleteCognates) }
     }
 
     dialog?.let { state ->

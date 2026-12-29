@@ -1,6 +1,8 @@
 package app.vsmobile.ui.settings
 
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -23,9 +25,28 @@ class AboutScreenTest {
         assertEquals(listOf(PRIVACY_POLICY_URL, SOURCE_CODE_URL, VOCABSIEVE_URL), opened)
     }
 
-    @Test fun namesTheAuthorsOfTheDataAndFontsInTheApp() {
-        val notices = ApplicationProvider.getApplicationContext<android.content.Context>().assets.open("LICENSES-data.txt").bufferedReader().use { it.readText() }
-        rule.setContent { AboutScreen("1", notices, onOpen = {}) }
-        for (name in listOf("Měchura", "Literata", "Atkinson")) rule.onNodeWithText(name, substring = true).assertExists()
+    private fun asset(name: String) = ApplicationProvider.getApplicationContext<android.content.Context>().assets.open(name).bufferedReader().use { it.readText() }
+
+    @Test fun namesTheAuthorsOfTheLibrariesDataAndFontsInTheApp() {
+        rule.setContent { AboutScreen("1", asset("LICENSES-data.txt"), onOpen = {}) }
+        for (name in listOf("AndroidX", "Měchura", "Literata", "Atkinson")) rule.onNodeWithText(name, substring = true).assertExists()
+    }
+
+    @Test fun saysTheLicenceAndShowsItsText() {
+        rule.setContent { AboutScreen("1", "", onOpen = {}, licence = { asset("GPL-3.0.txt") }) }
+        rule.onNodeWithText("GNU General Public License, version 3. It comes with no warranty", substring = true).assertExists()
+        rule.onNodeWithTag("licence-text").assertDoesNotExist()
+        rule.onNodeWithText("Read the licence").performScrollTo().performClick()
+        rule.onNodeWithTag("licence-text").assertTextContains("TERMS AND CONDITIONS", substring = true)
+    }
+
+    @Test fun theAppCarriesTheSameLicenceAsTheRepository() {
+        fun String.lf() = replace("\r\n", "\n")
+        assertEquals(java.io.File("../../LICENSE").readText().lf(), asset("GPL-3.0.txt").lf())
+    }
+
+    /** CogNet is for non-commercial use only, which the GPL doesn't allow for: its lists must stay out of the app. */
+    @Test fun noCognateListIsInTheApp() {
+        assertEquals(emptyList<String>(), ApplicationProvider.getApplicationContext<android.content.Context>().assets.list("")!!.filter { "cognate" in it })
     }
 }

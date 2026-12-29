@@ -82,7 +82,7 @@ class WordStates(
         }
         var cache: KeyCache? = null
         emitAll(
-            combine(inputs(), store.version) { i, _ -> i }.transformLatest { i ->
+            combine(inputs(), store.version, cognates.version) { i, _, _ -> i }.transformLatest { i ->
                 val result = try {
                     withContext(dispatcher) {
                         val c = cache?.takeIf { it.lang == i.profile.lang } ?: KeyCache(i.profile.lang, keysFor(i.profile.lang)).also { cache = it }

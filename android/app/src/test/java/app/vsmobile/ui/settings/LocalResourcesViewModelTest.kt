@@ -46,6 +46,24 @@ class LocalResourcesViewModelTest {
 
     @After fun tearDown() { scope.cancel(); db.close() }
 
+    @Test fun cognatesAreDownloadedForTheActiveLanguage() = runBlocking<Unit> {
+        val dir = java.nio.file.Files.createTempDirectory("cog").toFile()
+        val lists = java.io.File("../../data/cognates")
+        val c = app.vsmobile.tracking.Cognates(dir, object : app.vsmobile.dict.HttpStream {
+            override suspend fun open(url: String, timeoutMs: Int) = app.vsmobile.dict.StreamResponse(200, java.io.File(lists, url.substringAfterLast('/')).inputStream())
+        })
+        val v = LocalResourcesViewModel(vm.manager, db.dictDao(), BUILT_IN_NAMES, activeLang = { "fr" }, cognates = c)
+        assertEquals(false, v.cognateList.first())
+        v.downloadCognates()
+        assertTrue(v.cognateMessage.value!!, Regex("Downloaded \\d+ words").matches(v.cognateMessage.value!!))
+        assertEquals(true, v.cognateList.first())
+        assertEquals(listOf("cognates-fr.bin"), dir.list()!!.toList())
+        v.deleteCognates()
+        assertEquals(false, v.cognateList.first())
+        assertEquals(null, LocalResourcesViewModel(vm.manager, db.dictDao(), BUILT_IN_NAMES, activeLang = { "pl" }, cognates = c).cognateList.first())
+        dir.deleteRecursively()
+    }
+
     @Test fun conjugationsPickedAmongDictionariesAreImportedAsRules() = runBlocking<Unit> {
         val dir = java.nio.file.Files.createTempDirectory("conj").toFile()
         val c = app.vsmobile.lang.Conjugations(dir)

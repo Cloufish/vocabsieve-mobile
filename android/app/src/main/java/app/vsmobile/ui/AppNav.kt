@@ -369,7 +369,10 @@ fun AppNav(container: AppContainer) {
             composable("settings/about") {
                 val context = LocalContext.current
                 val notices = remember { context.assets.open("LICENSES-data.txt").bufferedReader().use { it.readText() } }
-                AboutScreen(BuildConfig.VERSION_NAME, notices, onOpen = { app.vsmobile.ui.hardcover.openUrl(context, it) })
+                AboutScreen(
+                    BuildConfig.VERSION_NAME, notices, onOpen = { app.vsmobile.ui.hardcover.openUrl(context, it) },
+                    licence = { context.assets.open("GPL-3.0.txt").bufferedReader().use { it.readText() } },
+                )
             }
             composable("settings/local") {
                 val vm: LocalResourcesViewModel = viewModel(
@@ -378,6 +381,7 @@ fun AppNav(container: AppContainer) {
                         activeLang = { container.profileStore.active.first().lang },
                         appScope = container.appScope,
                         conjugations = container.conjugations,
+                        cognates = container.cognates,
                         catalog = container.dictionaryCatalog,
                         downloader = container.dictionaryDownloader,
                         translateTo = { container.profileStore.active.first().translateTo },

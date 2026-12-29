@@ -65,7 +65,7 @@ class WordStatesTest {
     @After fun tearDown() {
         scopes.forEach { it.cancel() }
         dbs.forEach { it.close() }
-        files.forEach { it.delete() }
+        files.forEach { it.deleteRecursively() }
     }
 
     private val ctx: Context get() = ApplicationProvider.getApplicationContext()
@@ -92,6 +92,10 @@ class WordStatesTest {
             override suspend fun updateData(transform: suspend (Preferences) -> Preferences) = ds.updateData(transform)
         })
         val anki = AnkiSettings(ds)
+        val cognateDir = java.nio.file.Files.createTempDirectory("cognates").toFile().also { files += it }
+        val cognates = Cognates(cognateDir, object : app.vsmobile.dict.HttpStream {
+            override suspend fun open(url: String, timeoutMs: Int) = app.vsmobile.dict.StreamResponse(200, java.io.File(COGNATE_LISTS, url.substringAfterLast('/')).inputStream())
+        })
         val keysCalls = mutableListOf<String>()
         val keyLookups = java.util.concurrent.atomic.AtomicInteger()
         val logged = mutableListOf<Throwable>()
@@ -105,7 +109,7 @@ class WordStatesTest {
                     override suspend fun key(word: String): String? { keyLookups.incrementAndGet(); return super.key(word) }
                 }
             },
-            cognates = Cognates { ctx.assets.open(it) },
+            cognates = cognates,
             dispatcher = Dispatchers.Default,
             log = { _, e -> logged += e },
             retryAfterMs = 100,
@@ -224,7 +228,9 @@ class WordStatesTest {
         r.settings.update { it.copy(weights = it.weights.copy(lookup = 30)) }
         r.store.recordLookup("de", "tragisch")
         r.collect()
-        assertEquals(WordState.KNOWN, r.settle()!!.states["tragisch"])
+        assertEquals("no list yet", WordState.LEARNING, r.settle()!!.states["tragisch"])
+        r.cognates.download("de").getOrThrow()
+        assertEquals("coloured again after the download", WordState.KNOWN, r.settle()!!.states["tragisch"])
         r.settings.update { it.copy(knownLangs = listOf("ja")) }
         assertEquals(WordState.LEARNING, r.settle()!!.states["tragisch"])
     }
@@ -255,6 +261,7 @@ class WordStatesTest {
         r.anki.setEnabled(false)
         r.refreshed(w = arrayOf("haus" to WordRecord(matureTgt = 1)))
         r.store.recordLookup("fr", "hund")
+        r.cognates.download("de").getOrThrow() // one mature card is enough for a cognate
         r.collect()
         assertEquals(WordState.KNOWN, r.settle()!!.states["Haus"])
         r.profiles.update(Profile("1", "German", "fr"))

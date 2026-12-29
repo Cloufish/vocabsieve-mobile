@@ -5,11 +5,11 @@ import java.util.*;
 import java.util.zip.GZIPOutputStream;
 
 /**
- * Builds app/src/main/assets/cognates-<code>.bin (de, fr, es, it, ru) from the CogNet v2.0 cognate table processed by
+ * Builds data/cognates/cognates-<code>.bin (de, fr, es, it, ru; downloaded by the app, never shipped in it) from the CogNet v2.0 cognate table processed by
  * FreeLanguageTools/CogNet-processing (cognates.json, decompressed; CC BY-NC-SA 4.0). The JSON is
  * { language: { word: [language codes of its cognates] } }; the table is ASCII (\\u escapes) as Python wrote it.
  *
- * Usage: java -Dfile.encoding=UTF-8 -Xmx4g tools/BuildCognates.java <cognates.json> <assets dir>
+ * Usage: java -Dfile.encoding=UTF-8 -Xmx4g tools/BuildCognates.java <cognates.json> ../data/cognates
  *
  * Output format, the same as BuildLemmas.java: gzip of UTF-8 text, one line per distinct form, LF-terminated:
  *   form TAB code1 [| code2 ...]

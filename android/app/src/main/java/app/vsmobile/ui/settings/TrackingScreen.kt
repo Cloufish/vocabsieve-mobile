@@ -57,6 +57,7 @@ import app.vsmobile.settings.TrackingSettings
 import app.vsmobile.tracking.TrackerState
 import app.vsmobile.tracking.WordState
 import app.vsmobile.ui.theme.LocalDarkTheme
+import app.vsmobile.tracking.Cognates
 import app.vsmobile.ui.theme.wordColor
 import app.vsmobile.ui.theme.wordStateLabel
 import kotlinx.coroutines.CoroutineScope
@@ -272,6 +273,10 @@ private fun TrackingContent(
         NumberField("lifetime", "Known data lifetime (seconds)", prefs.lifetimeSeconds, 0..1_000_000) { n -> save { it.copy(lifetimeSeconds = n) } }
         NumberField("threshold", "Known threshold score", prefs.threshold, 1..1000) { n -> save { it.copy(threshold = n) } }
         NumberField("cognate-threshold", "Known threshold score (cognate)", prefs.cognateThreshold, 1..1000) { n -> save { it.copy(cognateThreshold = n) } }
+        if (lang in Cognates.LANGUAGES) Text(
+            "Cognates are words that resemble one in a language you know. Download the list for your language in Settings → Manage local resources.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         val w = prefs.weights
         NumberField("w-lookup", "Score: lookup (max 1 per day)", w.lookup, 0..1000) { n -> save { it.copy(weights = it.weights.copy(lookup = n)) } }
         NumberField("w-mature-tgt", "Score: mature Anki target word", w.matureTgt, 0..1000) { n -> save { it.copy(weights = it.weights.copy(matureTgt = n)) } }
