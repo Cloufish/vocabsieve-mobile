@@ -31,7 +31,7 @@ data class HcDetails(
 data class HcGoal(val goal: Int, val progress: Double, val metric: String)
 
 private const val DETAILS_FOR_MS = 60L * 60 * 1000
-private const val BOOK_FIELDS = "id title slug release_year rating ratings_count cached_contributors"
+internal const val BOOK_FIELDS = "id title slug release_year rating ratings_count cached_contributors"
 
 /** The details of Hardcover book [id] in one request; null when Hardcover has no such book. Kept for an hour. */
 suspend fun Hardcover.details(id: Long, background: Boolean = false): HcDetails? {

@@ -228,7 +228,7 @@ fun HardcoverRateDialog(
                     error = null
                     scope.launch {
                         try {
-                            hardcover.rate(book.id, rating, mine, libraryBookId = bookId, review = review)
+                            hardcover.rate(book.id, rating, mine, libraryBookId = bookId, review = review, audio = ref.info == null)
                             onSaved("Rated ${starsText(rating)} \u2605 on Hardcover")
                             onDismiss()
                         } catch (e: HardcoverException) {

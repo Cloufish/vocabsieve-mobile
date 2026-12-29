@@ -30,7 +30,7 @@ class ShelfSync(
             try {
                 val mine = hardcover.myBook(book.id, background = true)
                 if (moves(mine?.statusId, item.status)) {
-                    hardcover.setStatus(book.id, item.status, mine, background = true)
+                    hardcover.setStatus(book.id, item.status, mine, background = true, audio = item.ref.info == null)
                     val date = item.date
                     val field = when (item.status) {
                         STATUS_READING -> "started_at"

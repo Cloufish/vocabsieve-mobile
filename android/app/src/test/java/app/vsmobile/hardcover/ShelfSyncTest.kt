@@ -61,6 +61,13 @@ class ShelfSyncTest {
         assertEquals(n, http.queries.size)
     }
 
+    @Test fun anAudiobookGoesOnTheShelfInAnAudiobookEditionOfTheProfilesLanguage() = runTest {
+        val http = FakeHttp { q -> if ("language: {code2" in q) HttpReply(200, """{"data":{"editions":[{"id":11,"reading_format_id":1},{"id":12,"reading_format_id":2}]}}""") else reply(q) }
+        val hc = Hardcover(http, token = { "tok" }, store = MemStore(), cacheDir = tmp.root, pause = {}, language = { "de" })
+        ShelfSync(hc, synced = { synced.toMap() }, markSynced = { id, s -> synced[id] = s }, today = { today }).sync(listOf(item(STATUS_READING)))
+        assertTrue(http.saved().single(), http.saved().single().contains("insert_user_book(object: {book_id: 5, status_id: 2, edition_id: 12})"))
+    }
+
     @Test fun aBookWantedToReadOrPausedMovesToCurrentlyReading() = runTest {
         for (status in listOf(STATUS_WANT_TO_READ, STATUS_PAUSED)) {
             synced.clear()

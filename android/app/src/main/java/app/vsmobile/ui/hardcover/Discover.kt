@@ -87,7 +87,7 @@ fun HardcoverDiscover(
                 try {
                     val mine = hardcover.myBook(book.id)
                     if (mine == null) {
-                        hardcover.setStatus(book.id, STATUS_WANT_TO_READ, null)
+                        hardcover.setStatus(book.id, STATUS_WANT_TO_READ, null, audio = when (list) { DiscoverList.AUDIOBOOKS -> true; DiscoverList.BOOKS -> false; DiscoverList.WANT -> null })
                         "${book.title} is on your Want to Read shelf"
                     } else {
                         "${book.title} is already on your shelves"

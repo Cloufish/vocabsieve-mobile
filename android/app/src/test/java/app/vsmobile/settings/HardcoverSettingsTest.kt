@@ -4,6 +4,7 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import app.vsmobile.hardcover.HcBook
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import androidx.datastore.preferences.core.edit
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -97,6 +98,13 @@ class HardcoverSettingsTest {
         settings.noteStarted(mapOf("a" to 100L, "b" to null))
         settings.noteStarted(mapOf("a" to 200L, "c" to 300L))
         assertEquals(mapOf("a" to 100L, "b" to null, "c" to 300L), settings.startedOn())
+    }
+
+    @Test fun whatWas0142SyncedIsForgottenToo() = runTest {
+        ds.edit { it[androidx.datastore.preferences.core.booleanPreferencesKey("hardcover_strict_matching")] = true }
+        settings.setShelfSynced("a", 3)
+        assertEquals(true, settings.forgetLooseMatchSyncs())
+        assertEquals(emptyMap<String, Int>(), settings.shelvesSynced())
     }
 
     @Test fun whatWasSyncedWithLooseMatchesIsForgottenOnce() = runTest {

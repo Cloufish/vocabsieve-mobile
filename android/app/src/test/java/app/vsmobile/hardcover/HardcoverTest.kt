@@ -48,8 +48,11 @@ class HardcoverTest {
     private fun hit(
         id: Any, title: String, authors: List<String> = emptyList(), rating: Double? = 4.2, count: Int = 100,
         isbns: List<String> = emptyList(), alt: List<String> = emptyList(), year: Int? = 1949,
-        series: List<String> = emptyList(), subtitle: String? = null,
+        series: List<String> = emptyList(), subtitle: String? = null, users: Int = 0, compilation: Boolean = false, featured: String? = null,
     ): JsonObject = buildJsonObject {
+        put("users_count", users)
+        put("compilation", compilation)
+        if (featured != null) put("featured_series", Json.parseToJsonElement(featured))
         put("series_names", JsonArray(series.map(::JsonPrimitive)))
         if (subtitle != null) put("subtitle", subtitle)
         if (id is String) put("id", id) else put("id", (id as Number).toLong())
@@ -63,14 +66,17 @@ class HardcoverTest {
         if (year != null) put("release_year", year)
     }
 
+    /** The searches asked: a new match also asks whether its book is a translation kept as a book of its own. */
+    private fun FakeHttp.searches() = queries.filter { "search(" in it }
+
     private fun searchReply(vararg hits: JsonObject) =
         HttpReply(200, """{"data":{"search":{"results":{"found":${hits.size},"hits":[${hits.joinToString(",") { """{"document":$it}""" }}]}}}}""")
 
     private var clock = 1_000_000_000L
     private val pauses = mutableListOf<Long>()
 
-    private fun client(http: FakeHttp, store: MemStore = MemStore(), token: String = "abc") =
-        Hardcover(http, token = { token }, store = store, cacheDir = tmp.root, now = { clock }, pause = { pauses += it; clock += it })
+    private fun client(http: FakeHttp, store: MemStore = MemStore(), token: String = "abc", lang: String? = null) =
+        Hardcover(http, token = { token }, store = store, cacheDir = tmp.root, now = { clock }, pause = { pauses += it; clock += it }, language = { lang })
 
     @Test fun aSearchSendsTheTokenAndReadsEachHit() = runTest {
         val http = FakeHttp().apply { reply = { searchReply(hit("328491", "1984", listOf("George Orwell"), 4.21, 1500)) } }
@@ -95,7 +101,7 @@ class HardcoverTest {
         }
         val ref = BookRef("1984", null) { EpubInfo("1984", "George Orwell", listOf("9780451524935")) }
         assertEquals(2L, client(http).bookFor("b", ref)?.id)
-        assertEquals(1, http.queries.size)
+        assertEquals(1, http.searches().size)
     }
 
     @Test fun anAudiobookTakesOnlyAHitThatNamesItsTitle() = runTest {
@@ -103,7 +109,7 @@ class HardcoverTest {
             reply = { searchReply(hit(1, "Animal Farm", listOf("George Orwell")), hit(2, "1984", listOf("George Orwell"))) }
         }
         assertEquals(2L, client(http).bookFor("a", BookRef("George Orwell - 1984 (Ungekürzt)", null))?.id)
-        assertTrue(http.queries.single().contains("\"George Orwell - 1984\""))
+        assertTrue(http.searches().single().contains("\"George Orwell - 1984\""))
     }
 
     @Test fun anAlternativeTitleNamesTheBookToo() = runTest {
@@ -156,12 +162,158 @@ class HardcoverTest {
     }
 
     @Test fun aMatchFoundBy014IsLookedForAgain() = runTest {
-        // 0.14 matched loosely: its cache file (no version) must not be trusted.
+        for (v in listOf("", ",\"v\":\"2\"")) lookedForAgain(v)
+    }
+
+    private suspend fun lookedForAgain(version: String) {
+        // 0.14.1 (no version) and 0.14.2 ("2") matched more loosely: their cache files must not be trusted.
         val dir = java.io.File(tmp.root, "hardcover").apply { mkdirs() }
         val name = java.security.MessageDigest.getInstance("SHA-1").digest("b".toByteArray()).joinToString("") { "%02x".format(it) }
-        java.io.File(dir, "$name.json").writeText("""{"at":$clock,"book":{"id":1,"title":"Fatma Aydemir und ihr Roman Dschinns","authors":["Fatma Aydemir"]}}""")
+        java.io.File(dir, "$name.json").writeText("""{"at":$clock$version,"book":{"id":1,"title":"Fatma Aydemir und ihr Roman Dschinns","authors":["Fatma Aydemir"]}}""")
         val http = FakeHttp().apply { reply = { searchReply(hit(2, "Dschinns", listOf("Fatma Aydemir"))) } }
         assertEquals(2L, client(http).bookFor("b", BookRef("Dschinns", null))?.id)
+    }
+
+    @Test fun theMostReadOfTheBooksCalledSoWins() = runTest {
+        // Hardcover keeps some translations as small books of their own; the original lists the translated title too.
+        val http = FakeHttp().apply {
+            reply = { q ->
+                if ("search(" in q) searchReply(
+                    hit(1, "Gesang der Flusskrebse", listOf("Delia Owens"), users = 30),
+                    hit(2, "Where the Crawdads Sing", listOf("Delia Owens"), alt = listOf("Gesang der Flusskrebse"), users = 9000),
+                )
+                else HttpReply(200, """{"data":{"editions":[]}}""")
+            }
+        }
+        assertEquals(2L, client(http).bookFor("g", BookRef("Gesang der Flusskrebse", null))?.id)
+        assertTrue(http.queries.first(), http.queries.first().contains("per_page: 10"))
+    }
+
+    @Test fun aTranslationKeptAsABookOfItsOwnLeadsToTheOriginal() = runTest {
+        val book = { id: Int, title: String, users: Int, author: String ->
+            """{"book":{"id":$id,"title":"$title","slug":"s$id","users_count":$users,"cached_contributors":[{"author":{"name":"$author"},"contribution":null}]}}"""
+        }
+        val http = FakeHttp().apply {
+            reply = { q ->
+                if ("search(" in q) searchReply(hit(1, "Gesang der Flusskrebse", listOf("Delia Owens"), users = 30))
+                else HttpReply(200, """{"data":{"editions":[${book(3, "Gesang der Flusskrebse", 20000, "Someone Else")},${book(2, "Where the Crawdads Sing", 9000, "Delia Owens")}]}}""")
+            }
+        }
+        assertEquals(2L, client(http).bookFor("g", BookRef("Gesang der Flusskrebse", null))?.id)
+        assertTrue(http.queries.last(), http.queries.last().contains("""editions(where: {title: {_eq: "Gesang der Flusskrebse"}, book_id: {_neq: 1}}"""))
+    }
+
+    @Test fun aCompilationIsNotTheBook() = runTest {
+        val http = FakeHttp().apply { reply = { searchReply(hit(1, "Stoner", listOf("John Williams"), compilation = true)) } }
+        assertNull(client(http).bookFor("s", BookRef("Stoner", null)))
+    }
+
+    @Test fun aBookAddedToAShelfGetsAnEditionInTheProfilesLanguage() = runTest {
+        val http = FakeHttp().apply {
+            reply = { q ->
+                if ("editions(" in q) HttpReply(200, """{"data":{"editions":[{"id":11,"reading_format_id":1},{"id":12,"reading_format_id":2}]}}""")
+                else HttpReply(200, """{"data":{"insert_user_book":{"id":5,"error":null}}}""")
+            }
+        }
+        client(http, lang = "de").setStatus(2, STATUS_READING, null, audio = true)
+        assertTrue(http.queries.first(), http.queries.first().contains("""editions(where: {book_id: {_eq: 2}, language: {code2: {_eq: "de"}}}"""))
+        assertTrue(http.queries.last(), http.queries.last().contains("insert_user_book(object: {book_id: 2, status_id: 2, edition_id: 12})"))
+        // An e-book takes an e-book edition, else a printed one.
+        client(http, lang = "de").setStatus(2, STATUS_READING, null, audio = false)
+        assertTrue(http.queries.last(), http.queries.last().contains("edition_id: 11"))
+        // Without a language: Hardcover's default edition, nothing asked.
+        http.queries.clear()
+        client(http).setStatus(2, STATUS_READING, null)
+        assertEquals(listOf("insert_user_book(object: {book_id: 2, status_id: 2})"), http.queries.map { Regex("insert_user_book\\(object: \\{[^}]*\\}\\)").find(it)!!.value })
+    }
+
+    @Test fun aRatedNewBookGetsAnEditionInTheProfilesLanguageToo() = runTest {
+        val http = FakeHttp().apply {
+            reply = { q ->
+                if ("editions(" in q) HttpReply(200, """{"data":{"editions":[{"id":12,"reading_format_id":2}]}}""")
+                else HttpReply(200, """{"data":{"insert_user_book":{"id":5,"error":null}}}""")
+            }
+        }
+        client(http, lang = "de").rate(2, 4.0, null, audio = true)
+        assertTrue(http.queries.last(), http.queries.last().contains("insert_user_book(object: {book_id: 2, status_id: 3, rating: 4.0, edition_id: 12})"))
+    }
+
+    @Test fun progressGoesToAnEditionInTheProfilesLanguage() {
+        val french = HcEdition(1, null, 90000, FORMAT_AUDIOBOOK)
+        val german = HcEdition(2, null, 100000, FORMAT_AUDIOBOOK)
+        val germanPrint = HcEdition(3, 900, null, 1)
+        // 0.14 put the read on the book's default audiobook edition, French here: it moves to the German one.
+        val read = HcRead(7, 10.0, french, audioEdition = french, languageEditions = listOf(germanPrint, german))
+        assertEquals("edition_id: 2, progress_seconds: 50000, progress: 50", progressFields(read, 50, audio = true))
+        // An e-book takes the printed German edition's pages.
+        assertEquals("edition_id: 3, progress_pages: 450, progress: 50", progressFields(read.copy(edition = null), 50, audio = false))
+        // A read already on an edition in the language stays there.
+        assertEquals("progress_seconds: 50000, progress: 50", progressFields(read.copy(edition = german), 50, audio = true))
+        // Without editions in the language, as before.
+        assertEquals("progress_seconds: 45000, progress: 50", progressFields(read.copy(languageEditions = emptyList()), 50, audio = true))
+    }
+
+    @Test fun movingAReadToAnotherEditionMovesTheShelfEntryToo() = runTest {
+        val http = FakeHttp().apply {
+            reply = { q ->
+                if ("update_user_book_read" in q) HttpReply(200, """{"data":{"update_user_book_read":{"id":7,"error":null}}}""")
+                else HttpReply(200, """{"data":{"update_user_book":{"id":9,"error":null}}}""")
+            }
+        }
+        val french = HcEdition(1, null, 90000, FORMAT_AUDIOBOOK)
+        val read = HcRead(7, 10.0, french, userBookId = 9, userBookEdition = french, languageEditions = listOf(HcEdition(2, null, 100000, FORMAT_AUDIOBOOK)))
+        assertTrue(client(http).setProgress(read, 50, audio = true))
+        assertTrue(http.queries.first(), http.queries.first().contains("update_user_book_read(id: 7, object: {edition_id: 2, progress_seconds: 50000, progress: 50})"))
+        assertTrue(http.queries.last(), http.queries.last().contains("update_user_book(id: 9, object: {edition_id: 2})"))
+        // Staying on its edition, the entry is left alone.
+        http.queries.clear()
+        client(http).setProgress(read.copy(edition = read.languageEditions.single(), userBookEdition = read.languageEditions.single()), 60, audio = true)
+        assertEquals(1, http.queries.size)
+    }
+
+    @Test fun aReadInProgressKnowsItsEntryAndTheEditionsInTheProfilesLanguage() = runTest {
+        val http = FakeHttp().apply {
+            reply = { q ->
+                if ("language: {code2" in q) HttpReply(200, """{"data":{"editions":[{"id":2,"reading_format_id":2,"audio_seconds":100000}]}}""")
+                else HttpReply(200, """{"data":{"me":[{"user_books":[{"id":9,"status_id":2,"edition":{"id":1,"reading_format_id":2,"audio_seconds":90000},"user_book_reads":[{"id":7,"progress":10,"edition":null}],"book":{}}]}]}}""")
+            }
+        }
+        val read = client(http, lang = "de").readInProgress(5)!!
+        assertEquals(9L, read.userBookId)
+        assertEquals(1L, read.userBookEdition?.id)
+        assertEquals(listOf(2L), read.languageEditions.map { it.id })
+        assertTrue(http.queries.first(), http.queries.first().contains("user_books(where: {book_id: {_eq: 5}}) { id status_id edition {"))
+    }
+
+    @Test fun aBoxSetHardcoverKnowsAsACollectionIsNotTheBook() = runTest {
+        // 0.14 put "The Hunger Games" #1-3 (the trilogy in one) on a Read shelf for the first book.
+        val http = FakeHttp().apply {
+            reply = { q ->
+                when {
+                    "search(" in q -> searchReply(
+                        hit(1, "The Hunger Games", listOf("Suzanne Collins"), alt = listOf("Die Tribute von Panem"), users = 2000),
+                        hit(2, "Die Tribute von Panem: Tödliche Spiele", listOf("Suzanne Collins"), users = 1500),
+                    )
+                    "{_eq: 1}" in q -> HttpReply(200, """{"data":{"this":[{"compilation":false,"book_category_id":1,"book_series":[{"compilation":true,"details":"1-3"}]}],"editions":[]}}""")
+                    else -> HttpReply(200, """{"data":{"this":[{"compilation":false,"book_category_id":1,"book_series":[{"compilation":false,"details":"1"}]}],"editions":[]}}""")
+                }
+            }
+        }
+        assertEquals(2L, client(http).bookFor("p", BookRef("Band 1", "Die Tribute von Panem"))?.id)
+        assertTrue(http.queries.last(), http.queries.last().contains("this: books(where: {id: {_eq: 2}}) { compilation book_category_id book_series { compilation details } }"))
+    }
+
+    @Test fun aHitInItsSeriesAsSeveralBooksIsNotTheBook() = runTest {
+        val http = FakeHttp().apply { reply = { searchReply(hit(1, "The Hunger Games", listOf("Suzanne Collins"), featured = """{"details":"1-3","position":1,"compilation":true}""")) } }
+        assertNull(client(http).bookFor("h", BookRef("The Hunger Games", null)))
+        http.reply = { searchReply(hit(2, "The Hunger Games", listOf("Suzanne Collins"), featured = """{"details":"1","position":1,"compilation":false}""")) }
+        assertEquals(2L, client(http).bookFor("i", BookRef("The Hunger Games", null))?.id)
+    }
+
+    @Test fun aCollectionCategoryIsNotTheBook() {
+        assertTrue(isCollection(buildJsonObject { put("compilation", false); put("book_category_id", 8) }))
+        assertTrue(isCollection(buildJsonObject { put("compilation", true); put("book_category_id", 1) }))
+        assertEquals(false, isCollection(buildJsonObject { put("compilation", false); put("book_category_id", 1) }))
     }
 
     @Test fun aMatchIsCachedAndNothingFoundIsRememberedForAWeek() = runTest {
@@ -169,16 +321,16 @@ class HardcoverTest {
         val hc = client(http)
         assertEquals(5L, hc.bookFor("momo", BookRef("Momo", null))?.id)
         assertEquals(5L, hc.bookFor("momo", BookRef("Momo", null))?.id)
-        assertEquals(1, http.queries.size)
+        assertEquals(1, http.searches().size)
 
         http.reply = { searchReply() }
         assertNull(hc.bookFor("none", BookRef("Nirgendwo", null)))
         clock += 6L * DAY
         assertNull(hc.bookFor("none", BookRef("Nirgendwo", null)))
-        assertEquals(2, http.queries.size)
+        assertEquals(2, http.searches().size)
         clock += 2L * DAY
         assertNull(hc.bookFor("none", BookRef("Nirgendwo", null)))
-        assertEquals(3, http.queries.size)
+        assertEquals(3, http.searches().size)
     }
 
     @Test fun aFoundScoreIsLookedUpAgainAfterTwoWeeks() = runTest {
@@ -238,7 +390,9 @@ class HardcoverTest {
         val hc = client(http)
         hc.bookFor("1", BookRef("Momo", null), background = true)
         hc.bookFor("2", BookRef("Jim Knopf", null), background = true)
-        assertEquals(listOf(BACKGROUND_SPACING_MS), pauses)
+        // Each lookup asks twice (its search, and whether the book is a translation): every request after the first waits.
+        assertEquals(4, http.queries.size)
+        assertEquals(List(3) { BACKGROUND_SPACING_MS }, pauses)
     }
 
     @Test fun aBusyAnswerStopsBackgroundLookupsForAMinute() = runTest {
