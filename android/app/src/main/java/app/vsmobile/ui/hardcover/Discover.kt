@@ -50,7 +50,7 @@ private sealed interface Listing {
 
 /**
  * Books to read next: the audiobooks and books most read on Hardcover in [lang] ([languageName]), and the user's Want to
- * Read shelf, each marked when the [library] already has it.
+ * Read shelf, each marked when the [library] already has it; tapping that mark opens the book with [onOpenBook].
  */
 @Composable
 fun HardcoverDiscover(
@@ -59,6 +59,7 @@ fun HardcoverDiscover(
     languageName: String,
     library: List<Book>,
     onMessage: (String) -> Unit,
+    onOpenBook: (Book) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -124,13 +125,13 @@ fun HardcoverDiscover(
                         }
                     }
                     items(l.books, key = { it.id }) { book ->
-                        val owned = remember(book, library) { libraryBookFor(book, library) != null }
+                        val owned = remember(book, library) { libraryBookFor(book, library) }
                         Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp)) {
                             Text(book.title, style = MaterialTheme.typography.titleMedium)
                             Text(authorLine(book), style = MaterialTheme.typography.bodyMedium)
                             Text(ratingsLine(book), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                if (owned) Text("In your library", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+                                if (owned != null) Box(Modifier.weight(1f)) { TextButton(onClick = { onOpenBook(owned) }) { Text("In your library") } }
                                 else Box(Modifier.weight(1f))
                                 if (list != DiscoverList.WANT) TextButton(onClick = { wanted(book) }, modifier = Modifier.testTag("want-${book.id}")) { Text("Want to Read") }
                                 book.pageUrl()?.let { url -> TextButton(onClick = { openUrl(context, url) }) { Text("Open") } }

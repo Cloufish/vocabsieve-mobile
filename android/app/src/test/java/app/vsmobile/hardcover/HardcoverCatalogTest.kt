@@ -60,6 +60,19 @@ class HardcoverCatalogTest {
         assertEquals(HcSeries("Die Tribute von Panem", 3.0, 4, HcBook(11, "Das Lied von Vogel und Schlange", "l")), d.series)
     }
 
+    @Test fun aBooksDetailsAreAskedForOnceAnHour() = runTest {
+        var clock = 0L
+        val http = FakeHttp { HttpReply(200, """{"data":{"books":[$panem]}}""") }
+        val hc = Hardcover(http, token = { "tok" }, store = MemStore(), cacheDir = tmp.root, now = { clock }, pause = {})
+        hc.details(10)
+        clock += 59 * 60_000L
+        assertEquals("Flammender Zorn", hc.details(10)?.book?.title)
+        assertEquals(1, http.queries.size)
+        clock += 2 * 60_000L
+        hc.details(10)
+        assertEquals(2, http.queries.size)
+    }
+
     @Test fun aBookWithoutSeriesOrTagsHasNone() = runTest {
         val bare = """{"id":5,"title":"Momo","cached_contributors":"[{\"author\":{\"name\":\"Michael Ende\"}}]","cached_tags":{},"book_series":[]}"""
         val d = client(FakeHttp { HttpReply(200, """{"data":{"books":[$bare]}}""") }).details(5)!!

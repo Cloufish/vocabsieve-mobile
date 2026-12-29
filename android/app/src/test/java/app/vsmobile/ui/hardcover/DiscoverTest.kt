@@ -29,6 +29,7 @@ class DiscoverTest {
 
     private val queries = java.util.Collections.synchronizedList(mutableListOf<String>())
     private val messages = mutableListOf<String>()
+    private val opened = mutableListOf<Book>()
 
     private val http = object : HardcoverHttp {
         override suspend fun post(token: String, body: String): HttpReply {
@@ -55,7 +56,7 @@ class DiscoverTest {
             override suspend fun choose(bookId: String, book: HcBook) {}
         }, cacheDir = tmp.root, pause = {})
         val library = listOf(Book("m", "Momo", emptyList(), null))
-        rule.setContent { HardcoverDiscover(hc, "de", "German", library, onMessage = { messages += it }) }
+        rule.setContent { HardcoverDiscover(hc, "de", "German", library, onMessage = { messages += it }, onOpenBook = { opened += it }) }
     }
 
     private fun waitForText(text: String) = rule.waitUntil(5_000) { rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
@@ -66,6 +67,13 @@ class DiscoverTest {
         rule.onNodeWithText("Momo").assertExists()
         rule.onNodeWithText("In your library").assertExists()
         assertTrue(queries.first(), queries.first().contains("code2: {_eq: \"de\"}"))
+    }
+
+    @Test fun aBookInTheLibraryOpensFromTheList() {
+        show()
+        waitForText("Krabat")
+        rule.onNodeWithText("In your library").performClick()
+        assertEquals(listOf("m"), opened.map { it.id })
     }
 
     @Test fun aBookCanGoOnWantToRead() {

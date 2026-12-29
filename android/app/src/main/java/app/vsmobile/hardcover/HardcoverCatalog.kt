@@ -30,10 +30,12 @@ data class HcDetails(
 /** A reading goal on Hardcover: [progress] of [goal] [metric]s ("book", "page", …). */
 data class HcGoal(val goal: Int, val progress: Double, val metric: String)
 
+private const val DETAILS_FOR_MS = 60L * 60 * 1000
 private const val BOOK_FIELDS = "id title slug release_year rating ratings_count cached_contributors"
 
-/** The details of Hardcover book [id] in one request; null when Hardcover has no such book. */
+/** The details of Hardcover book [id] in one request; null when Hardcover has no such book. Kept for an hour. */
 suspend fun Hardcover.details(id: Long, background: Boolean = false): HcDetails? {
+    detailsSeen[id]?.let { (at, d) -> if (now() - at < DETAILS_FOR_MS) return d }
     val query = "query { books(where: {id: {_eq: $id}}) { $BOOK_FIELDS pages audio_seconds description cached_tags " +
         "default_audio_edition { audio_seconds contributions { contribution author { name } } } " +
         "book_series(where: {series: {canonical_id: {_is_null: true}}}, order_by: {featured: desc}, limit: 1) { position " +
@@ -56,7 +58,7 @@ suspend fun Hardcover.details(id: Long, background: Boolean = false): HcDetails?
         audioSeconds = (audio?.str("audio_seconds") ?: o.str("audio_seconds"))?.toIntOrNull()?.takeIf { it > 0 },
         narrators = narrators,
         series = seriesOf((o["book_series"] as? JsonArray)?.firstOrNull() as? JsonObject),
-    )
+    ).also { detailsSeen[id] = now() to it }
 }
 
 /** The user's reading goal running on [today], or null. */

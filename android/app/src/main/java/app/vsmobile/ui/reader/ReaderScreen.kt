@@ -81,6 +81,7 @@ class ReaderSheets {
     var bookmarks by mutableStateOf(false)
     var find by mutableStateOf(false)
     var rate by mutableStateOf(false)
+    var about by mutableStateOf(false)
 }
 
 /** The reader's view model in [owner], shared by the screen and the app bar. */
@@ -185,6 +186,10 @@ fun ReaderScreen(
         MiningSheet(miningVm, interfacePrefs.textScale, interfacePrefs.freqDisplay, onDismiss = vm::dismissMining, onMessage = onMessage, onAdded = onAdded)
     }
     if (sheets.deck) BookDeckDialogHost(b, container, onDismiss = { sheets.deck = false }, onMessage = onMessage)
+    if (sheets.about) {
+        val library by container.libraryRepository.books.collectAsStateWithLifecycle()
+        app.vsmobile.ui.hardcover.HardcoverBookInfo(container.hardcover, b.id, app.vsmobile.hardcover.hardcoverRef(context, b), library, onDismiss = { sheets.about = false })
+    }
     if (sheets.rate) {
         app.vsmobile.ui.hardcover.HardcoverRateDialog(
             container.hardcover, b.id, app.vsmobile.hardcover.hardcoverRef(context, b),
@@ -435,7 +440,7 @@ fun ReaderBarMenu(
     onAddBookmark: () -> Unit,
     textScale: Float = 1f,
     onTextScale: (Float) -> Unit = {},
-    /** Offers "Rate on Hardcover" when a Hardcover token is set. */
+    /** Offers "Rate on Hardcover" and "About this book" when a Hardcover token is set. */
     canRate: Boolean = false,
 ) {
     var open by remember { mutableStateOf(false) }
@@ -447,6 +452,7 @@ fun ReaderBarMenu(
             DropdownMenuItem(text = { Text("Find in book") }, onClick = { open = false; sheets.find = true }, modifier = Modifier.testTag("find-in-book"))
             DropdownMenuItem(text = { Text("Deck for this book\u2026") }, onClick = { open = false; sheets.deck = true })
             if (canRate) DropdownMenuItem(text = { Text("Rate on Hardcover\u2026") }, onClick = { open = false; sheets.rate = true })
+            if (canRate) DropdownMenuItem(text = { Text("About this book\u2026") }, onClick = { open = false; sheets.about = true })
             TextSizeRow(textScale, onTextScale)
         }
     }

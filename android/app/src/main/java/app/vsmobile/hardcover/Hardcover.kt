@@ -124,7 +124,7 @@ class Hardcover(
     private val token: suspend () -> String,
     private val store: HardcoverStore,
     cacheDir: File,
-    private val now: () -> Long = System::currentTimeMillis,
+    internal val now: () -> Long = System::currentTimeMillis,
     private val pause: suspend (Long) -> Unit = { delay(it) },
 ) {
     private val dir = File(cacheDir, "hardcover")
@@ -132,6 +132,8 @@ class Hardcover(
     @Volatile private var lastBackground = Long.MIN_VALUE / 2
     @Volatile private var busyUntil = 0L
     private val unratedSince = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    /** Book details by Hardcover id, with when they were fetched; see [details]. */
+    internal val detailsSeen = java.util.concurrent.ConcurrentHashMap<Long, Pair<Long, HcDetails>>()
 
     /** Whose token this is; throws [HardcoverException] when it doesn't work. */
     suspend fun username(): String {

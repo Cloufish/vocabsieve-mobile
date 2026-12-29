@@ -366,7 +366,7 @@ fun AppNav(container: AppContainer) {
                 val profile = activeProfile
                 val books by container.libraryRepository.books.collectAsStateWithLifecycle()
                 if (profile != null) {
-                    app.vsmobile.ui.hardcover.HardcoverDiscover(container.hardcover, profile.lang, app.vsmobile.lang.languageInfo(profile.lang).englishName, books, onMessage = showMessage)
+                    app.vsmobile.ui.hardcover.HardcoverDiscover(container.hardcover, profile.lang, app.vsmobile.lang.languageInfo(profile.lang).englishName, books, onMessage = showMessage, onOpenBook = { book -> nav.navigate((if (book.isEbook) "reader/" else "player/") + Uri.encode(book.id)) })
                 }
             }
             composable("settings/hardcover") {

@@ -204,6 +204,10 @@ fun PlayerScreen(
         }
         Controls(state, loaded = ready, vm = vm)
     }
+    if (sheets.about) {
+        val library by container.libraryRepository.books.collectAsStateWithLifecycle()
+        app.vsmobile.ui.hardcover.HardcoverBookInfo(container.hardcover, b.id, app.vsmobile.hardcover.hardcoverRef(context, b), library, onDismiss = { sheets.about = false })
+    }
     if (sheets.rate) {
         app.vsmobile.ui.hardcover.HardcoverRateDialog(
             container.hardcover, b.id, app.vsmobile.hardcover.hardcoverRef(context, b),
