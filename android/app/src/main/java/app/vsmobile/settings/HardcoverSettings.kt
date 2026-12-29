@@ -27,7 +27,7 @@ internal const val HARDCOVER_SHELVES_KEY = "hardcover_shelves"
 internal const val HARDCOVER_WANT_KEY = "hardcover_want_to_read"
 internal const val HARDCOVER_PAUSE_KEY = "hardcover_pause"
 internal const val HARDCOVER_STARTED_KEY = "hardcover_started_on"
-internal const val HARDCOVER_STRICT_KEY = "hardcover_strict_matching_3"
+internal const val HARDCOVER_STRICT_KEY = "hardcover_strict_matching_4"
 
 /** Hardcover: the user's API token (shared by all profiles), the books they picked, and the finished-book prompts handled. */
 class HardcoverSettings(private val dataStore: DataStore<Preferences>) : HardcoverStore {
@@ -57,7 +57,7 @@ class HardcoverSettings(private val dataStore: DataStore<Preferences>) : Hardcov
 
     /**
      * Once, the first time this runs: forgets which shelf and progress were sent for each book, so they are sent again for
-     * the right books. Up to 0.14.2 a book could be matched to another that only mentioned its title (a study guide, a
+     * the right books. Up to 0.14.3 a book could be matched to another that only mentioned its title (a study guide, a
      * book about it, a box set) or to a translation kept as a book of its own. True when it forgot them.
      */
     suspend fun forgetLooseMatchSyncs(): Boolean {

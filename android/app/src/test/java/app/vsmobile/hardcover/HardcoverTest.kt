@@ -162,11 +162,11 @@ class HardcoverTest {
     }
 
     @Test fun aMatchFoundBy014IsLookedForAgain() = runTest {
-        for (v in listOf("", ",\"v\":\"2\"")) lookedForAgain(v)
+        for (v in listOf("", ",\"v\":\"2\"", ",\"v\":\"3\"")) lookedForAgain(v)
     }
 
     private suspend fun lookedForAgain(version: String) {
-        // 0.14.1 (no version) and 0.14.2 ("2") matched more loosely: their cache files must not be trusted.
+        // 0.14.1 (no version), 0.14.2 ("2") and 0.14.3 ("3") matched more loosely: their cache files must not be trusted.
         val dir = java.io.File(tmp.root, "hardcover").apply { mkdirs() }
         val name = java.security.MessageDigest.getInstance("SHA-1").digest("b".toByteArray()).joinToString("") { "%02x".format(it) }
         java.io.File(dir, "$name.json").writeText("""{"at":$clock$version,"book":{"id":1,"title":"Fatma Aydemir und ihr Roman Dschinns","authors":["Fatma Aydemir"]}}""")
@@ -203,9 +203,9 @@ class HardcoverTest {
         assertTrue(http.queries.last(), http.queries.last().contains("""editions(where: {title: {_eq: "Gesang der Flusskrebse"}, book_id: {_neq: 1}}"""))
     }
 
-    @Test fun aCompilationIsNotTheBook() = runTest {
-        val http = FakeHttp().apply { reply = { searchReply(hit(1, "Stoner", listOf("John Williams"), compilation = true)) } }
-        assertNull(client(http).bookFor("s", BookRef("Stoner", null)))
+    @Test fun aCompilationMatchedOnlyByAnotherTitleIsNotTheBook() = runTest {
+        val http = FakeHttp().apply { reply = { searchReply(hit(1, "Stephen King Collection", listOf("Stephen King"), alt = listOf("The Green Mile"), compilation = true)) } }
+        assertNull(client(http).bookFor("s", BookRef("Stephen King - The Green Mile", null)))
     }
 
     @Test fun aBookAddedToAShelfGetsAnEditionInTheProfilesLanguage() = runTest {
@@ -303,11 +303,28 @@ class HardcoverTest {
         assertTrue(http.queries.last(), http.queries.last().contains("this: books(where: {id: {_eq: 2}}) { compilation book_category_id book_series { compilation details } }"))
     }
 
-    @Test fun aHitInItsSeriesAsSeveralBooksIsNotTheBook() = runTest {
-        val http = FakeHttp().apply { reply = { searchReply(hit(1, "The Hunger Games", listOf("Suzanne Collins"), featured = """{"details":"1-3","position":1,"compilation":true}""")) } }
-        assertNull(client(http).bookFor("h", BookRef("The Hunger Games", null)))
-        http.reply = { searchReply(hit(2, "The Hunger Games", listOf("Suzanne Collins"), featured = """{"details":"1","position":1,"compilation":false}""")) }
-        assertEquals(2L, client(http).bookFor("i", BookRef("The Hunger Games", null))?.id)
+    @Test fun aHitInItsSeriesAsSeveralBooksIsNotOneVolume() = runTest {
+        val boxSet = hit(1, "The Hunger Games", listOf("Suzanne Collins"), alt = listOf("Die Tribute von Panem"), featured = """{"details":"1-3","position":1,"compilation":true}""")
+        val http = FakeHttp().apply { reply = { searchReply(boxSet) } }
+        assertNull(client(http).bookFor("h", BookRef("Suzanne Collins - Die Tribute von Panem 1", "Suzanne Collins - Die Tribute von Panem")))
+        http.reply = { searchReply(boxSet, hit(2, "The Hunger Games", listOf("Suzanne Collins"), alt = listOf("Die Tribute von Panem 1"), featured = """{"details":"1","position":1,"compilation":false}""")) }
+        assertEquals(2L, client(http).bookFor("i", BookRef("Suzanne Collins - Die Tribute von Panem 1", "Suzanne Collins - Die Tribute von Panem"))?.id)
+    }
+
+    @Test fun aNovelFirstPublishedInPartsIsTheBookCalledSo() = runTest {
+        // Hardcover has "The Green Mile" as #1-6 of its six serial parts, and each part as a book: the whole one is meant.
+        val http = FakeHttp().apply {
+            reply = { q ->
+                when {
+                    "search(" in q -> searchReply(
+                        hit(1, "The Green Mile, Teil 1: Der Tod der jungen Mädchen", listOf("Stephen King"), users = 40, featured = """{"details":"1","position":1,"compilation":false}"""),
+                        hit(2, "The Green Mile", listOf("Stephen King"), users = 5000, featured = """{"details":"1-6","position":1,"compilation":true}"""),
+                    )
+                    else -> HttpReply(200, """{"data":{"this":[{"compilation":true,"book_category_id":1,"book_series":[{"compilation":true,"details":"1-6"}]}],"editions":[]}}""")
+                }
+            }
+        }
+        assertEquals(2L, client(http).bookFor("g", BookRef("Stephen King - The Green Mile", null))?.id)
     }
 
     @Test fun aCollectionCategoryIsNotTheBook() {

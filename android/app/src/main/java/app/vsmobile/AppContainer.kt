@@ -161,7 +161,7 @@ class AppContainer(context: Context) {
     private val shelfSync = app.vsmobile.hardcover.ShelfSync(hardcover, synced = hardcoverSettings::shelvesSynced, markSynced = hardcoverSettings::setShelfSynced)
     private val progressSync = app.vsmobile.hardcover.ProgressSync(hardcover, sent = hardcoverSettings::progressSent, markSent = hardcoverSettings::setProgressSent)
 
-    // Before anything is synced, once: forget what 0.14.2 and earlier sent for loosely matched books, so it is sent again
+    // Before anything is synced, once: forget what 0.14.3 and earlier sent for loosely matched books, so it is sent again
     // for the right ones.
     private val strictMatching = appScope.async { runCatching { hardcoverSettings.forgetLooseMatchSyncs() } }
 

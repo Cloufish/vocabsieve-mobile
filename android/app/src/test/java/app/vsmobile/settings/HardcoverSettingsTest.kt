@@ -102,6 +102,7 @@ class HardcoverSettingsTest {
 
     @Test fun whatWas0142SyncedIsForgottenToo() = runTest {
         ds.edit { it[androidx.datastore.preferences.core.booleanPreferencesKey("hardcover_strict_matching")] = true }
+        ds.edit { it[androidx.datastore.preferences.core.booleanPreferencesKey("hardcover_strict_matching_3")] = true }
         settings.setShelfSynced("a", 3)
         assertEquals(true, settings.forgetLooseMatchSyncs())
         assertEquals(emptyMap<String, Int>(), settings.shelvesSynced())

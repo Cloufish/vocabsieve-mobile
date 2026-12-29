@@ -97,7 +97,7 @@ internal const val BACKGROUND_SPACING_MS = 1_500L
 private const val BUSY_PAUSE_MS = 60_000L
 private const val FOUND_FOR_MS = 14L * 24 * 3600 * 1000
 private const val NONE_FOR_MS = 7L * 24 * 3600 * 1000
-private const val CACHE_VERSION = "3"
+private const val CACHE_VERSION = "4"
 private const val UNRATED_FOR_MS = 24L * 3600 * 1000
 private const val BUSY = "Hardcover is busy; try again in a minute"
 private const val NO_TOKEN = "Add your Hardcover token in Settings \u2192 Hardcover"
@@ -317,12 +317,13 @@ class Hardcover(
      * (Hardcover keeps some translations as books of their own besides the original, whose editions include them), else
      * [hit]'s book itself.
      */
-    private suspend fun checked(hit: Hit, background: Boolean): HcBook? {
+    private suspend fun checked(hit: Hit, background: Boolean, want: String? = null): HcBook? {
         val query = "query { this: books(where: {id: {_eq: ${hit.book.id}}}) { $COLLECTION_FIELDS } " +
             "editions(where: {title: {_eq: ${gql(hit.book.title)}}, book_id: {_neq: ${hit.book.id}}}, order_by: {users_count: desc}, limit: 10) " +
             "{ book { $BOOK_FIELDS users_count $COLLECTION_FIELDS } } }"
         val data = ask(query, background)
-        if (((data["this"] as? JsonArray)?.firstOrNull() as? JsonObject)?.let(::isCollection) == true) return null
+        val collection = ((data["this"] as? JsonArray)?.firstOrNull() as? JsonObject)?.let(::isCollection) == true
+        if (collection && want != null && !mayBeCollection(want, hit)) return null
         val authors = hit.book.authors.map { it.lowercase(Locale.ROOT) }.toSet()
         return (data["editions"] as? JsonArray).orEmpty()
             .mapNotNull { (it as? JsonObject)?.get("book") as? JsonObject }
@@ -341,7 +342,7 @@ class Hardcover(
     private suspend fun find(ref: BookRef, background: Boolean): HcBook? {
         val info = ref.info?.invoke()
         for (isbn in info?.isbns.orEmpty()) {
-            searchHits(isbn, background).firstOrNull { isbn in it.isbns && !it.compilation }?.let { h -> checked(h, background)?.let { return it } }
+            searchHits(isbn, background).firstOrNull { isbn in it.isbns }?.let { h -> checked(h, background)?.let { return it } }
         }
         val ownTitle = info?.title?.takeIf { coverQuery(it).length >= 2 }
         val queries = if (ref.info != null) ebookCoverQueries(info, ref.title, ref.series) else coverQueries(ref.title, ref.series)
@@ -352,7 +353,7 @@ class Hardcover(
             // book of its own. A few are checked, in case the first is a collection after all.
             val fits = searchHits(q, background, perPage = 10).mapNotNull { h -> fit(want, h)?.let { h to it } }
                 .sortedWith(compareBy<Pair<Hit, Int>> { it.second }.thenByDescending { it.first.users }.thenByDescending { it.first.book.ratingsCount })
-            for ((hit, _) in fits.take(3)) checked(hit, background)?.let { return it }
+            for ((hit, _) in fits.take(3)) checked(hit, background, want)?.let { return it }
         }
         return null
     }
@@ -415,7 +416,7 @@ class Hardcover(
 
     private fun readCache(bookId: String): Cached? = try {
         val o = Json.parseToJsonElement(cacheFile(bookId).readText()) as JsonObject
-        // Matches by 0.14.1 (no version) and 0.14.2 ("2") were looser: look those up again.
+        // Matches by 0.14.1 (no version), 0.14.2 ("2") and 0.14.3 ("3") were looser: look those up again.
         if (o.str("v") != CACHE_VERSION) null else
         Cached(o.str("at")!!.toLong(), (o["book"] as? JsonObject)?.let(::hcBookOf))
     } catch (e: Exception) {
@@ -493,10 +494,11 @@ internal fun namesBook(want: String, names: String): Boolean {
 /**
  * How well [hit] is the book called [want]: 0 when one of its titles says nothing besides [want]'s words and its authors'
  * and series' names, 1 when only the part before its subtitle does, null when it is another book that only mentions
- * [want] (a study guide, a book about it, a collection), and null for any compilation.
+ * [want] (a study guide, a book about it, a collection), or a collection [want] is not (see [mayBeCollection]).
  */
 internal fun fit(want: String, hit: Hit): Int? {
-    if (hit.compilation || !namesBook(want, hit.names)) return null
+    if (!namesBook(want, hit.names)) return null
+    if (hit.compilation && !mayBeCollection(want, hit)) return null
     val wanted = significantWords(want).toSet()
     val allowed = wanted + hit.known
     fun saysMore(title: String) = titleWords(title).any { it !in allowed }
@@ -506,6 +508,20 @@ internal fun fit(want: String, hit: Hit): Int? {
         else -> null
     }
 }
+
+/**
+ * Whether collection [hit] (a box set, a novel first published in parts) can be the book called [want]: only when [want]
+ * names no single volume ("Panem 1", "Band 2", "#3") and the collection's own title says nothing more ("Stephen King -
+ * The Green Mile" is the six parts in one; "Die Tribute von Panem 1" is not the trilogy known by that name elsewhere).
+ */
+internal fun mayBeCollection(want: String, hit: Hit): Boolean {
+    if (VOLUME.containsMatchIn(coverQuery(want))) return false
+    val allowed = significantWords(want).toSet() + hit.known
+    return titleWords(hit.titles.first()).all { it in allowed }
+}
+
+/** A volume number in a title: "Band 2", "Teil 1", "Vol. 3", "#1", or a number of one or two digits at the end. */
+private val VOLUME = Regex("""(?i)(\b(band|teil|folge|vol|volume|part|tome|tomo|buch|book)\.?\s*\d+\b|#\s*\d+|\s\d{1,2}\s*$)""")
 
 /** The words of a hit's [title] that tell books apart: three letters or longer, not a series word. */
 private fun titleWords(title: String): List<String> = coverWords(coverQuery(title)).filter { it.length >= 3 && it !in SERIES_WORDS }
