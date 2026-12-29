@@ -1,5 +1,6 @@
 package app.vsmobile.ui.mining
 
+import app.vsmobile.mining.deckNamesBook
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.runtime.saveable.rememberSaveable
 import android.content.ActivityNotFoundException
@@ -233,6 +234,7 @@ fun MiningSheetContent(
             "Deck: ${state.deck}", style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.fillMaxWidth().clickable(onClick = actions.onDeck).padding(vertical = 8.dp).testTag("deck"),
         )
+        DeckNotice(state, request)
 
         if (state.duplicateWarning) {
             DuplicateNotice(state.word, state.deleting, actions.onDeleteExisting, Modifier.testTag("duplicate"))
@@ -392,6 +394,7 @@ fun MiningPopupContent(state: MiningUiState, request: MiningRequest, actions: Mi
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.testTag("popup-sentence"),
             )
+            DeckNotice(state, request)
             if (state.duplicateWarning) DuplicateNotice(state.word, state.deleting, actions.onDeleteExisting)
         }
     }
@@ -439,6 +442,28 @@ private fun DuplicateNotice(word: String, deleting: Boolean, onDelete: () -> Uni
                 }
             },
             dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+const val NO_DECK_WARNING = "No deck set: choose one in Settings → Anki, or with Deck for this book…"
+
+fun otherBookDeckNote(deck: String): String =
+    "Notes go to \"$deck\", which isn't named after this book. Deck for this book… gives it its own."
+
+/** A blank deck in red; a deck not named after the book, in grey. Nothing until the deck settings are read. */
+@Composable
+private fun DeckNotice(state: MiningUiState, request: MiningRequest) {
+    if (!state.deckKnown) return
+    val deck = state.deck
+    when {
+        deck.isBlank() -> Text(
+            NO_DECK_WARNING, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.testTag("deck-notice"),
+        )
+        !deckNamesBook(deck, request.book.title) -> Text(
+            otherBookDeckNote(deck), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("deck-notice"),
         )
     }
 }

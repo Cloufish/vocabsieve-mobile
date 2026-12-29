@@ -3,6 +3,7 @@ package app.vsmobile.anki
 import app.vsmobile.settings.AnkiPrefs
 
 sealed class ConfigIssue(val message: String) {
+    object DeckBlank : ConfigIssue(NO_DECK_ISSUE)
     class DeckMissing(val deck: String) : ConfigIssue("Deck \"$deck\" not found in Anki")
     class NoteTypeMissing(val model: String) : ConfigIssue("Note type \"$model\" not found in Anki")
     class FieldMissing(val role: String, val field: String, val model: String) :
@@ -17,7 +18,8 @@ fun configIssues(
     prefs: AnkiPrefs,
 ): List<ConfigIssue> {
     val issues = mutableListOf<ConfigIssue>()
-    if (prefs.deck !in decks) issues += ConfigIssue.DeckMissing(prefs.deck)
+    if (prefs.deck.isBlank()) issues += ConfigIssue.DeckBlank
+    else if (prefs.deck !in decks) issues += ConfigIssue.DeckMissing(prefs.deck)
     if (prefs.noteType !in models) {
         issues += ConfigIssue.NoteTypeMissing(prefs.noteType)
     } else if (modelFields != null) {
@@ -39,3 +41,5 @@ suspend fun checkAnkiConfig(client: AnkiClient, prefs: AnkiPrefs): Result<List<C
     }
     return Result.success(configIssues(decks, models, fields, prefs))
 }
+
+const val NO_DECK_ISSUE = "No deck set in Settings → Anki"

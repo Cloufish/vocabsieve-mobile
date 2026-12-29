@@ -105,6 +105,47 @@ class AnkiSettingsScreenTest {
         rule.waitUntil(5_000) { rule.onAllNodesWithText("The clip goes into Pronunciation.").fetchSemanticsNodes().isNotEmpty() }
     }
 
+    @Test fun aBlankDeckIsWarnedAbout() {
+        runBlocking { settings.setDeck("") }
+        show(client { throw ConnectException("refused") })
+        rule.waitUntil(5_000) { rule.onAllNodesWithText(NO_DECK_SETTING).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test fun decksAreFoundByAnyWordsOfTheirName() {
+        val decks = listOf("Default", "Language Learning::Books::Der Marsianer", "Language Learning::Books::Momo")
+        org.junit.Assert.assertEquals(listOf("Language Learning::Books::Der Marsianer"), matchingOptions(decks, "mars"))
+        org.junit.Assert.assertEquals(listOf("Language Learning::Books::Momo"), matchingOptions(decks, "books MOMO"))
+        org.junit.Assert.assertEquals(decks, matchingOptions(decks, ""))
+        org.junit.Assert.assertEquals(emptyList<String>(), matchingOptions(decks, "krabat"))
+    }
+
+    @Test fun typingInTheDeckFieldListsOnlyTheDecksThatMatch() {
+        runBlocking { settings.setDeck("Default") }
+        show(client { body ->
+            when {
+                "deckNames" in body -> """{"result":["Default","L::Books::Der Marsianer","L::Books::Momo"],"error":null}"""
+                "modelFieldNames" in body -> """{"result":[],"error":null}"""
+                else -> """{"result":["vocabsieve-notes"],"error":null}"""
+            }
+        })
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("dropdown-Deck").fetchSemanticsNodes().isNotEmpty() }
+        Thread.sleep(300) // the deck list arrives after the field
+        rule.onNodeWithTag("dropdown-Deck").performTextReplacement("mars")
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("L::Books::Der Marsianer").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("L::Books::Momo").assertDoesNotExist()
+        rule.onNodeWithText("L::Books::Der Marsianer").performClick()
+        val deadline = System.currentTimeMillis() + 5_000
+        while (runBlocking { settings.prefs.first().deck } != "L::Books::Der Marsianer" && System.currentTimeMillis() < deadline) Thread.sleep(50)
+        org.junit.Assert.assertEquals("L::Books::Der Marsianer", runBlocking { settings.prefs.first().deck })
+    }
+
+    @Test fun aDeckSetIsNotWarnedAbout() {
+        runBlocking { settings.setDeck("My::Deck") }
+        show(client { throw ConnectException("refused") })
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("My::Deck").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText(NO_DECK_SETTING).assertDoesNotExist()
+    }
+
     @Test fun noFlagWhenASourceIsOn() {
         runBlocking { settings.setFields(FieldMap(pronunciation = "Pronunciation2")) }
         show(client { throw ConnectException("refused") })

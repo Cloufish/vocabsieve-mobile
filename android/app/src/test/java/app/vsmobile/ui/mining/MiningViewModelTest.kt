@@ -161,6 +161,12 @@ class MiningViewModelTest {
         assertTrue(lookupProfiles.all { it === fr })
     }
 
+    @Test fun theDeckIsKnownOnceTheSettingsAreRead() = runTest {
+        val vm = vm()
+        advanceUntilIdle()
+        assertTrue(vm.state.value.deckKnown)
+    }
+
     @Test fun addNoteTagsTheNoteWithTheSessionProfile() = runTest {
         var reads = 0
         profileSource = { MiningProfile(app.vsmobile.lang.languageInfo("de"), "en", null, profileId = if (reads++ == 0) "3" else "4") }

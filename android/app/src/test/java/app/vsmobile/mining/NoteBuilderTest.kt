@@ -3,6 +3,7 @@ package app.vsmobile.mining
 import app.vsmobile.settings.AnkiPrefs
 import app.vsmobile.settings.FieldMap
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -131,6 +132,19 @@ class NoteBuilderTest {
             suggestedBookDeck("Language Learning::German::GERMAN Sentence Mining::Books::Der Marsianer", "Testbuch"),
         )
         assertEquals("Deck::Testbuch", suggestedBookDeck("Deck", "Testbuch"))
+    }
+
+    @Test fun aDeckNamesTheBookWhenItHasEveryWordOfItsTitle() {
+        val deck = "Language Learning::German::GERMAN Sentence Mining::Books::Der Marsianer"
+        assertTrue(deckNamesBook(deck, "Der Marsianer"))
+        assertTrue(deckNamesBook(deck.lowercase(), "Der Marsianer"))
+        assertTrue(deckNamesBook("Books::Das Jesus-Video", "Andreas Eschbach - Das Jesus-Video"))
+        assertTrue(deckNamesBook("Books::Flammender Zorn", "10 Flammender Zorn"))
+        assertTrue(deckNamesBook("Books::Nemesis Töchter", "Tara-Louise Wittwer - Nemesis' Töchter [Ungekürzt]"))
+        assertTrue(deckNamesBook("Books::1984", "1984"))
+        assertFalse(deckNamesBook(deck, "Andreas Eschbach - Das Jesus-Video"))
+        assertFalse(deckNamesBook("Books::Der Marsianer", "Der Mars"))
+        assertFalse(deckNamesBook("", "Der Marsianer"))
     }
 }
 

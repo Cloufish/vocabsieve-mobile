@@ -115,3 +115,16 @@ fun resolveDeck(global: String, override: String?): String = override ?: global
 /** Replaces the last `::` segment of [global] with [bookFolder]; appends one when [global] has no `::`. */
 fun suggestedBookDeck(global: String, bookFolder: String): String =
     if ("::" in global) global.substringBeforeLast("::") + "::" + bookFolder else "$global::$bookFolder"
+
+/** Whether [deck] is named after the book in [bookFolder]: it has every word of the book's title. */
+fun deckNamesBook(deck: String, bookFolder: String): Boolean {
+    val deckWords = deckTitleWords(deck).toSet()
+    val title = bookFolder.replace(Regex("""\([^)]*\)|\[[^\]]*]"""), " ")
+    // "Author - Title" folders: the title alone is enough.
+    val candidates = listOf(title, title.substringAfter(" - ", "")).map { c ->
+        deckTitleWords(c).let { w -> if (w.size > 1 && w[0].all(Char::isDigit)) w.drop(1) else w }
+    }.filter { it.isNotEmpty() }
+    return candidates.isEmpty() || candidates.any { deckWords.containsAll(it) }
+}
+
+private fun deckTitleWords(s: String): List<String> = s.lowercase().split(Regex("""[^\p{L}\p{N}]+""")).filter { it.isNotEmpty() }

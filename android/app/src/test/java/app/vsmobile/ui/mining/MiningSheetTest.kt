@@ -96,6 +96,32 @@ class MiningSheetTest {
         rule.onNodeWithText("Add anyway").assertDoesNotExist()
     }
 
+    @Test fun aBlankDeckIsWarnedAboutInTheSheetAndThePopup() {
+        show(initial = MiningUiState(globalDeck = "", deckKnown = true))
+        rule.onNodeWithText(NO_DECK_WARNING).assertExists()
+    }
+
+    @Test fun thePopupWarnsAboutABlankDeckToo() {
+        rule.setContent { MiningPopupContent(MiningUiState(globalDeck = "", deckKnown = true), request(), MiningActions(), onExpand = {}) }
+        rule.onNodeWithText(NO_DECK_WARNING).assertExists()
+    }
+
+    @Test fun aDeckNotNamedAfterTheBookIsPointedOut() {
+        show(initial = MiningUiState(globalDeck = "L::Books::Der Marsianer", deckKnown = true))
+        rule.onNodeWithText(otherBookDeckNote("L::Books::Der Marsianer")).assertExists()
+        rule.onNodeWithText(NO_DECK_WARNING).assertDoesNotExist()
+    }
+
+    @Test fun aDeckNamedAfterTheBookOrNotLoadedYetSaysNothing() {
+        show(initial = MiningUiState(globalDeck = "L::Books::Testbuch", deckKnown = true))
+        rule.onNodeWithTag("deck-notice").assertDoesNotExist()
+    }
+
+    @Test fun nothingIsSaidBeforeTheDeckIsKnown() {
+        show(initial = MiningUiState(globalDeck = ""))
+        rule.onNodeWithTag("deck-notice").assertDoesNotExist()
+    }
+
     @Test fun thePopupShowsWordDefinitionSentenceAndAddsWithPlus() {
         var added = 0
         var expanded = false

@@ -26,6 +26,11 @@ class ConfigCheckTest {
         messages(decks = listOf("Default")),
     )
 
+    @Test fun aBlankDeckIsReportedAsNotSet() {
+        assertEquals(listOf(NO_DECK_ISSUE), messages(p = prefs.copy(deck = "")))
+        assertEquals(listOf(NO_DECK_ISSUE), messages(p = prefs.copy(deck = "  ")))
+    }
+
     @Test fun noteTypeMissingHasNoFieldIssues() = assertEquals(
         listOf("Note type \"vocabsieve-notes\" not found in Anki"),
         messages(models = listOf("Basic"), fields = null),

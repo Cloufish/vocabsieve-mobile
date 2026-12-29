@@ -222,6 +222,7 @@ fun AnkiSettingsScreen(
             onValueChange = { deck = it },
             onCommit = { v -> scope.launch { settings.setDeck(v) } },
         )
+        if (deck.isBlank()) Text(NO_DECK_SETTING, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("no-deck"))
 
         OutlinedTextField(
             value = tags,
@@ -312,7 +313,7 @@ private fun MappingDropdown(role: String, current: String, options: List<String>
 }
 
 /**
- * Outlined dropdown. Read-only unless [editable]; then free text is allowed and committed on selection or
+ * Outlined dropdown. Read-only unless [editable]; then free text is allowed, typing searches the options, and the text is committed on selection or
  * focus loss. Non-editable dropdowns commit only on selection.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -328,10 +329,13 @@ internal fun DropdownField(
 ) {
     var expanded by remember { mutableStateOf(false) }
     var hadFocus by remember { mutableStateOf(false) }
-    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
+    // Typing into an editable field searches its options; opening the menu without typing shows them all.
+    var typed by remember { mutableStateOf(false) }
+    val shown = if (editable && typed) matchingOptions(options, value) else options
+    ExposedDropdownMenuBox(expanded = expanded && shown.isNotEmpty(), onExpandedChange = { expanded = it; if (it) typed = false }) {
         OutlinedTextField(
             value = value,
-            onValueChange = onValueChange,
+            onValueChange = { onValueChange(it); if (editable) { typed = true; expanded = true } },
             readOnly = !editable,
             singleLine = true,
             label = { Text(label) },
@@ -347,8 +351,8 @@ internal fun DropdownField(
                     }
                 },
         )
-        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            options.forEach { option ->
+        ExposedDropdownMenu(expanded = expanded && shown.isNotEmpty(), onDismissRequest = { expanded = false }) {
+            shown.forEach { option ->
                 DropdownMenuItem(
                     text = { Text(option) },
                     onClick = {
@@ -360,4 +364,12 @@ internal fun DropdownField(
             }
         }
     }
+}
+
+const val NO_DECK_SETTING = "No deck set: notes can't go to Anki without one"
+
+/** The [options] with every word of [query] somewhere in their name, ignoring case; all of them for a blank query. */
+internal fun matchingOptions(options: List<String>, query: String): List<String> {
+    val words = query.lowercase().split(Regex("""\s+|::""")).filter { it.isNotEmpty() }
+    return options.filter { o -> val name = o.lowercase(); words.all { it in name } }
 }

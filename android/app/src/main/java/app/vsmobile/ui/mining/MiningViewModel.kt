@@ -132,6 +132,8 @@ data class MiningUiState(
     val tags: String = "",
     val globalDeck: String = "",
     val deckOverride: String? = null,
+    /** The deck settings have been read; until then [globalDeck] is blank only because they are not known yet. */
+    val deckKnown: Boolean = false,
     /** Null while unknown (Anki unreachable or not asked yet). */
     val deckNames: List<String>? = null,
     /** Frequency rank of the word field in the profile's chosen list; null when there is no list or the word is not in it. */
@@ -281,7 +283,7 @@ class MiningViewModel(
             val override = runCatching { deps.bookPrefs.get(request.book.id)?.deckOverride }.getOrNull()
             val firstWord = if (_state.value.useLemma && basis.isNotBlank()) firstCandidate() else basis
             _state.update {
-                it.copy(prefs = prefs, tags = anki.tags, globalDeck = anki.deck, deckOverride = override, word = firstWord)
+                it.copy(prefs = prefs, tags = anki.tags, globalDeck = anki.deck, deckOverride = override, deckKnown = true, word = firstWord)
             }
             launch { _state.update { it.copy(deckNames = deps.deckNames()) } }
             val list = prefs.freqList
