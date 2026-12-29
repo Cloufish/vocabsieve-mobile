@@ -54,8 +54,6 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.vsmobile.dict.LookupResult
-import app.vsmobile.freq.formatFreq
-import app.vsmobile.settings.FreqDisplay
 
 /** Everything the sheet can do; the view model supplies the real ones, tests supply their own. */
 class MiningActions(
@@ -94,7 +92,6 @@ private fun MiningViewModel.actions(openWeb: () -> Unit, openDeck: () -> Unit) =
 fun MiningSheet(
     vm: MiningViewModel,
     textScale: Float,
-    freqDisplay: FreqDisplay,
     onDismiss: () -> Unit,
     onMessage: (String) -> Unit,
     /** A note was added: the message, and the Anki search that finds it (for a "View in Anki" button). */
@@ -148,7 +145,7 @@ fun MiningSheet(
     } else ModalBottomSheet(onDismissRequest = onDismiss) {
         ScaledText(textScale) {
             Box {
-                MiningSheetContent(state, vm.request, vm.actions(openWeb, openDeck = { deckDialog = true }), freqDisplay)
+                MiningSheetContent(state, vm.request, vm.actions(openWeb, openDeck = { deckDialog = true }))
                 SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
             }
         }
@@ -172,7 +169,6 @@ fun MiningSheetContent(
     state: MiningUiState,
     request: MiningRequest,
     actions: MiningActions,
-    freqDisplay: FreqDisplay = FreqDisplay.STARS,
 ) {
     Column(
         Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState())
@@ -197,7 +193,6 @@ fun MiningSheetContent(
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 value = state.word, onValueChange = actions.onWord, label = { Text("Word") }, singleLine = true,
-                supportingText = state.freqRank?.let { r -> { Text(formatFreq(r, freqDisplay), Modifier.testTag("freq")) } },
                 modifier = Modifier.weight(1f).testTag("word"),
             )
             Column(horizontalAlignment = Alignment.CenterHorizontally) {

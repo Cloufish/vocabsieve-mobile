@@ -1,6 +1,6 @@
 package app.vsmobile.dict.download
 
-import app.vsmobile.freq.HttpStream
+import app.vsmobile.dict.HttpStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope

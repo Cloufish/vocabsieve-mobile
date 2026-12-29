@@ -26,9 +26,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
@@ -62,22 +59,13 @@ fun LocalResourcesScreen(vm: LocalResourcesViewModel, languageName: String, modi
     val scope = rememberCoroutineScope()
     val installed by vm.shownDictionaries.collectAsStateWithLifecycle(initialValue = emptyList())
     val hiddenCount by vm.otherLanguageDictionaries.collectAsStateWithLifecycle(initialValue = 0)
-    var freqToDelete by remember { mutableStateOf<app.vsmobile.data.FreqList?>(null) }
     val jobs by vm.manager.jobs.collectAsStateWithLifecycle()
     val dialog by vm.dialog.collectAsStateWithLifecycle()
     val deletePrompt by vm.deletePrompt.collectAsStateWithLifecycle()
     val freeing by vm.freeingSpace.collectAsStateWithLifecycle()
-    val freqLists by vm.freqLists.collectAsStateWithLifecycle(initialValue = emptyList())
-    val freqMessage by vm.freqMessage.collectAsStateWithLifecycle()
-    val freqBusy by vm.freqBusy.collectAsStateWithLifecycle()
-
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) scope.launch { vm.onPicked(uris.map { pickedFile(context, it) }) }
-    }
-
-    val freqPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) scope.launch { vm.importFreq(pickedFile(context, uri)) }
     }
 
     val conjugationRules by vm.conjugationRules.collectAsStateWithLifecycle(initialValue = null)
@@ -138,30 +126,6 @@ fun LocalResourcesScreen(vm: LocalResourcesViewModel, languageName: String, modi
             OutlinedButton(onClick = { conjugationPicker.launch(arrayOf("*/*")) }, modifier = Modifier.testTag("conjugation-import")) { Text("Import…") }
         }
         conjugationMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-
-        HorizontalDivider()
-        Text("Frequency lists", style = MaterialTheme.typography.titleMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { freqPicker.launch(arrayOf("*/*")) }, enabled = !freqBusy, modifier = Modifier.testTag("freq-import")) { Text("Import…") }
-            OutlinedButton(onClick = vm::launchDownloadFreq, enabled = !freqBusy, modifier = Modifier.testTag("freq-download")) { Text("Download for $languageName") }
-        }
-        if (freqBusy) Text("Working…", style = MaterialTheme.typography.bodySmall)
-        freqMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("freq-message")) }
-        if (freqLists.isEmpty()) Text("None yet", style = MaterialTheme.typography.bodySmall)
-        freqLists.forEach { l ->
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(l.name)
-                    Text("${l.words} words", style = MaterialTheme.typography.bodySmall)
-                }
-                TextButton(onClick = { freqToDelete = l }, modifier = Modifier.testTag("freq-delete-${l.name}")) { Text("Delete") }
-            }
-        }
-        Text(
-            "Lists from FrequencyWords by Hermit Dave (CC BY-SA 4.0)",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 
     dialog?.let { state ->
@@ -202,15 +166,6 @@ fun LocalResourcesScreen(vm: LocalResourcesViewModel, languageName: String, modi
         }
     }
 
-    freqToDelete?.let { l ->
-        AlertDialog(
-            onDismissRequest = { freqToDelete = null },
-            title = { Text("Delete \"${l.name}\"?") },
-            text = { Text("Words will no longer show a frequency from this list. You can import or download it again later.") },
-            confirmButton = { TextButton(onClick = { vm.launchDeleteFreq(l); freqToDelete = null }, modifier = Modifier.testTag("freq-delete-confirm")) { Text("Delete") } },
-            dismissButton = { TextButton(onClick = { freqToDelete = null }) { Text("Cancel") } },
-        )
-    }
     deletePrompt?.let { d ->
         AlertDialog(
             onDismissRequest = vm::cancelDelete,

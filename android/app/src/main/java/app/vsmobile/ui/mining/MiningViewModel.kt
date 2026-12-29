@@ -136,8 +136,6 @@ data class MiningUiState(
     val deckKnown: Boolean = false,
     /** Null while unknown (Anki unreachable or not asked yet). */
     val deckNames: List<String>? = null,
-    /** Frequency rank of the word field in the profile's chosen list; null when there is no list or the word is not in it. */
-    val freqRank: Int? = null,
     val pron: PronState = PronState(),
     val duplicateWarning: Boolean = false,
     /** A "Delete from Anki" is running. */
@@ -191,8 +189,6 @@ class MiningDeps(
     val ankiPrefs: suspend () -> AnkiPrefs,
     /** The plain (non-separable) lemma of the tapped word, or null when the lemma table has none. */
     val plainLemma: suspend (profile: MiningProfile, word: String) -> String?,
-    /** Rank of [word] in the frequency list [listName]; the profile's lemmas of it are tried first when [lemmatize] is set. */
-    val freqRank: suspend (profile: MiningProfile, listName: String, word: String, lemmatize: Boolean) -> Int? = { _, _, _, _ -> null },
     /** Recordings of [word] in the enabled sources, under the profile's pronunciation [policy]. Never needed for Add note. */
     val pronounce: suspend (profile: MiningProfile, enabled: List<String>, word: String, policy: LemmaPolicy) -> PronOutcome = { _, _, _, _ -> PronOutcome(emptyList(), emptyList()) },
     /** Downloads a recording into the cache; throws IOException with a short reason. */
@@ -286,10 +282,6 @@ class MiningViewModel(
                 it.copy(prefs = prefs, tags = anki.tags, globalDeck = anki.deck, deckOverride = override, deckKnown = true, word = firstWord)
             }
             launch { _state.update { it.copy(deckNames = deps.deckNames()) } }
-            val list = prefs.freqList
-            if (list != null) {
-                launch { _state.map { it.word }.distinctUntilChanged().collectLatest { updateRank(list, it, prefs.lemmatizeFreq) } }
-            }
             if (prefs.pronSources.isNotEmpty()) {
                 _state.update { it.copy(pron = it.pron.copy(enabled = true, fieldUnmapped = anki.fields.pronunciation.isEmpty())) }
                 launch {
@@ -351,17 +343,6 @@ class MiningViewModel(
 
     fun pageGroup2(delta: Int) = _state.update {
         it.copy(group2Index = (it.group2Index + delta).coerceIn(0, (it.group2.size - 1).coerceAtLeast(0)), def2Edit = null)
-    }
-
-    private suspend fun updateRank(list: String, word: String, lemmatize: Boolean) {
-        val rank = if (word.isBlank()) null else try {
-            deps.freqRank(profile.await(), list, word.trim(), lemmatize)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            null
-        }
-        _state.update { it.copy(freqRank = rank) }
     }
 
     /** Looks the word up in the enabled pronunciation sources; failures become status text, never an exception. */

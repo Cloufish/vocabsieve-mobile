@@ -9,7 +9,6 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import app.vsmobile.settings.MiningSettings
 import app.vsmobile.ui.waitForValue
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -28,7 +27,7 @@ class GeneralScreenTest {
     @After fun tearDown() { file.delete() }
 
     @Test fun forvoFormatIsChosenWithAnIosHint() {
-        rule.setContent { GeneralScreen(settings, null, flowOf(emptyList()), onOpenProfiles = {}) }
+        rule.setContent { GeneralScreen(settings, null, onOpenProfiles = {}) }
         rule.onNodeWithText("Forvo audio format").performScrollTo().assertExists()
         rule.onNodeWithText("mp3 plays on iOS").performScrollTo().assertExists()
         rule.onNodeWithTag("forvo-format-mp3").performScrollTo().performClick()

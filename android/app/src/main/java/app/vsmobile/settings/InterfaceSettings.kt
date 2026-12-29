@@ -11,8 +11,6 @@ import kotlinx.coroutines.flow.map
 
 enum class ThemeMode { AUTO, LIGHT, DARK }
 
-enum class FreqDisplay { STARS, RANK }
-
 /** Accent colours used when Material You is off; [seed] is the ARGB primary of both schemes. */
 enum class Accent(val label: String, val seed: Long) {
     DEFAULT("Ink", 0xFF1F4E5F),
@@ -30,7 +28,6 @@ data class InterfacePrefs(
     val accent: Accent = Accent.DEFAULT,
     /** Applies to the transcript list, the e-book reader and the mining sheet only. */
     val textScale: Float = 1.0f,
-    val freqDisplay: FreqDisplay = FreqDisplay.STARS,
 )
 
 const val MIN_TEXT_SCALE = 0.8f
@@ -42,7 +39,6 @@ class InterfaceSettings(private val dataStore: DataStore<Preferences>) {
     private val dynamicKey = booleanPreferencesKey("ui_dynamic_color")
     private val accentKey = stringPreferencesKey("ui_accent")
     private val scaleKey = floatPreferencesKey("ui_text_scale")
-    private val freqKey = stringPreferencesKey("ui_freq_display")
 
     val prefs: Flow<InterfacePrefs> = dataStore.data.map { p ->
         val d = InterfacePrefs()
@@ -51,7 +47,6 @@ class InterfaceSettings(private val dataStore: DataStore<Preferences>) {
             dynamicColor = p[dynamicKey] ?: d.dynamicColor,
             accent = p[accentKey].toEnum(d.accent),
             textScale = (p[scaleKey] ?: d.textScale).coerceIn(MIN_TEXT_SCALE, MAX_TEXT_SCALE),
-            freqDisplay = p[freqKey].toEnum(d.freqDisplay),
         )
     }
 
@@ -59,7 +54,6 @@ class InterfaceSettings(private val dataStore: DataStore<Preferences>) {
     suspend fun setDynamicColor(b: Boolean) { dataStore.edit { it[dynamicKey] = b } }
     suspend fun setAccent(a: Accent) { dataStore.edit { it[accentKey] = a.name } }
     suspend fun setTextScale(x: Float) { dataStore.edit { it[scaleKey] = x.coerceIn(MIN_TEXT_SCALE, MAX_TEXT_SCALE) } }
-    suspend fun setFreqDisplay(f: FreqDisplay) { dataStore.edit { it[freqKey] = f.name } }
 
     private inline fun <reified E : Enum<E>> String?.toEnum(default: E): E =
         enumValues<E>().firstOrNull { it.name == this } ?: default

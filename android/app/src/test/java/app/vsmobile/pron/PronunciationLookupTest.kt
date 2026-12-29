@@ -1,7 +1,7 @@
 package app.vsmobile.pron
 
-import app.vsmobile.freq.HttpStream
-import app.vsmobile.freq.StreamResponse
+import app.vsmobile.dict.HttpStream
+import app.vsmobile.dict.StreamResponse
 import app.vsmobile.lang.LemmaPolicy
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals

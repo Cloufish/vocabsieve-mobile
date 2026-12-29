@@ -46,24 +46,6 @@ class LocalResourcesViewModelTest {
 
     @After fun tearDown() { scope.cancel(); db.close() }
 
-    @Test fun importFreqNamesTheListAfterTheFileAndDeleteNotifies() = runBlocking {
-        val fl = app.vsmobile.freq.FrequencyLists(db, object : app.vsmobile.freq.HttpStream {
-            override suspend fun open(url: String, timeoutMs: Int) = throw java.io.IOException("offline")
-        })
-        val deleted = mutableListOf<String>()
-        val v = LocalResourcesViewModel(vm.manager, db.dictDao(), BUILT_IN_NAMES, frequencyLists = fl, activeLang = { "fr" }, onFreqDeleted = { deleted += it })
-        v.importFreq(PickedFile("my.words.txt") { ByteArrayInputStream("le 5\nla 4\n".toByteArray()) })
-        val row = v.freqLists.first().single()
-        assertEquals("my.words", row.name); assertEquals("fr", row.lang); assertEquals(2, row.words)
-        assertEquals("Imported 2 words", v.freqMessage.value)
-        v.importFreq(PickedFile("empty.txt") { ByteArrayInputStream(ByteArray(0)) })
-        assertEquals("Not a frequency list", v.freqMessage.value)
-        assertEquals(1, v.freqLists.first().size)
-        v.deleteFreq(row)
-        assertEquals(listOf("my.words"), deleted)
-        assertTrue(v.freqLists.first().isEmpty())
-    }
-
     @Test fun conjugationsPickedAmongDictionariesAreImportedAsRules() = runBlocking<Unit> {
         val dir = java.nio.file.Files.createTempDirectory("conj").toFile()
         val c = app.vsmobile.lang.Conjugations(dir)
@@ -94,8 +76,8 @@ class LocalResourcesViewModelTest {
 
     @Test fun aDownloadedDictionaryOpensTheImportDialog() = runBlocking<Unit> {
         val d = app.vsmobile.dict.download.DownloadableDict("W", "wty", "https://x/wty-de-en.zip", "wty-de-en.zip", 4)
-        val http = object : app.vsmobile.freq.HttpStream {
-            override suspend fun open(url: String, timeoutMs: Int) = app.vsmobile.freq.StreamResponse(200, java.io.ByteArrayInputStream(byteArrayOf(1, 2, 3, 4)))
+        val http = object : app.vsmobile.dict.HttpStream {
+            override suspend fun open(url: String, timeoutMs: Int) = app.vsmobile.dict.StreamResponse(200, java.io.ByteArrayInputStream(byteArrayOf(1, 2, 3, 4)))
         }
         val dir = java.nio.file.Files.createTempDirectory("dl").toFile()
         val v = LocalResourcesViewModel(vm.manager, db.dictDao(), BUILT_IN_NAMES, downloader = app.vsmobile.dict.download.DictionaryDownloader(http, dir))
@@ -252,16 +234,6 @@ class LocalResourcesViewModelGroupsTest {
         v.launchSetLanguage(dao.getByName("Old")!!, only = false)
         withTimeout(5_000) { while (dao.getByName("Old")?.lang != null) delay(10) }
         assertEquals(listOf("German", "Installed", "Old"), german.shownDictionaries.first().map { it.name }.sorted())
-    }
-
-    @Test fun freqListsOfOtherLanguagesAreHidden() = runBlocking<Unit> {
-        val fl = app.vsmobile.freq.FrequencyLists(db, object : app.vsmobile.freq.HttpStream {
-            override suspend fun open(url: String, timeoutMs: Int) = throw java.io.IOException("offline")
-        })
-        LocalResourcesViewModel(vm.manager, db.dictDao(), BUILT_IN_NAMES, frequencyLists = fl, activeLang = { "fr" })
-            .importFreq(PickedFile("fr.txt") { ByteArrayInputStream("le 5\n".toByteArray()) })
-        val german = LocalResourcesViewModel(vm.manager, db.dictDao(), BUILT_IN_NAMES, frequencyLists = fl, activeLang = { "de" })
-        assertTrue(german.freqLists.first().isEmpty())
     }
 
     @Test fun importsAreTaggedWithTheProfileLanguage() = runBlocking<Unit> {

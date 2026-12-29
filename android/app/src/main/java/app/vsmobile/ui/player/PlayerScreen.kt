@@ -221,7 +221,7 @@ fun PlayerScreen(
             key = "mining:${session.serial}",
             factory = MiningViewModelFactory(session.request, container, context),
         )
-        MiningSheet(miningVm, interfacePrefs.textScale, interfacePrefs.freqDisplay, onDismiss = vm::dismissMining, onMessage = onMessage, onAdded = onAdded)
+        MiningSheet(miningVm, interfacePrefs.textScale, onDismiss = vm::dismissMining, onMessage = onMessage, onAdded = onAdded)
     }
     if (sheets.deck) BookDeckDialogHost(b, container, onDismiss = { sheets.deck = false }, onMessage = onMessage)
     if (sheets.bookmarks) {

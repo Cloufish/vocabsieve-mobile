@@ -2,7 +2,7 @@ package app.vsmobile.pron
 
 import app.vsmobile.dict.SOURCE_TIMEOUT_MS
 import app.vsmobile.dict.reasonOf
-import app.vsmobile.freq.HttpStream
+import app.vsmobile.dict.HttpStream
 import app.vsmobile.lang.LemmaPolicy
 import app.vsmobile.lang.lookupForms
 import kotlinx.coroutines.CancellationException

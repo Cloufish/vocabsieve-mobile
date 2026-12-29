@@ -1,7 +1,7 @@
 package app.vsmobile.dict.download
 
-import app.vsmobile.freq.HttpStream
-import app.vsmobile.freq.StreamResponse
+import app.vsmobile.dict.HttpStream
+import app.vsmobile.dict.StreamResponse
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

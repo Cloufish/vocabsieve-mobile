@@ -30,9 +30,6 @@ data class MiningPrefs(
     val headsetNextMines: Boolean = false,
     val webLookupPattern: String = "https://en.wiktionary.org/wiki/@@@@#German",
     val allowEditDefinitions: Boolean = true,
-    /** Name of the chosen frequency list (see [app.vsmobile.freq.FrequencyLists]); null for none. */
-    val freqList: String? = null,
-    val lemmatizeFreq: Boolean = true,
     /** Enabled pronunciation sources ([app.vsmobile.pron.PRON_SOURCE_NAMES]), in that order. */
     val pronSources: List<String> = emptyList(),
     val pronPolicy: LemmaPolicy = LemmaPolicy.LEMMA_FIRST,
@@ -61,8 +58,6 @@ class MiningSettings(private val dataStore: DataStore<Preferences>) {
     private fun headsetKey(@Suppress("UNUSED_PARAMETER") id: String?) = booleanPreferencesKey("mining_headset_next_mines")
     private fun webPatternKey(id: String?) = stringPreferencesKey(profileKey(id, "mining_web_lookup_pattern"))
     private fun allowEditKey(id: String?) = booleanPreferencesKey(profileKey(id, "mining_allow_edit_definitions"))
-    private fun freqListKey(id: String?) = stringPreferencesKey(profileKey(id, "mining_freq_list"))
-    private fun lemmatizeFreqKey(id: String?) = booleanPreferencesKey(profileKey(id, "mining_lemmatize_freq"))
     private fun pronSourcesKey(id: String?) = stringPreferencesKey(profileKey(id, "mining_pron_sources"))
     private fun pronPolicyKey(id: String?) = stringPreferencesKey(profileKey(id, "mining_pron_policy"))
     private fun forvoFormatKey(id: String?) = stringPreferencesKey(profileKey(id, "mining_forvo_format"))
@@ -85,8 +80,6 @@ class MiningSettings(private val dataStore: DataStore<Preferences>) {
             headsetNextMines = p[headsetKey(id)] ?: d.headsetNextMines,
             webLookupPattern = p[webPatternKey(id)] ?: d.webLookupPattern,
             allowEditDefinitions = p[allowEditKey(id)] ?: d.allowEditDefinitions,
-            freqList = p[freqListKey(id)]?.takeIf { it.isNotEmpty() } ?: d.freqList,
-            lemmatizeFreq = p[lemmatizeFreqKey(id)] ?: d.lemmatizeFreq,
             pronSources = p[pronSourcesKey(id)]?.let(::splitList)?.filter { it in PRON_SOURCE_NAMES } ?: d.pronSources,
             pronPolicy = p[pronPolicyKey(id)]?.let { n -> LemmaPolicy.entries.firstOrNull { it.name == n } } ?: d.pronPolicy,
             forvoFormat = p[forvoFormatKey(id)]?.takeIf { it in FORVO_FORMATS } ?: d.forvoFormat,
@@ -149,8 +142,6 @@ class MiningSettings(private val dataStore: DataStore<Preferences>) {
     suspend fun setHeadsetNextMines(b: Boolean) = set(::headsetKey, b)
     suspend fun setWebLookupPattern(s: String) = set(::webPatternKey, s)
     suspend fun setAllowEditDefinitions(b: Boolean) = set(::allowEditKey, b)
-    suspend fun setFreqList(name: String?) = set(::freqListKey, name.orEmpty())
-    suspend fun setLemmatizeFreq(b: Boolean) = set(::lemmatizeFreqKey, b)
     suspend fun setPronSources(names: List<String>) = set(::pronSourcesKey, PRON_SOURCE_NAMES.filter { it in names }.joinToString("\n"))
     suspend fun setPronPolicy(p: LemmaPolicy) = set(::pronPolicyKey, p.name)
     suspend fun setForvoFormat(f: String) = set(::forvoFormatKey, f.takeIf { it in FORVO_FORMATS } ?: MiningPrefs().forvoFormat)

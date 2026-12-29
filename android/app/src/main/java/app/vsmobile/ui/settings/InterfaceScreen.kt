@@ -24,9 +24,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -44,7 +41,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.vsmobile.settings.Accent
-import app.vsmobile.settings.FreqDisplay
 import app.vsmobile.settings.InterfacePrefs
 import app.vsmobile.settings.InterfaceSettings
 import app.vsmobile.settings.MAX_TEXT_SCALE
@@ -125,17 +121,6 @@ fun InterfaceScreen(settings: InterfaceSettings, miningSettings: MiningSettings,
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("Allow editing definitions", Modifier.weight(1f))
             Switch(checked = mining.allowEditDefinitions, onCheckedChange = { scope.launch { miningSettings.setAllowEditDefinitions(it) } })
-        }
-
-        Text("Frequency display", style = MaterialTheme.typography.titleMedium)
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            FreqDisplay.entries.forEachIndexed { i, f ->
-                SegmentedButton(
-                    selected = prefs.freqDisplay == f,
-                    onClick = { scope.launch { settings.setFreqDisplay(f) } },
-                    shape = SegmentedButtonDefaults.itemShape(i, FreqDisplay.entries.size),
-                ) { Text(if (f == FreqDisplay.STARS) "Stars" else "Rank") }
-            }
         }
     }
 }

@@ -85,8 +85,6 @@ class MiningViewModelTest {
         override suspend fun upsert(prefs: BookPrefs) { overrides[prefs.bookId] = prefs.deckOverride }
     }
 
-    private val freqCalls = mutableListOf<Triple<String, String, Boolean>>()
-    private var freqRanks = mapOf<String, Int>()
 
     private var cutGate: java.util.concurrent.CountDownLatch? = null
     /** How many cuts have begun, including one still held at the gate. */
@@ -107,7 +105,6 @@ class MiningViewModelTest {
             pronounce = { _, enabled, word, policy -> pronCalls += Triple(enabled, word, policy); pronResult() },
             downloadPron = { pronDownload(it) },
             recordLookup = { _, w -> recordLookupFailure?.let { throw it }; recordedLookups += w },
-            freqRank = { _, list, word, lemmatize -> freqCalls += Triple(list, word, lemmatize); if (word == "boom") throw java.io.IOException("db"); freqRanks[word] },
             lookup = { p, names, word, _, _: LemmaPolicy, useLemma, pf ->
                 if (lookupDelayMs > 0) kotlinx.coroutines.delay(lookupDelayMs)
                 if (names.any { it in slowSources }) kotlinx.coroutines.delay(60_000)
@@ -178,40 +175,6 @@ class MiningViewModelTest {
         vm.addNote()
         advanceUntilIdle()
         assertEquals("3", enqueued.single().profileId)
-    }
-
-    @Test fun frequencyRankFollowsTheWordField() = runTest {
-        miningPrefs = TRANSLATING.copy(freqList = "L", lemmatizeFreq = false)
-        freqRanks = mapOf("laufen" to 1200, "gehen" to 90000)
-        val vm = vm()
-        advanceUntilIdle()
-        assertEquals(1200, vm.state.value.freqRank)
-        assertEquals(Triple("L", "laufen", false), freqCalls.last())
-        vm.setWord("gehen")
-        advanceUntilIdle()
-        assertEquals(90000, vm.state.value.freqRank)
-        vm.setWord("unbekannt")
-        advanceUntilIdle()
-        assertNull(vm.state.value.freqRank)
-    }
-
-    @Test fun noFrequencyListMeansNoRankAndNoQuery() = runTest {
-        freqRanks = mapOf("laufen" to 5)
-        val vm = vm()
-        advanceUntilIdle()
-        assertNull(vm.state.value.freqRank)
-        assertTrue(freqCalls.isEmpty())
-    }
-
-    @Test fun aFailingRankQueryHidesTheRank() = runTest {
-        miningPrefs = TRANSLATING.copy(freqList = "L")
-        freqRanks = mapOf("laufen" to 5)
-        val vm = vm()
-        advanceUntilIdle()
-        assertEquals(5, vm.state.value.freqRank)
-        vm.setWord("boom")
-        advanceUntilIdle()
-        assertNull(vm.state.value.freqRank)
     }
 
     @Test fun initialWordIsFirstLemmaAndToggleRerunsWithTheOriginal() = runTest {

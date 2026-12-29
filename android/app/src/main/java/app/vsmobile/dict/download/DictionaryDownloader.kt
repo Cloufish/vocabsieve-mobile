@@ -1,6 +1,6 @@
 package app.vsmobile.dict.download
 
-import app.vsmobile.freq.HttpStream
+import app.vsmobile.dict.HttpStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext

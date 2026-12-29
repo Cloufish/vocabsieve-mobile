@@ -8,9 +8,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import app.vsmobile.data.DictDao
 import app.vsmobile.data.DictionaryEntity
-import app.vsmobile.data.FreqList
 import app.vsmobile.lang.Conjugations
-import app.vsmobile.freq.FrequencyLists
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import app.vsmobile.dict.local.FormatDetect
@@ -66,13 +64,10 @@ class LocalResourcesViewModel(
     private val dao: DictDao,
     private val builtInNames: List<String> = BUILT_IN_NAMES,
     private val groupNames: suspend () -> Pair<List<String>, List<String>> = { emptyList<String>() to emptyList() },
-    private val frequencyLists: FrequencyLists? = null,
-    /** Language code of the active profile (lists are imported and downloaded for it). */
+    /** Language code of the active profile (files are imported and downloaded for it). */
     private val activeLang: suspend () -> String = { "de" },
-    /** Called with the name of a list just deleted, so a profile that had chosen it can let go of it. */
-    private val onFreqDeleted: suspend (String) -> Unit = {},
-    /** Frequency imports and downloads run here (like dictionary imports) so leaving the screen does not cancel them. */
     private val conjugations: Conjugations? = null,
+    /** Downloads run here (like dictionary imports) so leaving the screen does not cancel them. */
     private val appScope: kotlinx.coroutines.CoroutineScope? = null,
     private val catalog: DictionaryCatalog? = null,
     private val downloader: DictionaryDownloader? = null,
@@ -133,16 +128,6 @@ class LocalResourcesViewModel(
 
     private val _deletePrompt = MutableStateFlow<DictionaryEntity?>(null)
     val deletePrompt: StateFlow<DictionaryEntity?> = _deletePrompt.asStateFlow()
-
-    /** The frequency lists of the active profile's language. */
-    val freqLists: Flow<List<FreqList>> = (frequencyLists?.lists() ?: emptyFlow()).map { l -> val a = activeLang(); l.filter { it.lang == a } }
-
-    private val _freqMessage = MutableStateFlow<String?>(null)
-    /** Result of the last frequency list import, download or delete; null when none to show. */
-    val freqMessage: StateFlow<String?> = _freqMessage.asStateFlow()
-
-    private val _freqBusy = MutableStateFlow(false)
-    val freqBusy: StateFlow<Boolean> = _freqBusy.asStateFlow()
 
     /** The active profile's language and the number of its imported conjugation rules, null for none. */
     val conjugationRules: Flow<Int?> = conjugations?.let { c -> c.version.map { c.rules(activeLang())?.rules?.size } } ?: emptyFlow()
@@ -254,43 +239,14 @@ class LocalResourcesViewModel(
         manager.compactor.vacuum()
     }
 
-    /** Imports [file] as a frequency list named after the file; shows the outcome in [freqMessage]. */
-    suspend fun importFreq(file: PickedFile) = runFreq { fl, lang -> fl.import(file.name.substringBeforeLast('.').ifBlank { file.name }.trim(), lang, file.open) }
-
-    suspend fun downloadFreq() = runFreq { fl, lang -> fl.download(lang) }
-
-    private suspend fun runFreq(job: suspend (FrequencyLists, String) -> Result<Int>) {
-        val fl = frequencyLists ?: return
-        if (!_freqBusy.compareAndSet(false, true)) return
-        _freqMessage.value = null
-        try {
-            val r = job(fl, activeLang())
-            _freqMessage.value = r.fold({ "Imported $it words" }, { it.message ?: "Couldn't read the list" })
-        } finally {
-            _freqBusy.value = false
-        }
-    }
-
-    suspend fun deleteFreq(list: FreqList) {
-        frequencyLists?.delete(list.id)
-        onFreqDeleted(list.name)
-    }
-
-    fun clearFreqMessage() { _freqMessage.value = null }
-
     fun launchConfirm() { viewModelScope.launch { confirm() } }
-    fun launchImportFreq(file: PickedFile) { (appScope ?: viewModelScope).launch { importFreq(file) } }
-    fun launchDownloadFreq() { (appScope ?: viewModelScope).launch { downloadFreq() } }
-    fun launchDeleteFreq(list: FreqList) { viewModelScope.launch { deleteFreq(list) } }
     fun launchConfirmReplace() { viewModelScope.launch { confirmReplace() } }
     fun launchConfirmDelete() { viewModelScope.launch { confirmDelete() } }
 
     class Factory(
         private val manager: ImportManager,
         private val dao: DictDao,
-        private val frequencyLists: FrequencyLists? = null,
         private val activeLang: suspend () -> String = { "de" },
-        private val onFreqDeleted: suspend (String) -> Unit = {},
         private val appScope: kotlinx.coroutines.CoroutineScope? = null,
         private val conjugations: Conjugations? = null,
         private val catalog: DictionaryCatalog? = null,
@@ -299,6 +255,6 @@ class LocalResourcesViewModel(
         private val groupNames: suspend () -> Pair<List<String>, List<String>>,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T = LocalResourcesViewModel(manager, dao, groupNames = groupNames, frequencyLists = frequencyLists, activeLang = activeLang, onFreqDeleted = onFreqDeleted, conjugations = conjugations, appScope = appScope, catalog = catalog, downloader = downloader, translateTo = translateTo) as T
+        override fun <T : ViewModel> create(modelClass: Class<T>): T = LocalResourcesViewModel(manager, dao, groupNames = groupNames, activeLang = activeLang, conjugations = conjugations, appScope = appScope, catalog = catalog, downloader = downloader, translateTo = translateTo) as T
     }
 }

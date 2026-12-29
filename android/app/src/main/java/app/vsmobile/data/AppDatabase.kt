@@ -33,10 +33,10 @@ data class Bookmark(
 )
 
 @Database(
-    entities = [BookState::class, Bookmark::class, NoteEntity::class, BookPrefs::class, DictionaryEntity::class, DictEntryEntity::class, FreqList::class, FreqWord::class,
+    entities = [BookState::class, Bookmark::class, NoteEntity::class, BookPrefs::class, DictionaryEntity::class, DictEntryEntity::class,
         SeenWord::class, SeenCue::class, LookupRow::class, AnkiWord::class, AnkiRefresh::class, Favourite::class,
     ],
-    version = 9,
+    version = 10,
     exportSchema = true,
 )
 @TypeConverters(NoteStatusConverters::class)
@@ -46,7 +46,6 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun noteDao(): NoteDao
     abstract fun bookPrefsDao(): BookPrefsDao
     abstract fun dictDao(): DictDao
-    abstract fun freqDao(): FreqDao
     abstract fun trackingDao(): TrackingDao
     abstract fun favouriteDao(): FavouriteDao
 }
@@ -143,5 +142,13 @@ val MIGRATION_7_8 = object : Migration(7, 8) {
 val MIGRATION_8_9 = object : Migration(8, 9) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE `dictionaries` ADD COLUMN `lang` TEXT")
+    }
+}
+
+/** Frequency lists were removed in 0.16.0. */
+val MIGRATION_9_10 = object : Migration(9, 10) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("DROP TABLE IF EXISTS `freq_words`")
+        db.execSQL("DROP TABLE IF EXISTS `freq_lists`")
     }
 }

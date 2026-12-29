@@ -317,7 +317,7 @@ fun AppNav(container: AppContainer) {
             }
             composable("settings/interface") { InterfaceScreen(container.interfaceSettings, container.miningSettings) }
             composable("settings/general") {
-                GeneralScreen(container.miningSettings, activeProfile, remember { container.frequencyLists.lists() }, onOpenProfiles = { nav.navigate("settings/profiles") })
+                GeneralScreen(container.miningSettings, activeProfile, onOpenProfiles = { nav.navigate("settings/profiles") })
             }
             composable("settings/network") {
                 NetworkScreen(
@@ -374,14 +374,13 @@ fun AppNav(container: AppContainer) {
             composable("settings/local") {
                 val vm: LocalResourcesViewModel = viewModel(
                     factory = LocalResourcesViewModel.Factory(
-                        container.importManager, container.database.dictDao(), container.frequencyLists,
+                        container.importManager, container.database.dictDao(),
                         activeLang = { container.profileStore.active.first().lang },
                         appScope = container.appScope,
                         conjugations = container.conjugations,
                         catalog = container.dictionaryCatalog,
                         downloader = container.dictionaryDownloader,
                         translateTo = { container.profileStore.active.first().translateTo },
-                        onFreqDeleted = { name -> if (container.miningSettings.prefs.first().freqList == name) container.miningSettings.setFreqList(null) },
                     ) {
                         container.miningSettings.prefs.first().let { it.group1 to it.group2 }
                     },

@@ -85,7 +85,7 @@ The app doesn't make transcripts. Any speech-to-text tool that writes `.srt` fil
 - Import StarDict, MDict (`.mdx`), Lingvo DSL, Yomitan, JSON and CSV files
 - Download free dictionaries from Wiktionary and FreeDict inside the app
 - Two dictionary groups, so a card can hold, say, a definition and a translation
-- Word frequency, and pronunciations from Wiktionary or Forvo (Forvo needs your own API key)
+- Pronunciations from Wiktionary or Forvo (Forvo needs your own API key)
 
 **Anki**
 - Talks to AnkiDroid directly, or to AnkiConnect on a phone or computer
@@ -112,7 +112,7 @@ There is no account, no advertising and no tracking. Your books stay on your pho
 
 - online definitions and pronunciations: Wiktionary, and Google Translate, your own Lingva server or Forvo if you turn them on
 - missing covers (Open Library and Apple's iTunes search)
-- dictionaries and frequency lists you choose to download
+- dictionaries you choose to download
 - Hardcover and the listening-goal webhook, if you set them up
 
 ## Build it yourself

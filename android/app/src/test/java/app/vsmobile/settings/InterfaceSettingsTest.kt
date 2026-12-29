@@ -29,7 +29,7 @@ class InterfaceSettingsTest {
 
     @Test fun defaultsMatchSpec() = runTest {
         assertEquals(
-            InterfacePrefs(ThemeMode.AUTO, false, Accent.DEFAULT, 1.0f, FreqDisplay.STARS),
+            InterfacePrefs(ThemeMode.AUTO, false, Accent.DEFAULT, 1.0f),
             settings.prefs.first(),
         )
     }
@@ -45,19 +45,16 @@ class InterfaceSettingsTest {
         settings.setTheme(ThemeMode.DARK)
         settings.setDynamicColor(false)
         settings.setAccent(Accent.TEAL)
-        settings.setFreqDisplay(FreqDisplay.RANK)
-        assertEquals(InterfacePrefs(ThemeMode.DARK, false, Accent.TEAL, 1.0f, FreqDisplay.RANK), settings.prefs.first())
+        assertEquals(InterfacePrefs(ThemeMode.DARK, false, Accent.TEAL, 1.0f), settings.prefs.first())
     }
 
     @Test fun unknownEnumNameReadsAsDefault() = runTest {
         ds.edit {
             it[stringPreferencesKey("ui_theme")] = "SEPIA"
             it[stringPreferencesKey("ui_accent")] = "PINK"
-            it[stringPreferencesKey("ui_freq_display")] = "???"
         }
         val p = settings.prefs.first()
         assertEquals(ThemeMode.AUTO, p.theme)
         assertEquals(Accent.DEFAULT, p.accent)
-        assertEquals(FreqDisplay.STARS, p.freqDisplay)
     }
 }

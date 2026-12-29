@@ -13,8 +13,8 @@ import app.vsmobile.data.MIGRATION_5_6
 import app.vsmobile.data.MIGRATION_6_7
 import app.vsmobile.data.MIGRATION_7_8
 import app.vsmobile.data.MIGRATION_8_9
-import app.vsmobile.freq.FrequencyLists
-import app.vsmobile.freq.HttpUrlStream
+import app.vsmobile.data.MIGRATION_9_10
+import app.vsmobile.dict.HttpUrlStream
 import app.vsmobile.pron.ForvoSource
 import app.vsmobile.pron.Pronunciation
 import app.vsmobile.pron.PronunciationLookup
@@ -135,7 +135,7 @@ class AppContainer(context: Context) {
     val httpGet = HttpUrlGet()
     val libraryRepository = LibraryRepository(appContext, playerSettings, ready::await, LibraryCache(File(appContext.filesDir, "library-cache"), legacy = File(appContext.filesDir, "library-cache.json")))
     val database = Room.databaseBuilder(appContext, AppDatabase::class.java, "vsmobile.db")
-        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
         .build()
     val dictionaryRegistry = DictionaryRegistry(
         listOf(WiktionarySource(httpGet), LingvaSource(httpGet, miningSettings::lingvaUrlNow, BuildConfig.GOOGLE_TRANSLATE_URL)),
@@ -145,7 +145,6 @@ class AppContainer(context: Context) {
     private val httpStream = HttpUrlStream()
     val dictionaryCatalog by lazy { app.vsmobile.dict.download.DictionaryCatalog(httpStream) }
     val dictionaryDownloader by lazy { app.vsmobile.dict.download.DictionaryDownloader(httpStream, File(appContext.cacheDir, "dict-downloads")) }
-    val frequencyLists = FrequencyLists(database, httpStream)
     val pronunciationLookup = PronunciationLookup(
         listOf(ForvoSource(miningSettings::forvoKeyNow, miningSettings::forvoFormatNow, httpGet), WiktionaryAudioSource(httpGet)),
     )
