@@ -37,6 +37,16 @@ internal fun lingvaTestMessage(r: LookupResult): String = when (r) {
     is LookupResult.NotInstalled -> "Not installed"
 }
 
+/**
+ * Where a word looked up in Google Translate goes, for the Sources screen. [direct]: this build may ask Google itself
+ * (the Google Play build may not).
+ */
+internal fun googleTranslateNote(direct: Boolean, lingvaUrl: String): String = when {
+    lingvaUrl.isNotBlank() -> "Sends the words you look up to your Lingva server."
+    direct -> "Sends the words you look up to Google, through an address Google doesn't officially offer to apps. It may stop working."
+    else -> "Needs a Lingva server, which passes the words you look up on to Google. Add its address in Settings → Network."
+}
+
 @Composable
 fun NetworkScreen(
     miningSettings: MiningSettings,
@@ -44,6 +54,8 @@ fun NetworkScreen(
     /** Looks "Haus" up on the Lingva server at the given URL. */
     testLingva: suspend (url: String, lang: LookupLang) -> LookupResult,
     modifier: Modifier = Modifier,
+    /** This build may ask Google Translate itself; the Google Play build may not. */
+    googleDirect: Boolean = true,
 ) {
     val mining by miningSettings.prefs.collectAsStateWithLifecycle(initialValue = MiningPrefs())
     val scope = rememberCoroutineScope()
@@ -53,7 +65,7 @@ fun NetworkScreen(
 
     Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Lingva URL", style = MaterialTheme.typography.titleMedium)
-        OutlinedTextField(value = url, onValueChange = { url = it; result = null }, singleLine = true, placeholder = { Text("Empty: Google directly") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = url, onValueChange = { url = it; result = null }, singleLine = true, placeholder = { Text(if (googleDirect) "Empty: Google directly" else "https://…") }, modifier = Modifier.fillMaxWidth())
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Button(onClick = { scope.launch { miningSettings.setLingvaUrl(url) } }, enabled = url.trim().trimEnd('/') != mining.lingvaUrl) { Text("Save") }
             OutlinedButton(
@@ -72,7 +84,8 @@ fun NetworkScreen(
             result?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
         }
         Text(
-            "Optional. Leave it empty to ask Google Translate directly. Fill in your own Lingva server (for example a self-hosted one) to keep Google from seeing your lookups; no public Lingva server works at the moment.",
+            if (googleDirect) "Only used if you add Google Translate in Settings → Sources. Leave it empty to ask Google directly, or fill in your own Lingva server (for example a self-hosted one) so Google doesn't see your phone. No public Lingva server works at the moment."
+            else "Google Translate (Settings → Sources) needs a Lingva server, for example one you host yourself. No public Lingva server works at the moment. For translations without one, download a dictionary in Settings → Manage local resources.",
             style = MaterialTheme.typography.bodySmall,
         )
     }

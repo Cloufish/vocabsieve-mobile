@@ -14,6 +14,7 @@ enum class SettingsPage(val title: String) {
     MISC("Misc"),
     PLAYER("Player"),
     LOCAL_RESOURCES("Manage local resources"),
+    ABOUT("About"),
 }
 
 /** One setting: its label as the screen shows it, and extra words people may search for. */
@@ -78,6 +79,9 @@ val SETTINGS_INDEX: List<SettingsEntry> = listOf(
     e("Dictionaries", SettingsPage.LOCAL_RESOURCES, "import delete dictionary"),
     e("Frequency lists", SettingsPage.LOCAL_RESOURCES, "import frequency"),
     e("Conjugations", SettingsPage.LOCAL_RESOURCES, "conjugations.json migaku import"),
+    e("Privacy policy", SettingsPage.ABOUT, "data sent online tracking"),
+    e("Data and fonts", SettingsPage.ABOUT, "licence license credits attribution"),
+    e("Version", SettingsPage.ABOUT, "about source code github"),
 )
 
 /** Entries whose label, page or keywords contain every word of [query], ignoring case; labels that start with it first. */

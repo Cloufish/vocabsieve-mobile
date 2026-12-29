@@ -24,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import app.vsmobile.dict.LingvaSource
 import app.vsmobile.lang.LemmaPolicy
 import app.vsmobile.pron.PRON_SOURCE_NAMES
 import app.vsmobile.settings.MiningPrefs
@@ -59,6 +60,8 @@ fun SourcesScreen(
     modifier: Modifier = Modifier,
     /** The profile whose groups are shown (the active one); null shows no profile line. */
     profileName: String? = null,
+    /** This build may ask Google Translate itself; the Google Play build may not. */
+    googleDirect: Boolean = true,
 ) {
     val loadedPrefs by settings.prefs.collectAsStateWithLifecycle(initialValue = null)
     val loadedInstalled by installed.collectAsStateWithLifecycle(initialValue = null)
@@ -120,6 +123,10 @@ fun SourcesScreen(
         available.forEach { name ->
             Column {
                 Text(name)
+                if (name == LingvaSource.NAME) Text(
+                    googleTranslateNote(googleDirect, prefs.lingvaUrl),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 Row {
                     TextButton(onClick = { edit { a, b -> (if (name in a || name in b) a else a + name) to b } }, modifier = Modifier.testTag("avail-add1-$name")) { Text("Add to Group 1") }
                     TextButton(onClick = { edit { a, b -> a to (if (name in a || name in b) b else b + name) } }, modifier = Modifier.testTag("avail-add2-$name")) { Text("Add to Group 2") }

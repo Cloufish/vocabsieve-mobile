@@ -7,6 +7,7 @@ import org.junit.Test
 
 class LingvaSourceTest {
     private val base = "https://lingva.lunar.icu"
+    private val google = "https://translate.googleapis.com/translate_a/single"
 
     @Test fun translationIsFound() = runBlocking {
         val r = LingvaSource(FakeHttp { HttpResponse(200, """{"translation":"to run"}""") }, { base }).lookup("laufen", LookupLang("de", "en"))
@@ -49,9 +50,17 @@ class LingvaSourceTest {
         )
     }
 
+    /** The Google Play build has no address of Google's. */
+    @Test fun withoutALingvaServerThePlayBuildAsksNobody() = runBlocking {
+        val http = FakeHttp { HttpResponse(200, "") }
+        val r = LingvaSource(http, { " " }, googleUrl = "").lookup("Haus", LookupLang("de", "en"))
+        assertEquals(LookupResult.Unavailable("Google Translate", "add a Lingva server in Settings → Network"), r)
+        assertTrue(http.urls.isEmpty())
+    }
+
     @Test fun withoutALingvaServerGoogleIsAskedDirectly() = runBlocking {
         val http = FakeHttp { HttpResponse(200, """[[["Crew members","Crewmitglieder",null,null,3]],null,"de"]""") }
-        val r = LingvaSource(http, { "" }).lookup("Crewmitglieder", LookupLang("de", "en"))
+        val r = LingvaSource(http, { "" }, google).lookup("Crewmitglieder", LookupLang("de", "en"))
         assertEquals(LookupResult.Found("Google Translate", listOf(Definition("Crewmitglieder", "Crew members"))), r)
         assertEquals("https://translate.googleapis.com/translate_a/single?client=gtx&dt=t&sl=de&tl=en&q=Crewmitglieder", http.urls.single())
     }
@@ -59,7 +68,7 @@ class LingvaSourceTest {
     @Test fun googleSentencesAreJoinedAndOddAnswersAreUnavailable() = runBlocking {
         assertEquals("One. Two.", LingvaSource.parseGoogle("""[[["One. ","Eins. "],["Two.","Zwei."]]]"""))
         assertEquals(null, LingvaSource.parseGoogle("<html>"))
-        val r = LingvaSource(FakeHttp { HttpResponse(429, "") }, { "" }).lookup("x", LookupLang("de", "en"))
+        val r = LingvaSource(FakeHttp { HttpResponse(429, "") }, { "" }, google).lookup("x", LookupLang("de", "en"))
         assertEquals(LookupResult.Unavailable("Google Translate", "HTTP 429"), r)
     }
 }

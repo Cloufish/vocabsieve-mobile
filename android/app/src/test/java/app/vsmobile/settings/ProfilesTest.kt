@@ -137,6 +137,38 @@ class ProfilesTest {
         assertEquals("Changed after migration", anki.prefs.first().deck)
     }
 
+    @Test fun aNewInstallAsksGoogleTranslateNothing() = runTest {
+        store.migrateIfNeeded()
+        val m = mining.prefs.first()
+        assertEquals(emptyList<String>(), m.group2)
+        assertFalse(m.group2Enabled)
+    }
+
+    /** It used to be on without being stored, so an update must not switch it off. */
+    @Test fun anInstallThatHadGoogleTranslateByDefaultKeepsIt() = runTest {
+        ds.edit {
+            it[stringPreferencesKey("profiles_json")] = """[{"id":"1","name":"German","lang":"de"},{"id":"2","name":"French","lang":"fr"},{"id":"3","name":"Off","lang":"es"}]"""
+            it[stringPreferencesKey("p_2_mining_group2")] = "My Dict"
+            it[stringPreferencesKey("p_3_mining_group2")] = ""
+            it[booleanPreferencesKey("p_3_mining_group2_enabled")] = false
+        }
+        store.migrateIfNeeded()
+        mining.prefs.first().let { assertEquals(listOf("Google Translate"), it.group2); assertTrue(it.group2Enabled) }
+        store.switchTo("2")
+        mining.prefs.first().let { assertEquals(listOf("My Dict"), it.group2); assertTrue(it.group2Enabled) }
+        store.switchTo("3")
+        mining.prefs.first().let { assertEquals(emptyList<String>(), it.group2); assertFalse(it.group2Enabled) }
+    }
+
+    @Test fun afterAResetGoogleTranslateStaysOff() = runTest {
+        ds.edit { it[stringPreferencesKey("profiles_json")] = """[{"id":"1","name":"German","lang":"de"}]""" }
+        store.migrateIfNeeded()
+        resetSettings(ds)
+        store.migrateIfNeeded() // the next launch
+        assertEquals(emptyList<String>(), mining.prefs.first().group2)
+        assertFalse(mining.prefs.first().group2Enabled)
+    }
+
     @Test fun newProfileGetsTheNewProfileDefaults() = runTest {
         seedLegacy()
         store.migrateIfNeeded()
@@ -148,8 +180,8 @@ class ProfilesTest {
         val a = anki.prefs.first()
         val m = mining.prefs.first()
         assertEquals(listOf("Wiktionary (English)"), m.group1)
-        assertEquals(listOf("Google Translate"), m.group2)
-        assertTrue(m.group2Enabled)
+        assertEquals(emptyList<String>(), m.group2) // Google Translate is the user's choice
+        assertFalse(m.group2Enabled)
         assertEquals("https://en.wiktionary.org/wiki/@@@@#French", m.webLookupPattern)
         assertEquals("", a.deck)
         assertEquals("vocabsieve", a.tags)

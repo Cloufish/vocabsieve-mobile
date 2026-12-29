@@ -79,7 +79,7 @@ class MiningSheetTest {
     }
 
     @Test fun definition2PanelShowsWhenGroup2IsEnabled() {
-        show()
+        show(initial = MiningUiState(prefs = MiningPrefs(group2Enabled = true)))
         rule.onNodeWithText("Definition 2").assertExists()
     }
 
@@ -145,7 +145,7 @@ class MiningSheetTest {
             MiningPopupContent(
                 MiningUiState(
                     sentence = "Er lief.", word = "laufen", group1 = found, group1Loading = false, group2Loading = false,
-                    group2 = listOf(app.vsmobile.dict.LookupResult.Unavailable("Google Translate", "HTTP 429")),
+                    group2 = listOf(app.vsmobile.dict.LookupResult.Unavailable("Google Translate", "HTTP 429")), prefs = MiningPrefs(group2Enabled = true),
                 ),
                 request(), MiningActions(), onExpand = {},
             )
@@ -270,7 +270,7 @@ class MiningSheetBlankWordTest {
         val book = Book("b", "Testbuch", emptyList(), null)
         val request = MiningRequest(book, 0, "", 0, 1000, "", emptyList(), false)
         rule.setContent {
-            MiningSheetContent(MiningUiState(word = "", group1Loading = false, group2Loading = false), request, MiningActions())
+            MiningSheetContent(MiningUiState(word = "", group1Loading = false, group2Loading = false, prefs = MiningPrefs(group2Enabled = true)), request, MiningActions())
         }
         rule.onAllNodesWithText("Type a word to look it up").assertCountEquals(2)
         rule.onAllNodesWithText("No dictionary configured").assertCountEquals(0)

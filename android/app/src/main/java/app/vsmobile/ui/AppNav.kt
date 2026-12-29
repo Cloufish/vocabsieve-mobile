@@ -69,6 +69,7 @@ import app.vsmobile.ui.settings.AnkiSettingsScreen
 import app.vsmobile.ui.settings.GeneralScreen
 import app.vsmobile.ui.settings.InterfaceScreen
 import app.vsmobile.ui.settings.MiscScreen
+import app.vsmobile.ui.settings.AboutScreen
 import app.vsmobile.ui.settings.NetworkScreen
 import app.vsmobile.ui.settings.PlayerSettingsScreen
 import app.vsmobile.ui.settings.BUILT_IN_NAMES
@@ -83,6 +84,7 @@ import app.vsmobile.ui.settings.SettingsHome
 import app.vsmobile.ui.profiles.ProfileEditDialog
 import app.vsmobile.ui.profiles.ProfileSwitcher
 import app.vsmobile.ui.profiles.ProfilesScreen
+import app.vsmobile.BuildConfig
 import app.vsmobile.dict.LingvaSource
 import app.vsmobile.dict.local.dictionaryNamesFor
 import app.vsmobile.settings.Profile
@@ -200,6 +202,7 @@ fun AppNav(container: AppContainer) {
                             "settings/processing" -> "Processing"
                             "settings/local" -> "Local resources"
                             "settings/hardcover" -> "Hardcover"
+                            "settings/about" -> "About"
                             "settings/profiles" -> "Profiles"
                             "status" -> "Anki status"
                             "cards" -> "Cards added"
@@ -309,6 +312,7 @@ fun AppNav(container: AppContainer) {
                     onOpenProcessing = { nav.navigate("settings/processing") },
                     onOpenLocalResources = { nav.navigate("settings/local") },
                     onOpenHardcover = { nav.navigate("settings/hardcover") },
+                    onOpenAbout = { nav.navigate("settings/about") },
                 )
             }
             composable("settings/interface") { InterfaceScreen(container.interfaceSettings, container.miningSettings) }
@@ -318,7 +322,8 @@ fun AppNav(container: AppContainer) {
             composable("settings/network") {
                 NetworkScreen(
                     container.miningSettings, activeProfile,
-                    testLingva = { url, lang -> LingvaSource(container.httpGet) { url }.lookup("Haus", lang) },
+                    testLingva = { url, lang -> LingvaSource(container.httpGet, { url }, BuildConfig.GOOGLE_TRANSLATE_URL).lookup("Haus", lang) },
+                    googleDirect = BuildConfig.GOOGLE_TRANSLATE_URL.isNotEmpty(),
                 )
             }
             composable("settings/tracking") {
@@ -338,7 +343,7 @@ fun AppNav(container: AppContainer) {
             }
             composable("settings/sources") {
                 val names = remember { combine(container.dictionaryRegistry.installed, container.profileStore.active) { l, p -> dictionaryNamesFor(l, p?.lang) } }
-                SourcesScreen(container.miningSettings, names, BUILT_IN_NAMES, profileName = activeProfile?.name)
+                SourcesScreen(container.miningSettings, names, BUILT_IN_NAMES, profileName = activeProfile?.name, googleDirect = BuildConfig.GOOGLE_TRANSLATE_URL.isNotEmpty())
             }
             composable("settings/processing") {
                 val names = remember { combine(container.dictionaryRegistry.installed, container.profileStore.active) { l, p -> dictionaryNamesFor(l, p?.lang) } }
@@ -360,6 +365,11 @@ fun AppNav(container: AppContainer) {
             }
             composable("settings/hardcover") {
                 app.vsmobile.ui.settings.HardcoverScreen(container.hardcoverSettings, check = container.hardcover::username)
+            }
+            composable("settings/about") {
+                val context = LocalContext.current
+                val notices = remember { context.assets.open("LICENSES-data.txt").bufferedReader().use { it.readText() } }
+                AboutScreen(BuildConfig.VERSION_NAME, notices, onOpen = { app.vsmobile.ui.hardcover.openUrl(context, it) })
             }
             composable("settings/local") {
                 val vm: LocalResourcesViewModel = viewModel(

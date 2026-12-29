@@ -11,6 +11,10 @@ val signingDir = rootDir.resolve(providers.gradleProperty("vsmobile.signingDir")
 val signingProps = signingDir.resolve("signing.properties").takeIf { it.isFile }
     ?.let { file -> Properties().apply { file.inputStream().use(::load) } }
 
+// -Pvsmobile.play=true builds for Google Play. Play forbids using a service against its terms, so that build leaves out
+// the unofficial address Google Translate is otherwise asked at; its users need a Lingva server or a dictionary.
+val forPlay = providers.gradleProperty("vsmobile.play").orNull == "true"
+
 android {
     namespace = "app.vsmobile"
     compileSdk = 36
@@ -19,8 +23,10 @@ android {
         applicationId = "app.vsmobile"
         minSdk = 29
         targetSdk = 36
-        versionCode = 64
-        versionName = "0.15.3"
+        versionCode = 65
+        versionName = "0.16.0"
+        val googleTranslateUrl = if (forPlay) "" else "https://translate.googleapis.com/translate_a/single"
+        buildConfigField("String", "GOOGLE_TRANSLATE_URL", "\"$googleTranslateUrl\"")
     }
 
     signingConfigs {
@@ -36,7 +42,7 @@ android {
 
     buildTypes {
         release {
-            // Personal sideloaded build. tools/sign-release.sh makes the file to install.
+            // tools/sign-release.sh makes the APK to install; tools/build-play-bundle.sh the bundle for Google Play.
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
@@ -51,6 +57,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     testOptions {

@@ -35,6 +35,7 @@ fun SettingsHome(
     onOpenProcessing: () -> Unit,
     onOpenLocalResources: () -> Unit,
     onOpenHardcover: () -> Unit = {},
+    onOpenAbout: () -> Unit = {},
     modifier: Modifier = Modifier,
     /** The active profile's name, shown under "Profiles". */
     activeProfile: String? = null,
@@ -53,6 +54,7 @@ fun SettingsHome(
             SettingsPage.PLAYER -> onOpenPlayer()
             SettingsPage.LOCAL_RESOURCES -> onOpenLocalResources()
             SettingsPage.HARDCOVER -> onOpenHardcover()
+            SettingsPage.ABOUT -> onOpenAbout()
         }
     }
     var query by rememberSaveable { mutableStateOf("") }

@@ -72,7 +72,7 @@ class MiningViewModelTest {
     private var slowSources = emptySet<String>()
     private val deletedWords = mutableListOf<String>()
     private var deleteResult: Result<Int> = Result.success(1)
-    private var miningPrefs = MiningPrefs()
+    private var miningPrefs = TRANSLATING.copy()
     private var processingCfg = MiningProcessing()
     private var headword: String? = "laufen"
     private val overrides = HashMap<String, String?>()
@@ -181,7 +181,7 @@ class MiningViewModelTest {
     }
 
     @Test fun frequencyRankFollowsTheWordField() = runTest {
-        miningPrefs = MiningPrefs(freqList = "L", lemmatizeFreq = false)
+        miningPrefs = TRANSLATING.copy(freqList = "L", lemmatizeFreq = false)
         freqRanks = mapOf("laufen" to 1200, "gehen" to 90000)
         val vm = vm()
         advanceUntilIdle()
@@ -204,7 +204,7 @@ class MiningViewModelTest {
     }
 
     @Test fun aFailingRankQueryHidesTheRank() = runTest {
-        miningPrefs = MiningPrefs(freqList = "L")
+        miningPrefs = TRANSLATING.copy(freqList = "L")
         freqRanks = mapOf("laufen" to 5)
         val vm = vm()
         advanceUntilIdle()
@@ -303,7 +303,7 @@ class MiningViewModelTest {
     }
 
     @Test fun anEmptyGroup1FallsBackToWiktionary() = runTest {
-        miningPrefs = MiningPrefs(group1 = emptyList())
+        miningPrefs = TRANSLATING.copy(group1 = emptyList())
         val vm = vm()
         advanceUntilIdle()
         assertEquals(GROUP1_FALLBACK_NOTICE, vm.state.value.group1Notice)
@@ -602,7 +602,7 @@ class MiningViewModelTest {
     }
 
     @Test fun enabledSourcesAreQueriedWithTheWordAndPolicyAndTheFirstResultIsSelected() = runTest {
-        miningPrefs = MiningPrefs(pronSources = listOf("Forvo"), pronPolicy = LemmaPolicy.ORIGINAL_FIRST)
+        miningPrefs = TRANSLATING.copy(pronSources = listOf("Forvo"), pronPolicy = LemmaPolicy.ORIGINAL_FIRST)
         pronResult = { found("a", "b") }
         val vm = vm()
         advanceUntilIdle()
@@ -618,7 +618,7 @@ class MiningViewModelTest {
     }
 
     @Test fun tappingAChipSelectsAndPlaysItAndNoneClearsTheSelection() = runTest {
-        miningPrefs = MiningPrefs(pronSources = listOf("Forvo"))
+        miningPrefs = TRANSLATING.copy(pronSources = listOf("Forvo"))
         pronResult = { found("a", "b") }
         val vm = vm()
         advanceUntilIdle()
@@ -631,7 +631,7 @@ class MiningViewModelTest {
     }
 
     @Test fun aFailingLookupStaysInTheRowAndAddNoteStillWorks() = runTest {
-        miningPrefs = MiningPrefs(pronSources = listOf("Forvo"))
+        miningPrefs = TRANSLATING.copy(pronSources = listOf("Forvo"))
         pronResult = { throw java.io.IOException("offline") }
         val vm = vm()
         advanceUntilIdle()
@@ -644,7 +644,7 @@ class MiningViewModelTest {
     }
 
     @Test fun addNoteDownloadsTheSelectedPronunciationIntoTheDraft() = runTest {
-        miningPrefs = MiningPrefs(pronSources = listOf("Forvo"))
+        miningPrefs = TRANSLATING.copy(pronSources = listOf("Forvo"))
         pronResult = { found("a", "b") }
         val file = tmp.newFile("pron.ogg")
         val asked = mutableListOf<String>()
@@ -659,7 +659,7 @@ class MiningViewModelTest {
     }
 
     @Test fun flagsAnUnmappedPronunciationFieldOnlyWhenSourcesAreEnabled() = runTest {
-        miningPrefs = MiningPrefs(pronSources = listOf("Forvo"))
+        miningPrefs = TRANSLATING.copy(pronSources = listOf("Forvo"))
         ankiPrefsValue = AnkiPrefs()
         val unmapped = vm()
         advanceUntilIdle()
@@ -672,7 +672,7 @@ class MiningViewModelTest {
 
     @Test fun anUnmappedPronunciationFieldDownloadsNothing() = runTest {
         ankiPrefsValue = AnkiPrefs()
-        miningPrefs = MiningPrefs(pronSources = listOf("Forvo"))
+        miningPrefs = TRANSLATING.copy(pronSources = listOf("Forvo"))
         pronResult = { found("a") }
         pronDownload = { error("must not download") }
         val vm = vm()
@@ -683,7 +683,7 @@ class MiningViewModelTest {
     }
 
     @Test fun aWordChangeClearsTheRowAndAddBeforeTheNewLookupAttachesNothing() = runTest {
-        miningPrefs = MiningPrefs(pronSources = listOf("Forvo"))
+        miningPrefs = TRANSLATING.copy(pronSources = listOf("Forvo"))
         pronResult = { found("a") }
         var downloads = 0
         pronDownload = { downloads++; tmp.newFile() }
@@ -704,7 +704,7 @@ class MiningViewModelTest {
     }
 
     @Test fun aRecordingForAnotherWordIsNeverAttached() = runTest {
-        miningPrefs = MiningPrefs(pronSources = listOf("Forvo"))
+        miningPrefs = TRANSLATING.copy(pronSources = listOf("Forvo"))
         pronResult = { found("a") }
         pronDownload = { error("must not download") }
         val vm = vm()
@@ -718,7 +718,7 @@ class MiningViewModelTest {
     }
 
     @Test fun aFailedPreviewIsShownInTheRow() = runTest {
-        miningPrefs = MiningPrefs(pronSources = listOf("Forvo"))
+        miningPrefs = TRANSLATING.copy(pronSources = listOf("Forvo"))
         pronResult = { found("a") }
         val vm = vm()
         advanceUntilIdle()
@@ -729,7 +729,7 @@ class MiningViewModelTest {
     }
 
     @Test fun noneSelectedDownloadsNothing() = runTest {
-        miningPrefs = MiningPrefs(pronSources = listOf("Forvo"))
+        miningPrefs = TRANSLATING.copy(pronSources = listOf("Forvo"))
         pronResult = { found("a") }
         pronDownload = { error("must not download") }
         val vm = vm()
@@ -741,7 +741,7 @@ class MiningViewModelTest {
     }
 
     @Test fun aDownloadFailureAddsTheNoteWithoutItAndSaysWhy() = runTest {
-        miningPrefs = MiningPrefs(pronSources = listOf("Forvo"))
+        miningPrefs = TRANSLATING.copy(pronSources = listOf("Forvo"))
         pronResult = { found("a") }
         pronDownload = { throw java.io.IOException("HTTP 403") }
         val vm = vm()
@@ -872,7 +872,7 @@ class MiningViewModelFixesTest {
     private fun vm(req: MiningRequest = request) = MiningViewModel(
         req,
         MiningDeps(
-            miningPrefs = { MiningPrefs() },
+            miningPrefs = { TRANSLATING },
             profile = { testProfile() },
             ankiPrefs = { ankiPrefsValue },
             plainLemma = { _, w -> if (w == "kommt") "kommen" else null },
@@ -947,3 +947,6 @@ class MiningViewModelFixesTest {
         assertEquals(1, enqueued.size)
     }
 }
+
+/** The defaults with Google Translate in group 2, as a user who added it has them. */
+private val TRANSLATING = MiningPrefs(group2 = listOf("Google Translate"), group2Enabled = true)

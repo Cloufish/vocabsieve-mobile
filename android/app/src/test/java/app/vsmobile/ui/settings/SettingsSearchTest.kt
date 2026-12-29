@@ -29,6 +29,10 @@ class SettingsIndexTest {
         assertEquals("Pronunciation sources", searchSettings("pronunciation").first().label)
     }
 
+    @Test fun thePrivacyPolicyIsFound() {
+        assertEquals(SettingsPage.ABOUT, searchSettings("privacy").single().page)
+    }
+
     @Test fun blankOrUnknownQueriesFindNothing() {
         assertTrue(searchSettings("   ").isEmpty())
         assertTrue(searchSettings("zzzz").isEmpty())

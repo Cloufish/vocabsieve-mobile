@@ -28,7 +28,8 @@ class MiningSettingsTest {
         val p = settings.prefs.first()
         assertEquals(MiningPrefs(), p)
         assertEquals(listOf("duden", "Vicon_Ger_to_Eng_Dictionary", "Duden German Dictionary", "German - English"), p.group1)
-        assertEquals(listOf("Google Translate"), p.group2)
+        assertEquals(emptyList<String>(), p.group2)
+        assertEquals(false, p.group2Enabled)
         assertEquals(LemmaPolicy.LEMMA_FIRST, p.lemmaPolicy)
         assertEquals(100, p.clipPaddingMs)
     }
@@ -85,6 +86,15 @@ class MiningSettingsTest {
         assertEquals(listOf("C", "A"), p.group2)
     }
 
+    @Test fun theFirstSourceInGroup2SwitchesTheGroupOn() = runTest {
+        assertEquals(false, settings.prefs.first().group2Enabled)
+        settings.updateGroups { g1, g2 -> g1 to (g2 + "Google Translate") }
+        assertEquals(true, settings.prefs.first().group2Enabled)
+        settings.setGroup2Enabled(false)
+        settings.updateGroups { g1, g2 -> g1 to (g2 + "C") }
+        assertEquals(false, settings.prefs.first().group2Enabled) // the user switched it off
+    }
+
     @Test fun roundTripsInProfileMode() = runTest {
         settings.setLingvaUrl("https://de.example")
         profiles.migrateIfNeeded()
@@ -94,7 +104,7 @@ class MiningSettingsTest {
         assertEquals("", settings.prefs.first().lingvaUrl)
         settings.setClipPaddingMs(300)
         settings.updateGroups { g1, g2 -> g2 to g1 }
-        assertEquals(listOf("Google Translate"), settings.prefs.first().group1)
+        assertEquals(listOf("Wiktionary (English)"), settings.prefs.first().group2)
         profiles.switchTo("1")
         val p = settings.prefs.first()
         assertEquals(100, p.clipPaddingMs)

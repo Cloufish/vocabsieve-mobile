@@ -37,6 +37,10 @@ private val activeKey = stringPreferencesKey("active_profile")
 /** The next id [ProfileStore.create] hands out; it only grows, so a deleted profile's id is never reused. */
 private val nextIdKey = intPreferencesKey("next_profile_id")
 
+/** Set once [ProfileStore] has written down which profiles use Google Translate; see `keepGoogleTranslate`. */
+internal const val GOOGLE_TRANSLATE_KEPT_KEY = "google_translate_kept"
+private val googleTranslateKeptKey = booleanPreferencesKey(GOOGLE_TRANSLATE_KEPT_KEY)
+
 /** The storage name of per-profile setting [name] for profile [id]; the plain name in legacy mode (`id == null`). */
 internal fun profileKey(id: String?, name: String): String = if (id == null) name else "p_${id}_$name"
 
@@ -174,6 +178,27 @@ class ProfileStore(private val dataStore: DataStore<Preferences>) {
      * so every profile operation sees a migrated store.
      */
     private fun migrateIn(p: MutablePreferences): List<Profile> {
+        val used = p.asMap().keys.any { it == profilesKey || isPerProfileKey(it.name) }
+        return migrateProfiles(p).also { keepGoogleTranslate(p, it, used) }
+    }
+
+    /**
+     * Until 0.15.3 Google Translate was in group 2 unless the user took it out, without that being stored. Now it is only
+     * there when the user adds it, so an install that was [used] before gets the old default written down, once.
+     */
+    private fun keepGoogleTranslate(p: MutablePreferences, profiles: List<Profile>, used: Boolean) {
+        if (p[googleTranslateKeptKey] == true) return
+        p[googleTranslateKeptKey] = true
+        if (!used) return
+        for (profile in profiles) {
+            val group2 = stringPreferencesKey(profileKey(profile.id, "mining_group2"))
+            val enabled = booleanPreferencesKey(profileKey(profile.id, "mining_group2_enabled"))
+            if (p[group2] == null) p[group2] = LingvaSource.NAME
+            if (p[enabled] == null) p[enabled] = true
+        }
+    }
+
+    private fun migrateProfiles(p: MutablePreferences): List<Profile> {
         // Only an absent list means "not migrated": re-copying the old keys later would overwrite p_1_ values.
         if (p[profilesKey] != null) {
             val list = profilesIn(p)
@@ -221,8 +246,8 @@ internal fun writeNewProfileDefaults(p: MutablePreferences, id: String, lang: St
     s("anki_field_image", fields.image)
     s("anki_field_sentence_audio", fields.sentenceAudio)
     s("mining_group1", WiktionarySource.NAME)
-    s("mining_group2", LingvaSource.NAME)
-    p[booleanPreferencesKey(profileKey(id, "mining_group2_enabled"))] = true
+    s("mining_group2", "")
+    p[booleanPreferencesKey(profileKey(id, "mining_group2_enabled"))] = false
     s("mining_web_lookup_pattern", defaultWebPattern(lang))
     s("library_roots", "")
 }

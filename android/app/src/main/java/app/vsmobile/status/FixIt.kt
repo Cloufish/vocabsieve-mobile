@@ -31,9 +31,12 @@ class FixIt(private val context: Context) {
         return launch(intent)
     }
 
+    /**
+     * Opens Android's list of battery-optimised apps, where the user picks this one; without such a list, the app's own
+     * page. Google Play doesn't allow asking for the exemption directly.
+     */
     fun batteryOptimisationForSelf() {
-        val direct = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))
-        if (!launch(direct)) launch(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+        if (!launch(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))) appDetails(context.packageName)
     }
 
     fun appDetails(pkg: String): Boolean {

@@ -10,6 +10,10 @@
 </p>
 
 <p align="center">
+  Inspired by <a href="https://github.com/FreeLanguageTools/vocabsieve">VocabSieve</a>, the desktop sentence mining tool by FreeLanguageTools.
+</p>
+
+<p align="center">
   <a href="https://github.com/Cloufish/vocabsieve-mobile/releases/latest"><img src="https://img.shields.io/github/v/release/Cloufish/vocabsieve-mobile?label=download&color=1F4E5F" alt="Latest release"></a>
   <a href="https://github.com/Cloufish/vocabsieve-mobile/actions/workflows/ci.yml"><img src="https://github.com/Cloufish/vocabsieve-mobile/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
   <img src="https://img.shields.io/badge/Android-10%2B-1F4E5F" alt="Android 10 or later">
@@ -42,7 +46,7 @@ You need Android 10 or later, [AnkiDroid](https://play.google.com/store/apps/det
 3. Tap **Add library folder** and pick the folder that holds your books.
 4. In **Settings → Anki**, allow access to AnkiDroid and choose a deck. **Use default note type** creates a note type with all the fields the app fills in.
 
-Definitions come from Wiktionary and Google Translate at first, which need an internet connection. For offline lookups, download a free dictionary or import your own in **Settings → Manage local resources**.
+Definitions come from Wiktionary at first, which needs an internet connection. For translations too, add Google Translate in **Settings → Sources**. For offline lookups, download a free dictionary or import your own in **Settings → Manage local resources**.
 
 ### Arrange your books
 
@@ -104,9 +108,9 @@ The app doesn't make transcripts. Any speech-to-text tool that writes `.srt` fil
 
 ## Privacy
 
-There is no account, no advertising and no tracking. Your books stay on your phone. The app goes online only for features that need it:
+There is no account, no advertising and no tracking. Your books stay on your phone. The [privacy policy](PRIVACY.md) says exactly what is sent where. The app goes online only for features that need it:
 
-- online definitions and pronunciations (Wiktionary, Google Translate or your own Lingva server, Forvo)
+- online definitions and pronunciations: Wiktionary, and Google Translate, your own Lingva server or Forvo if you turn them on
 - missing covers (Open Library and Apple's iTunes search)
 - dictionaries and frequency lists you choose to download
 - Hardcover and the listening-goal webhook, if you set them up
@@ -128,7 +132,7 @@ Found a bug or missing something? [Open an issue](https://github.com/Cloufish/vo
 
 ## Credits
 
-VocabSieve Mobile is modelled on [VocabSieve](https://github.com/FreeLanguageTools/vocabsieve), the desktop sentence mining tool by FreeLanguageTools. It is a separate project and isn't affiliated with it.
+VocabSieve Mobile is inspired by [VocabSieve](https://github.com/FreeLanguageTools/vocabsieve), the desktop sentence mining tool by FreeLanguageTools. It is a separate project and isn't affiliated with it.
 
 It ships with data and fonts under their own licences:
 

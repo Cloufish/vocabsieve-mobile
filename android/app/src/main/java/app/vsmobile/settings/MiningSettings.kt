@@ -17,10 +17,11 @@ import kotlinx.coroutines.flow.map
 
 data class MiningPrefs(
     val group1: List<String> = listOf("duden", "Vicon_Ger_to_Eng_Dictionary", "Duden German Dictionary", "German - English"),
-    val group2: List<String> = listOf("Google Translate"),
-    val group2Enabled: Boolean = true,
+    /** Empty until the user adds a source, so nothing is sent to Google Translate unasked. */
+    val group2: List<String> = emptyList(),
+    val group2Enabled: Boolean = false,
     val lemmaPolicy: LemmaPolicy = LemmaPolicy.LEMMA_FIRST,
-    /** A Lingva server for Google Translate lookups; "" asks Google directly (no public Lingva server works now). */
+    /** A Lingva server for Google Translate lookups; "" asks Google directly, where the build can (see [app.vsmobile.dict.LingvaSource]). */
     val lingvaUrl: String = "",
     val boldWord: Boolean = true,
     val capitalizeFirst: Boolean = false,
@@ -122,7 +123,10 @@ class MiningSettings(private val dataStore: DataStore<Preferences>) {
 
     suspend fun setGroup1(l: List<String>) = set(::group1Key, l.joinToString("\n"))
     suspend fun setGroup2(l: List<String>) = set(::group2Key, l.joinToString("\n"))
-    /** Reads both groups and writes the result inside one edit, so concurrent changes cannot interleave. */
+    /**
+     * Reads both groups and writes the result inside one edit, so concurrent changes cannot interleave. The first source
+     * put in an empty group 2 switches the group on.
+     */
     suspend fun updateGroups(f: (List<String>, List<String>) -> Pair<List<String>, List<String>>) {
         dataStore.edit { p ->
             val d = MiningPrefs()
@@ -132,6 +136,7 @@ class MiningSettings(private val dataStore: DataStore<Preferences>) {
             val (n1, n2) = f(g1, g2)
             if (n1 != g1) p[group1Key(id)] = n1.joinToString("\n")
             if (n2 != g2) p[group2Key(id)] = n2.joinToString("\n")
+            if (g2.isEmpty() && n2.isNotEmpty()) p[group2EnabledKey(id)] = true
         }
     }
     suspend fun setGroup2Enabled(b: Boolean) = set(::group2EnabledKey, b)

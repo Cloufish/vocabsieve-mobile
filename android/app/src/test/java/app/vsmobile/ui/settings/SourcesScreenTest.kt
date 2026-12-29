@@ -15,6 +15,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import app.vsmobile.settings.MiningSettings
+import app.vsmobile.ui.waitForValue
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
@@ -75,6 +76,19 @@ class SourcesScreenTest {
         rule.onNodeWithTag("avail-add1-Extra").performScrollTo().performClick()
         rule.waitUntil(5_000) { "Extra" in prefs().group1 }
         assertEquals(listOf("A", "B", "C", "Extra"), prefs().group1)
+    }
+
+    @Test fun googleTranslateSaysWhereWordsGoBeforeItIsAdded() {
+        runBlocking { settings.setGroup2(emptyList()); settings.setGroup2Enabled(false) }
+        show()
+        rule.onNodeWithText("Sends the words you look up to Google", substring = true).assertExists()
+        rule.onNodeWithTag("avail-add2-Google Translate").performScrollTo().performClick()
+        rule.waitForValue(settings.prefs) { it.group2 == listOf("Google Translate") && it.group2Enabled }
+    }
+
+    @Test fun thePlayBuildSaysGoogleTranslateNeedsAServer() {
+        assertEquals("Needs a Lingva server, which passes the words you look up on to Google. Add its address in Settings → Network.", googleTranslateNote(direct = false, lingvaUrl = ""))
+        assertEquals("Sends the words you look up to your Lingva server.", googleTranslateNote(direct = false, lingvaUrl = "https://x.example"))
     }
 
     @Test fun pronunciationSourcesAreCheckboxesSavedPerProfile() {
