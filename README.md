@@ -1,0 +1,139 @@
+<p align="center">
+  <img src="docs/logo.svg" width="180" alt="VocabSieve Mobile logo: Hola, Ciao, Привет and Bonjour falling towards a sieve that has caught Hallo">
+</p>
+
+<h1 align="center">VocabSieve Mobile</h1>
+
+<p align="center">
+  An Android audiobook player and e-book reader for language learners.<br>
+  Tap a word you don't know, see what it means, and send the whole sentence to Anki with its audio.
+</p>
+
+<p align="center">
+  <a href="https://github.com/Cloufish/vocabsieve-mobile/releases/latest"><img src="https://img.shields.io/github/v/release/Cloufish/vocabsieve-mobile?label=download&color=1F4E5F" alt="Latest release"></a>
+  <a href="https://github.com/Cloufish/vocabsieve-mobile/actions/workflows/ci.yml"><img src="https://github.com/Cloufish/vocabsieve-mobile/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
+  <img src="https://img.shields.io/badge/Android-10%2B-1F4E5F" alt="Android 10 or later">
+</p>
+
+| Follow the transcript | Look up a word | Read an e-book | Keep track of your books |
+|:---:|:---:|:---:|:---:|
+| <img src="docs/screenshots/transcript.png" width="200" alt="The player: Kafka's Die Verwandlung with its transcript, the current sentence highlighted and unknown words in blue"> | <img src="docs/screenshots/lookup.png" width="200" alt="A popup with the definition of Ungeziefer, the sentence it came from and a button to add a card"> | <img src="docs/screenshots/reader.png" width="200" alt="The e-book reader showing Kafka's Der Prozess with coloured words"> | <img src="docs/screenshots/library.png" width="200" alt="The library: audiobooks, an e-book and a collection, each with its progress"> |
+
+## How it works
+
+1. **Listen or read.** The transcript scrolls along with the audio. Every word in it can be tapped.
+2. **Tap a word.** Playback pauses and a popup shows its definition. The app finds the dictionary form for you: *dachte* looks up *denken*.
+3. **Tap +.** Anki gets a card with the word, its definition, the full sentence and that sentence's audio, cut from your audiobook.
+
+Words are coloured by what is already in your Anki collection, so you can see what is worth learning:
+
+| Colour | Meaning |
+|---|---|
+| Blue | Not in Anki yet |
+| Amber | In Anki, still new or being learned |
+| Plain | You know it: the card is mature |
+
+## Get started
+
+You need Android 10 or later, [AnkiDroid](https://play.google.com/store/apps/details?id=com.ichi2.anki), and your own books: `.mp3` audiobooks with `.srt` transcripts, or `.epub` e-books without DRM.
+
+1. Download the APK from the [latest release](https://github.com/Cloufish/vocabsieve-mobile/releases/latest) and open it on your phone. Android asks you to allow installing apps from your browser. The app isn't on Google Play.
+2. Tap the profile name at the top left to add a profile for the language you are learning.
+3. Tap **Add library folder** and pick the folder that holds your books.
+4. In **Settings → Anki**, allow access to AnkiDroid and choose a deck. **Use default note type** creates a note type with all the fields the app fills in.
+
+Definitions come from Wiktionary and Google Translate at first, which need an internet connection. For offline lookups, download a free dictionary or import your own in **Settings → Manage local resources**.
+
+### Arrange your books
+
+Each folder is a book, and each `.mp3` in it is a chapter. A transcript has the same name as its chapter. Books you group in a subfolder become a collection.
+
+```text
+Audiobooks/                         the library folder you pick
+├── Die Verwandlung/                a book
+│   ├── cover.jpg                   optional
+│   ├── 01 - Kapitel 1.mp3
+│   ├── 01 - Kapitel 1.srt          the transcript of chapter 1
+│   ├── 02 - Kapitel 2.mp3
+│   └── 02 - Kapitel 2.srt
+├── Grimms Märchen/                 a collection
+│   ├── Hänsel und Gretel/
+│   └── Rapunzel/
+└── Der Prozess/
+    └── Der Prozess.epub            an e-book
+```
+
+The app doesn't make transcripts. Any speech-to-text tool that writes `.srt` files will do, such as [Whisper](https://github.com/openai/whisper). Aim for one sentence per subtitle, because the subtitle becomes the sentence on your card.
+
+## Features
+
+**Player**
+- Repeat a line, jump from line to line, or pause after each one to practise speaking
+- Playback speed, sleep timer, bookmarks, optional silence skipping
+- Search the transcript, and correct its timing for each book
+- Mine the current sentence with a headset button
+
+**E-book reader**
+- One continuous scroll through the whole book, with search
+- The same lookups, word colours and cards as in the player, with a Forvo recording of the word in place of the sentence audio
+
+**Dictionaries**
+- Import StarDict, MDict (`.mdx`), Lingvo DSL, Yomitan, JSON and CSV files
+- Download free dictionaries from Wiktionary and FreeDict inside the app
+- Two dictionary groups, so a card can hold, say, a definition and a translation
+- Word frequency, and pronunciations from Wiktionary or Forvo (Forvo needs your own API key)
+
+**Anki**
+- Talks to AnkiDroid directly, or to AnkiConnect on a phone or computer
+- A separate deck for each book if you want one, and your own note type and field mapping
+- Warns about duplicates, and keeps cards in a queue while Anki can't be reached
+
+**Progress**
+- Daily listening goal, streak and an evening reminder
+- Optional [Hardcover](https://hardcover.app) sync: shelves, reading progress, ratings and reviews
+- A separate profile, with its own books and settings, for each language
+
+## Languages
+
+| Language | What the app knows about it |
+|---|---|
+| German | Dictionary forms, cognates, separable verbs (*fängt … an* → *anfangen*) |
+| French, Spanish, Italian, Russian | Dictionary forms and cognates |
+| Japanese, Chinese | Word selection in text without spaces; Japanese also finds the dictionary form of verbs and adjectives |
+| Around 100 others | Lookups of the word as written |
+
+## Privacy
+
+There is no account, no advertising and no tracking. Your books stay on your phone. The app goes online only for features that need it:
+
+- online definitions and pronunciations (Wiktionary, Google Translate or your own Lingva server, Forvo)
+- missing covers (Open Library and Apple's iTunes search)
+- dictionaries and frequency lists you choose to download
+- Hardcover and the listening-goal webhook, if you set them up
+
+## Build it yourself
+
+You need JDK 21 and the Android SDK.
+
+```bash
+git clone https://github.com/Cloufish/vocabsieve-mobile.git
+cd vocabsieve-mobile/android
+./gradlew testDebugUnitTest   # run the tests
+./gradlew assembleDebug       # app/build/outputs/apk/debug/app-debug.apk
+```
+
+The app is written in Kotlin with Jetpack Compose, Media3 and Room. The code is in [`android/app/src/main/java/app/vsmobile`](android/app/src/main/java/app/vsmobile), and design notes are in [`docs/superpowers`](docs/superpowers). The logo is generated by [`BuildLogo.java`](android/tools/BuildLogo.java).
+
+Found a bug or missing something? [Open an issue](https://github.com/Cloufish/vocabsieve-mobile/issues).
+
+## Credits
+
+VocabSieve Mobile is modelled on [VocabSieve](https://github.com/FreeLanguageTools/vocabsieve), the desktop sentence mining tool by FreeLanguageTools. It is a separate project and isn't affiliated with it.
+
+It ships with data and fonts under their own licences:
+
+- Dictionary forms: [lemmatization-lists](https://github.com/michmech/lemmatization-lists) by Michal Měchura, ODbL 1.0
+- Cognates: [CogNet](https://github.com/kbatsuren/CogNet) by Khuyagbaatar Batsuren, Gábor Bella and Fausto Giunchiglia, CC BY-NC-SA 4.0 (non-commercial use only)
+- Fonts: [Literata](android/third_party/fonts/Literata-OFL.txt) and [Atkinson Hyperlegible Next](android/third_party/fonts/AtkinsonHyperlegibleNext-OFL.txt), SIL OFL 1.1
+
+The [full data notices](android/app/src/main/assets/LICENSES-data.txt) are in the repository. The books in the screenshots are in the public domain.

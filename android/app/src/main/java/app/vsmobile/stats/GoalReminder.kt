@@ -90,7 +90,7 @@ internal fun postGoalReminder(context: Context, text: String, title: String = "D
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
     val n = NotificationCompat.Builder(context, GoalReminderReceiver.CHANNEL)
-        .setSmallIcon(R.drawable.ic_launcher_monochrome)
+        .setSmallIcon(R.drawable.ic_stat_sieve)
         .setContentTitle(title)
         .setContentText(text)
         .setContentIntent(open)
