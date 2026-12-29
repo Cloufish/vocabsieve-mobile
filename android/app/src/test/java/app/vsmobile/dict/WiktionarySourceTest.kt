@@ -63,6 +63,14 @@ class WiktionarySourceTest {
         assertEquals("<i>Verb</i><ol><li>to <a>walk</a>!</li></ol>", html)
     }
 
+    /** 먹다 ends with one: a sense the service strips down to its markup. */
+    @Test fun aDefinitionWithoutTextIsLeftOut() = runBlocking {
+        val empty = """{"definition":"<span class=\"x\"></span> <link rel=\"x\" href=\"u\">"}"""
+        val body = """{"de":[{"partOfSpeech":"Verb","definitions":[{"definition":"to <b>eat</b>"},$empty]},{"partOfSpeech":"Noun","definitions":[$empty]}]}"""
+        val html = (WiktionarySource(FakeHttp { HttpResponse(200, body) }).lookup("x", LookupLang("de", "en")) as LookupResult.Found).definitions.single().html
+        assertEquals("<i>Verb</i><ol><li>to <b>eat</b></li></ol>", html)
+    }
+
     @Test fun readsTheSectionOfTheLookupLanguage() = runBlocking {
         val body = """{"de":[{"partOfSpeech":"Noun","definitions":[{"definition":"german"}]}],
             "fr":[{"partOfSpeech":"Noun","definitions":[{"definition":"french"}]}]}"""

@@ -13,9 +13,10 @@ import java.util.zip.ZipInputStream
 
 /**
  * Yomitan / Yomichan v3 zip. Pass 1 stops at `index.json`; pass 2 is one sequential walk handling every
- * `term_bank_*.json` in archive order, one bank at a time (at most two opens, no re-inflating).
+ * `term_bank_*.json` in archive order (at most two opens, no re-inflating). A bank can be far larger than the memory an
+ * app gets (Wiktionary's are 25 to 75 MB), so it is read one entry at a time, each of at most [maxEntryChars].
  */
-class YomitanParser(private val maxBankChars: Int = defaultMaxBankChars()) : DictionaryParser {
+class YomitanParser(private val maxEntryChars: Int = 1 shl 20) : DictionaryParser {
     override val format = "yomitan"
 
     override suspend fun parse(files: ImportFiles, emit: suspend (DictEntry) -> Unit): ParsedInfo {
@@ -44,7 +45,8 @@ class YomitanParser(private val maxBankChars: Int = defaultMaxBankChars()) : Dic
             while (true) {
                 val e = z.nextEntry ?: break
                 if (!e.isDirectory && isTermBank(e.name.substringAfterLast('/').lowercase())) {
-                    emitBank(readText(z, maxBankChars, "Yomitan term bank too large: ${e.name}"), emit)
+                    // Not closed: that would close the zip.
+                    emitBank(JsonPieces(InputStreamReader(z, Charsets.UTF_8), maxEntryChars) { "Yomitan entry too large: ${e.name}" }, emit)
                 }
             }
         }
@@ -68,24 +70,36 @@ class YomitanParser(private val maxBankChars: Int = defaultMaxBankChars()) : Dic
         return sb.toString()
     }
 
-    private suspend fun emitBank(text: String, emit: suspend (DictEntry) -> Unit) {
-        val rows = try { Json.parseToJsonElement(text.removePrefix("\uFEFF")) as? JsonArray } catch (e: Exception) {
-            throw ImportException("Invalid Yomitan term bank: ${e.message?.take(120)}")
-        } ?: throw ImportException("Invalid Yomitan term bank")
-        for (row in rows) {
-            val r = row as? JsonArray ?: continue
-            val term = (r.getOrNull(0) as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() } ?: continue
-            val reading = (r.getOrNull(1) as? JsonPrimitive)?.contentOrNull.orEmpty()
-            val glossary = r.getOrNull(5) as? JsonArray ?: continue
-            val items = glossary.map { glossaryHtml(it) }.filter { it.isNotEmpty() }
-            if (items.isEmpty()) continue
-            val sb = StringBuilder()
-            if (reading.isNotBlank() && reading != term) sb.append("<i>").append(escape(reading)).append("</i><br>")
-            sb.append("<ol>")
-            items.forEach { sb.append("<li>").append(it).append("</li>") }
-            sb.append("</ol>")
-            emit(DictEntry(term, sanitizeDefinitionHtml(sb.toString()), reading.takeIf { it != term && isKana(it) }))
+    private suspend fun emitBank(bank: JsonPieces, emit: suspend (DictEntry) -> Unit) {
+        bank.skipBom()
+        if (bank.skipWs() != '[') throw ImportException("Invalid Yomitan term bank")
+        bank.read()
+        if (bank.skipWs() == ']') return
+        while (true) {
+            val row = try { Json.parseToJsonElement(bank.rawValue()) } catch (e: ImportException) { throw e } catch (e: Exception) {
+                throw ImportException("Invalid Yomitan term bank: ${e.message?.take(120)}")
+            }
+            (row as? JsonArray)?.let(::entryOf)?.let { emit(it) }
+            when (bank.skipWs()) {
+                ',' -> bank.read()
+                ']' -> return
+                else -> throw ImportException("Invalid Yomitan term bank")
+            }
         }
+    }
+
+    private fun entryOf(r: JsonArray): DictEntry? {
+        val term = (r.getOrNull(0) as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() } ?: return null
+        val reading = (r.getOrNull(1) as? JsonPrimitive)?.contentOrNull.orEmpty()
+        val glossary = r.getOrNull(5) as? JsonArray ?: return null
+        val items = glossary.map { glossaryHtml(it) }.filter { it.isNotEmpty() }
+        if (items.isEmpty()) return null
+        val sb = StringBuilder()
+        if (reading.isNotBlank() && reading != term) sb.append("<i>").append(escape(reading)).append("</i><br>")
+        sb.append("<ol>")
+        items.forEach { sb.append("<li>").append(it).append("</li>") }
+        sb.append("</ol>")
+        return DictEntry(term, sanitizeDefinitionHtml(sb.toString()), reading.takeIf { it != term && isKana(it) })
     }
 
     /** たべる for 食べる: books write many words in kana alone. Other languages' readings (pinyin, vowelled Arabic) aren't how a word is written. */
@@ -110,12 +124,14 @@ class YomitanParser(private val maxBankChars: Int = defaultMaxBankChars()) : Dic
             is JsonArray -> n.forEach { flatten(it, out, depth + 1) }
             is JsonObject -> {
                 val tag = (n["tag"] as? JsonPrimitive)?.contentOrNull
+                val part = ((n["data"] as? JsonObject)?.get("content") as? JsonPrimitive)?.contentOrNull
                 when {
-                    tag == "img" -> {}
+                    tag == "img" || part in HIDDEN_PARTS -> {}
                     tag == "br" -> out.append("<br>")
                     tag in KEEP_TAGS -> { out.append('<').append(tag).append('>'); n["content"]?.let { flatten(it, out, depth + 1) }; out.append("</").append(tag).append('>') }
                     else -> n["content"]?.let { flatten(it, out, depth + 1) }
                 }
+                if (part == "tag") out.append(' ') // "vt", "dated": a style sheet keeps these apart in Yomitan
             }
         }
     }
@@ -126,8 +142,8 @@ class YomitanParser(private val maxBankChars: Int = defaultMaxBankChars()) : Dic
         const val MAX_INDEX_CHARS = 1024 * 1024
         const val MAX_DEPTH = 100
         val KEEP_TAGS = setOf("ul", "ol", "li", "div", "span", "ruby", "rt", "table", "tr", "td", "th", "i", "b")
+
+        /** Of a Wiktionary entry: its links out, the word's origin, and the labels of folded parts ("3 examples"). */
+        val HIDDEN_PARTS = setOf("backlink", "details-entry-Etymology", "summary-entry")
     }
 }
-
-/** A bank is held as a String (2 bytes a char) and then as a JSON tree, so allow it about 1/16 of the heap. */
-private fun defaultMaxBankChars(): Int = minOf(64L * 1024 * 1024, Runtime.getRuntime().maxMemory() / 16 / 2).toInt()

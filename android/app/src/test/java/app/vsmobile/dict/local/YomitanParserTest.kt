@@ -94,11 +94,49 @@ class YomitanParserTest {
         assertEquals(101, Regex("<span>").findAll(html).count())
     }
 
-    @Test fun bankAboveTheMemoryCapIsRejectedWithTheUsualMessage() {
+    /** Wiktionary's files are 25 to 75 MB each, more than a phone gives an app: only one entry is held at a time. */
+    @Test fun aBankIsReadEntryByEntry() {
+        val bank = (1..100).joinToString(",\n", "\uFEFF [", "] ") { """["w$it","","","",0,["a, ] \"quoted\" [ definition"],0,""]""" }
+        val out = mutableListOf<DictEntry>()
+        runBlocking { YomitanParser(100).parse(mapOf("d.zip" to { ByteArrayInputStream(zip("index.json" to INDEX, "term_bank_1.json" to bank)) })) { out += it } }
+        assertEquals((1..100).map { "w$it" }, out.map { it.headword })
+        assertEquals("<ol><li>a, ] \"quoted\" [ definition</li></ol>", out.last().html)
+    }
+
+    @Test fun anEntryAboveTheMemoryCapIsRejected() {
         val bytes = zip("index.json" to INDEX, "term_bank_1.json" to """[["a","","","",0,["${"x".repeat(200)}"],0,""]]""")
         try {
-            runBlocking { YomitanParser(maxBankChars = 100).parse(mapOf("d.zip" to { ByteArrayInputStream(bytes) })) {} }
+            runBlocking { YomitanParser(100).parse(mapOf("d.zip" to { ByteArrayInputStream(bytes) })) {} }
             fail()
-        } catch (e: ImportException) { assertEquals("Yomitan term bank too large: term_bank_1.json", e.message) }
+        } catch (e: ImportException) { assertEquals("Yomitan entry too large: term_bank_1.json", e.message) }
+    }
+
+    @Test fun aBrokenBankIsRejected() {
+        for (bank in listOf("{}", "[[\"a\"", "[[\"a\"] [\"b\"]]", "[[\"a\",]]", "", "[")) {
+            try { parseYomi(zip("index.json" to INDEX, "term_bank_1.json" to bank)); fail(bank) }
+            catch (e: ImportException) { assertEquals(bank, true, e.message!!.startsWith("Invalid ")) }
+        }
+        assertEquals(0, parseYomi(zip("index.json" to INDEX, "term_bank_1.json" to "[ ]")).first.size)
+    }
+
+    /** Yomitan folds the origin and the labels away, and the links at the end lead out of the dictionary. */
+    @Test fun wiktionaryEntriesKeepGrammarSensesAndExamples() {
+        fun part(tag: String, name: String, content: String) = """{"tag":"$tag","data":{"content":"$name"},"content":$content}"""
+        val label = { s: String -> part("summary", "summary-entry", "\"$s\"") }
+        val content = "[" + listOf(
+            """{"tag":"div","content":[""" + part("div", "preamble", "[" +
+                part("details", "details-entry-Grammar", "[" + label("Grammar") + "," + part("div", "Grammar-content", "\"laufen (class 7 strong)\"") + "]") + "," +
+                part("details", "details-entry-Etymology", "[" + label("Etymology") + "," + part("div", "Etymology-content", "\"From Old High German loufan.\"") + "]") + "]") + "]}",
+            part("ol", "glosses", """[{"tag":"li","content":[{"tag":"div","content":[""" +
+                part("div", "tags", "[" + part("span", "tag", "\"vt\"") + "," + part("span", "tag", "\"dated\"") + "]") + ",\"to run\"," +
+                part("details", "details-entry-examples", "[" + label("1 example") + "," + part("div", "example-sentence-a", "\"Er läuft.\"") + "]") + "]}]}]"),
+            part("div", "backlink", """[{"tag":"a","href":"https://en.wiktionary.org/wiki/laufen#German","content":"Wiktionary"}," | "]"""),
+        ).joinToString(",") + "]"
+        val bank = """[["laufen","","v","v",0,[{"type":"structured-content","content":$content}],0,""]]"""
+        assertEquals(
+            "<ol><li><div><div><div>laufen (class 7 strong)</div></div></div>" +
+                "<ol><li><div><div><span>vt</span> <span>dated</span> </div>to run<div>Er läuft.</div></div></li></ol></li></ol>",
+            parseYomi(zip("index.json" to INDEX, "term_bank_1.json" to bank)).first.single().html,
+        )
     }
 }

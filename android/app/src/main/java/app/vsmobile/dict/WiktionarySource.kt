@@ -37,12 +37,12 @@ class WiktionarySource(
         for (entry in entries) {
             val o = entry as? JsonObject ?: continue
             val defs = (o["definitions"] as? JsonArray).orEmpty()
-                .mapNotNull { (it as? JsonObject)?.get("definition")?.jsonPrimitive?.contentOrNull }
-                .filter { it.isNotBlank() }
+                .mapNotNull { (it as? JsonObject)?.get("definition")?.jsonPrimitive?.contentOrNull?.let(::sanitizeDefinitionHtml) }
+                .filter { htmlToPlain(it).isNotBlank() } // some senses are nothing but markup
             if (defs.isEmpty()) continue
             val pos = o["partOfSpeech"]?.jsonPrimitive?.contentOrNull.orEmpty()
             sb.append("<i>").append(escapeHtml(pos)).append("</i><ol>")
-            defs.forEach { sb.append("<li>").append(sanitizeDefinitionHtml(it)).append("</li>") }
+            defs.forEach { sb.append("<li>").append(it).append("</li>") }
             sb.append("</ol>")
         }
         return if (sb.isEmpty()) LookupResult.NotFound(name)
