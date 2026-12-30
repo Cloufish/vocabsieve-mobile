@@ -14,6 +14,13 @@
 </p>
 
 <p align="center">
+  <a href="docs/guide/getting-started.md"><b>Getting started</b></a> ·
+  <a href="docs/guide/README.md"><b>Guide</b></a> ·
+  <a href="docs/guide/settings.md"><b>All settings</b></a> ·
+  <a href="docs/guide/troubleshooting.md"><b>Troubleshooting</b></a>
+</p>
+
+<p align="center">
   <a href="https://github.com/Cloufish/vocabsieve-mobile/releases/latest"><img src="https://img.shields.io/github/v/release/Cloufish/vocabsieve-mobile?label=download&color=1F4E5F" alt="Latest release"></a>
   <a href="https://github.com/Cloufish/vocabsieve-mobile/actions/workflows/ci.yml"><img src="https://github.com/Cloufish/vocabsieve-mobile/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
   <img src="https://img.shields.io/badge/Android-10%2B-1F4E5F" alt="Android 10 or later">
@@ -50,6 +57,8 @@ You need Android 10 or later, [AnkiDroid](https://play.google.com/store/apps/det
 
 Definitions come from Wiktionary at first, which needs an internet connection. For translations too, add Google Translate in **Settings → Sources**. For offline lookups, download a free dictionary or import your own in **Settings → Manage local resources**.
 
+The [guide](docs/guide/README.md) explains each step with pictures, and describes [every setting](docs/guide/settings.md).
+
 ### Arrange your books
 
 Each folder is a book, and each `.mp3` in it is a chapter. A transcript has the same name as its chapter. Books you group in a subfolder become a collection.
@@ -75,9 +84,9 @@ The app doesn't make transcripts. Any speech-to-text tool that writes `.srt` fil
 
 **Player**
 - Repeat a line, jump from line to line, or pause after each one to practise speaking
-- Playback speed, sleep timer, bookmarks, optional silence skipping
+- Playback speed, bookmarks, optional silence skipping
 - Search the transcript, and correct its timing for each book
-- Mine the current sentence with a headset button
+- Bookmark a sentence with a headset button, and make the card later
 
 **E-book reader**
 - One continuous scroll through the whole book, with search
