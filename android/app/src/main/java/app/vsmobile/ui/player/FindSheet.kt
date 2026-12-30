@@ -39,14 +39,14 @@ fun findCues(cues: List<Cue>, query: String): List<Int> {
     return cues.indices.filter { fold(cues[it].text).contains(q) }
 }
 
-/** [text] with the first match of [query] in bold. Folding keeps lengths for the Latin, Greek and Cyrillic letters this targets. */
-internal fun highlighted(text: String, query: String): AnnotatedString {
+/** [text] with the first match of [query] in [style]. Folding keeps lengths for the Latin, Greek and Cyrillic letters this targets. */
+internal fun highlighted(text: String, query: String, style: SpanStyle = SpanStyle(fontWeight = FontWeight.Bold)): AnnotatedString {
     val folded = fold(text)
     val q = fold(query.trim())
     val at = if (q.isEmpty() || folded.length != text.length) -1 else folded.indexOf(q)
     return buildAnnotatedString {
         append(text)
-        if (at >= 0) addStyle(SpanStyle(fontWeight = FontWeight.Bold), at, at + q.length)
+        if (at >= 0) addStyle(style, at, at + q.length)
     }
 }
 
@@ -81,7 +81,7 @@ fun FindSheet(cues: List<Cue>, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
                         color = MaterialTheme.colorScheme.outline,
                         modifier = Modifier.padding(end = 12.dp, top = 2.dp),
                     )
-                    Text(highlighted(cues[i].text, query), style = MaterialTheme.typography.bodyMedium)
+                    Text(highlighted(cues[i].text, query, app.vsmobile.ui.theme.markedWord()), style = MaterialTheme.typography.bodyMedium.copy(fontFamily = app.vsmobile.ui.theme.ReadingFamily))
                 }
             }
         }

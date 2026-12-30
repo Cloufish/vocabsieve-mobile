@@ -145,6 +145,10 @@ data class MiningUiState(
     val deck: String get() = resolveDeck(globalDeck, deckOverride)
     val hasClip: Boolean get() = file != null
 
+    /** Whether each group has a definition to put on the card; the note is refused when neither has. */
+    val hasDefinition1: Boolean get() = hasGroup1Definition(this)
+    val hasDefinition2: Boolean get() = prefs.group2Enabled && definitionOf(group2.getOrNull(group2Index), def2Edit).second.isNotBlank()
+
     fun definitionText(group: Int): String = definitionOf(
         if (group == 1) group1.getOrNull(group1Index) else group2.getOrNull(group2Index),
         if (group == 1) def1Edit else def2Edit,

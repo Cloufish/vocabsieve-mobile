@@ -4,20 +4,34 @@ import androidx.annotation.DrawableRes
 import app.vsmobile.R
 
 /** The settings screens a search result can open. */
-enum class SettingsPage(val title: String, @param:DrawableRes val icon: Int) {
-    PROFILES("Profiles", R.drawable.ic_account_circle),
-    GENERAL("General", R.drawable.ic_settings),
-    SOURCES("Sources", R.drawable.ic_book),
-    PROCESSING("Processing", R.drawable.ic_auto_fix_high),
-    ANKI("Anki", R.drawable.ic_style),
-    HARDCOVER("Hardcover", R.drawable.ic_local_library),
-    NETWORK("Network", R.drawable.ic_wifi),
-    TRACKING("Tracking", R.drawable.ic_trending_up),
-    INTERFACE("Interface", R.drawable.ic_palette),
-    MISC("Misc", R.drawable.ic_more_horiz),
-    PLAYER("Player", R.drawable.ic_headphones),
-    LOCAL_RESOURCES("Manage local resources", R.drawable.ic_folder_outline),
-    ABOUT("About", R.drawable.ic_info),
+enum class SettingsPage(
+    val title: String,
+    @param:DrawableRes val icon: Int,
+    /** What is on the page, in the words someone looking for it would use. */
+    val contents: String,
+    val section: SettingsSection?,
+) {
+    PROFILES("Profiles", R.drawable.ic_account_circle, "One for each language you learn", null),
+    GENERAL("General", R.drawable.ic_settings, "Target language, translation, web lookup", SettingsSection.WORDS),
+    SOURCES("Sources", R.drawable.ic_book, "Which dictionaries and pronunciations to ask, and in what order", SettingsSection.WORDS),
+    LOCAL_RESOURCES("Manage local resources", R.drawable.ic_folder_outline, "Download or import dictionaries", SettingsSection.WORDS),
+    PROCESSING("Processing", R.drawable.ic_auto_fix_high, "How words and definitions are cleaned up", SettingsSection.WORDS),
+    ANKI("Anki", R.drawable.ic_style, "Connection, deck, note type and fields", SettingsSection.CARDS),
+    TRACKING("Tracking", R.drawable.ic_trending_up, "Word colours, and the cards they come from", SettingsSection.CARDS),
+    PLAYER("Player", R.drawable.ic_headphones, "Library folders, speed, pauses, daily goal", SettingsSection.BOOKS),
+    INTERFACE("Interface", R.drawable.ic_palette, "Theme, colours, text size", SettingsSection.BOOKS),
+    HARDCOVER("Hardcover", R.drawable.ic_local_library, "Ratings and progress on hardcover.app", SettingsSection.BOOKS),
+    NETWORK("Network", R.drawable.ic_wifi, "Translation server", SettingsSection.APP),
+    MISC("Misc", R.drawable.ic_more_horiz, "Reset the settings, delete your data", SettingsSection.APP),
+    ABOUT("About", R.drawable.ic_info, "Version, licence, privacy policy", SettingsSection.APP),
+}
+
+/** The headings of the settings menu, in its order. */
+enum class SettingsSection(val title: String) {
+    WORDS("Looking words up"),
+    CARDS("Cards"),
+    BOOKS("Listening and reading"),
+    APP("The app"),
 }
 
 /** One setting: its label as the screen shows it, and extra words people may search for. */

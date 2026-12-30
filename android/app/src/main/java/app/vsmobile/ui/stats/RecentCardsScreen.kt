@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
+import app.vsmobile.ui.theme.bookTitle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -59,7 +59,7 @@ fun RecentCardsScreen(
     }
     if (notes.isEmpty()) {
         Text(
-            "No cards yet. Tap a word in a transcript and add it with +.",
+            "No cards yet. Tap a word in a book, then Add note.",
             modifier = modifier.padding(16.dp).testTag("cards-empty"),
             style = MaterialTheme.typography.bodyMedium,
         )
@@ -91,7 +91,7 @@ private fun CardRow(n: NoteEntity, onOpenInAnki: (NoteEntity) -> Unit) {
             .testTag("card-${n.id}"),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(n.word, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Text(n.word, style = MaterialTheme.typography.bookTitle, modifier = Modifier.weight(1f))
             Text(
                 statusLabel(n.status),
                 style = MaterialTheme.typography.labelMedium,
@@ -101,9 +101,9 @@ private fun CardRow(n: NoteEntity, onOpenInAnki: (NoteEntity) -> Unit) {
         Text(
             htmlToPlain(n.sentence),
             style = MaterialTheme.typography.bodyMedium.copy(fontFamily = app.vsmobile.ui.theme.ReadingFamily),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 3,
             overflow = TextOverflow.Ellipsis,
         )
     }
-    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
 }

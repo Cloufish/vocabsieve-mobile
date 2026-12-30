@@ -143,14 +143,15 @@ class PlayerConnection(context: Context) {
      * Loads [book] into the player at its saved chapter/position/speed (see [restoreTarget]).
      * No-op if already loaded. Calls are serialised.
      */
-    fun openBook(book: Book) {
+    /** Loads [book] where it was left; with [play], also starts it once it is loaded. */
+    fun openBook(book: Book, play: Boolean = false) {
         if (book.chapters.isEmpty()) return
         scope.launch {
             openMutex.withLock {
                 val c = runCatching { controller.await() }.getOrNull() ?: return@launch
                 val alreadyLoaded = c.playbackState != Player.STATE_ENDED && c.mediaItemCount == book.chapters.size &&
                     c.currentMediaItem?.mediaId?.let(::bookIdFromMediaId) == book.id
-                if (alreadyLoaded) { refresh(c); return@launch }
+                if (alreadyLoaded) { if (play) c.play(); refresh(c); return@launch }
                 val saved = container.bookStateRepository.load(book.id)
                 val target = restoreTarget(saved, book.chapters.map { it.name }, container.playerSettings.prefs.first().defaultSpeed)
                 if (saved?.finished == true) container.bookStateRepository.setFinished(book.id, false)
@@ -168,6 +169,7 @@ class PlayerConnection(context: Context) {
                 c.setMediaItems(items, target.chapterIndex, target.positionMs)
                 c.playbackParameters = PlaybackParameters(target.speed)
                 c.prepare()
+                if (play) c.play()
                 refresh(c)
             }
         }

@@ -23,8 +23,28 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import app.vsmobile.R
+import app.vsmobile.ui.theme.LocalDarkTheme
 import app.vsmobile.ui.theme.ScaledText
+import app.vsmobile.ui.theme.bookText
+import app.vsmobile.ui.theme.bookWord
 import app.vsmobile.ui.theme.inLanguage
+import app.vsmobile.ui.theme.markedWord
+import app.vsmobile.ui.theme.numerals
+import app.vsmobile.ui.theme.textAligned
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.unit.sp
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
@@ -139,18 +159,16 @@ fun MiningSheet(
     if (!expanded) {
         androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
             TextIn(lang, textScale) {
-                Box {
+                // Under the card, not over its buttons.
+                Column {
                     MiningPopupContent(state, vm.request, vm.actions(openWeb, openDeck = { deckDialog = true }), onExpand = { expanded = true })
-                    SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+                    SnackbarHost(snackbar, Modifier.padding(top = 8.dp))
                 }
             }
         }
-    } else ModalBottomSheet(onDismissRequest = onDismiss) {
+    } else ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         TextIn(lang, textScale) {
-            Box {
-                MiningSheetContent(state, vm.request, vm.actions(openWeb, openDeck = { deckDialog = true }))
-                SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
-            }
+            MiningSheetContent(state, vm.request, vm.actions(openWeb, openDeck = { deckDialog = true }), messages = { SnackbarHost(snackbar) })
         }
     }
     ClipPreview(state.file, state.playRequest, state.clipVersion)
@@ -177,17 +195,25 @@ fun MiningSheetContent(
     state: MiningUiState,
     request: MiningRequest,
     actions: MiningActions,
+    /** The sheet's short messages, shown above its buttons. */
+    messages: @Composable () -> Unit = {},
 ) {
+    Column(Modifier.fillMaxWidth().imePadding()) {
     Column(
-        Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp).padding(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp).padding(bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        // The word is marked inside the field, as it will be bold on the card.
+        val marked = markedWord()
         OutlinedTextField(
             value = state.sentence, onValueChange = actions.onSentence, label = { Text("Sentence") },
+            textStyle = MaterialTheme.typography.bookText,
+            visualTransformation = androidx.compose.ui.text.input.VisualTransformation { text ->
+                TransformedText(boldSelection(text.text, request.selection, request.selectionStart, marked), OffsetMapping.Identity)
+            },
             modifier = Modifier.fillMaxWidth().testTag("sentence"),
         )
-        Text(boldSelection(state.sentence, request.selection, request.selectionStart), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth())
         if (request.unverified) {
             Text(
                 "Check the sentence \u2014 no transcript for this moment",
@@ -198,28 +224,34 @@ fun MiningSheetContent(
             Text("May be part of a sentence", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary)
         }
 
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column {
             OutlinedTextField(
                 value = state.word, onValueChange = actions.onWord, label = { Text("Word") }, singleLine = true,
-                modifier = Modifier.weight(1f).testTag("word"),
+                textStyle = MaterialTheme.typography.bookText,
+                trailingIcon = {
+                    IconButton(onClick = actions.onWebLookup) { Icon(painterResource(R.drawable.ic_open_in_new), contentDescription = "Web lookup") }
+                },
+                modifier = Modifier.fillMaxWidth().testTag("word"),
             )
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Lemma", style = MaterialTheme.typography.labelSmall)
-                Switch(checked = state.useLemma, onCheckedChange = actions.onUseLemma, modifier = Modifier.testTag("lemma"))
+            Row(
+                Modifier.fillMaxWidth().toggleable(value = state.useLemma, role = Role.Switch, onValueChange = actions.onUseLemma).padding(top = 8.dp).testTag("lemma"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Look up the dictionary form", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                Switch(checked = state.useLemma, onCheckedChange = null)
             }
-            TextButton(onClick = actions.onWebLookup) { Text("Web lookup") }
         }
 
         DefinitionPanel(
             tag = "def1", title = "Definition 1", results = state.group1, index = state.group1Index,
             notice = state.group1Notice, loading = state.group1Loading, blankWord = state.word.isBlank(), edit = state.def1Edit,
-            allowEdit = state.prefs.allowEditDefinitions, onPage = actions.onPage1, onEdit = actions.onDef1,
+            allowEdit = state.prefs.allowEditDefinitions, othersFound = state.hasDefinition2, onPage = actions.onPage1, onEdit = actions.onDef1,
         )
         if (state.prefs.group2Enabled) {
             DefinitionPanel(
                 tag = "def2", title = "Definition 2", results = state.group2, index = state.group2Index,
                 notice = null, loading = state.group2Loading, blankWord = state.word.isBlank(), edit = state.def2Edit,
-                allowEdit = state.prefs.allowEditDefinitions, onPage = actions.onPage2, onEdit = actions.onDef2,
+                allowEdit = state.prefs.allowEditDefinitions, othersFound = state.hasDefinition1, onPage = actions.onPage2, onEdit = actions.onDef2,
             )
         }
 
@@ -237,38 +269,61 @@ fun MiningSheetContent(
             "Deck: ${state.deck}", style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.fillMaxWidth().clickable(onClick = actions.onDeck).padding(vertical = 8.dp).testTag("deck"),
         )
-        DeckNotice(state, request)
+        DeckNotice(state, request, actions.onDeck)
 
         if (state.duplicateWarning) {
             DuplicateNotice(state.word, state.deleting, actions.onDeleteExisting, Modifier.testTag("duplicate"))
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Button(onClick = { actions.onAdd(false) }, enabled = !state.adding && state.sentence.isNotBlank(), modifier = Modifier.testTag("add-note")) { Text("Add note") }
-            OutlinedButton(onClick = actions.onViewLast) { Text("View last note") }
-            TextButton(onClick = actions.onClear) { Text("🗑") }
-        }
+        TextButton(onClick = actions.onViewLast, modifier = Modifier.textAligned()) { Text("View last note") }
+    }
+    messages()
+    // Always in reach, however long the definitions are.
+    HorizontalDivider()
+    Row(
+        Modifier.fillMaxWidth().padding(start = 12.dp, end = 20.dp, top = 8.dp, bottom = 16.dp),
+        horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TextButton(onClick = actions.onClear) { Text("Discard") }
+        Button(onClick = { actions.onAdd(false) }, enabled = !state.adding && state.sentence.isNotBlank(), modifier = Modifier.testTag("add-note")) { Text("Add note") }
+    }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AudioSection(state: MiningUiState, actions: MiningActions) {
+    val range = state.actualRange ?: state.requestedRange
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Audio", style = MaterialTheme.typography.titleSmall)
-            TextButton(onClick = actions.onPlay, enabled = state.hasClip) { Text("▶ Play") }
-            (state.actualRange ?: state.requestedRange)?.let { (s, e) ->
-                Text(formatClipRange(s, e), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("clip-range"))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Audio", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            OutlinedButton(
+                onClick = actions.onPlay, enabled = state.hasClip,
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 12.dp, end = 18.dp),
+                modifier = Modifier.testTag("play-clip"),
+            ) {
+                Icon(painterResource(R.drawable.ic_play), contentDescription = null, modifier = Modifier.size(18.dp))
+                Text(range?.let { (s, e) -> numerals("Play ${clipSeconds(e - s)}") } ?: AnnotatedString("Play"), Modifier.padding(start = 6.dp))
             }
         }
         state.clipError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.Center) {
-            Text("Start", modifier = Modifier.align(Alignment.CenterVertically))
-            TextButton(onClick = { actions.onNudgeStart(-NUDGE) }, modifier = Modifier.testTag("start-minus")) { Text("−0.5s") }
-            TextButton(onClick = { actions.onNudgeStart(NUDGE) }, modifier = Modifier.testTag("start-plus")) { Text("+0.5s") }
-            Text("End", modifier = Modifier.align(Alignment.CenterVertically).padding(start = 8.dp))
-            TextButton(onClick = { actions.onNudgeEnd(-NUDGE) }, modifier = Modifier.testTag("end-minus")) { Text("−0.5s") }
-            TextButton(onClick = { actions.onNudgeEnd(NUDGE) }, modifier = Modifier.testTag("end-plus")) { Text("+0.5s") }
+        ClipEdge("Start", range?.first, "start", onNudge = actions.onNudgeStart)
+        ClipEdge("End", range?.second, "end", onNudge = actions.onNudgeEnd)
+    }
+}
+
+/** One end of the clip: where it is, between the two buttons that move it by half a second. */
+@Composable
+private fun ClipEdge(label: String, atMs: Long?, tag: String, onNudge: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        IconButton(onClick = { onNudge(-NUDGE) }, modifier = Modifier.testTag("$tag-minus")) {
+            Icon(painterResource(R.drawable.ic_remove), contentDescription = "$label half a second earlier")
+        }
+        Text(
+            numerals(atMs?.let(::formatClipTime) ?: "\u2013"), style = MaterialTheme.typography.titleSmall,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.widthIn(min = 64.dp).testTag("clip-$tag"),
+        )
+        IconButton(onClick = { onNudge(NUDGE) }, modifier = Modifier.testTag("$tag-plus")) {
+            Icon(painterResource(R.drawable.ic_add), contentDescription = "$label half a second later")
         }
     }
 }
@@ -306,6 +361,8 @@ private fun DefinitionPanel(
     blankWord: Boolean,
     edit: String?,
     allowEdit: Boolean,
+    /** The other group has a definition, so the note can be added without this one. */
+    othersFound: Boolean,
     onPage: (Int) -> Unit,
     onEdit: (String) -> Unit,
 ) {
@@ -319,9 +376,18 @@ private fun DefinitionPanel(
             return@Column
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { onPage(-1) }, enabled = index > 0, modifier = Modifier.testTag("$tag-prev")) { Text("‹") }
-            Text("${index + 1}/${results.size} · ${result.source}", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-            TextButton(onClick = { onPage(1) }, enabled = index < results.size - 1, modifier = Modifier.testTag("$tag-next")) { Text("›") }
+            Text(
+                if (results.size > 1) "${result.source}, ${index + 1} of ${results.size}" else result.source,
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f),
+            )
+            if (results.size > 1) {
+                IconButton(onClick = { onPage(-1) }, enabled = index > 0, modifier = Modifier.testTag("$tag-prev")) {
+                    Icon(painterResource(R.drawable.ic_chevron_left), contentDescription = "Previous dictionary")
+                }
+                IconButton(onClick = { onPage(1) }, enabled = index < results.size - 1, modifier = Modifier.testTag("$tag-next")) {
+                    Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = "Next dictionary")
+                }
+            }
         }
         val (text, html) = definitionOf(result, edit)
         if (editing) {
@@ -333,79 +399,89 @@ private fun DefinitionPanel(
             Text(
                 if (html.isEmpty()) AnnotatedString(text) else AnnotatedString.fromHtml(html),
                 style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("$tag-text"),
-                // No definition (not found, not installed, unavailable): red, since "+" will refuse to add.
-                color = if (html.isEmpty() && edit == null) MaterialTheme.colorScheme.error else Color.Unspecified,
+                // Red only when no group has a definition, since only then the note is refused.
+                color = if (html.isEmpty() && edit == null) missingColor(othersFound) else Color.Unspecified,
             )
-            if (allowEdit) TextButton(onClick = { editing = true }) { Text("Edit") }
+            if (allowEdit) TextButton(onClick = { editing = true }, modifier = Modifier.textAligned()) { Text("Edit definition") }
         }
     }
 }
 
 /** The sentence with [selection] in bold where the note will have it: at [start], else its first whole-word occurrence. */
-internal fun boldSelection(sentence: String, selection: String, start: Int? = null): AnnotatedString = buildAnnotatedString {
+internal fun boldSelection(sentence: String, selection: String, start: Int? = null, style: SpanStyle = SpanStyle(fontWeight = FontWeight.Bold)): AnnotatedString = buildAnnotatedString {
     append(sentence)
-    NoteBuilder.selectionRange(sentence, selection, start)?.let { addStyle(SpanStyle(fontWeight = FontWeight.Bold), it.first, it.last + 1) }
+    NoteBuilder.selectionRange(sentence, selection, start)?.let { addStyle(style, it.first, it.last + 1) }
 }
+
+/** What a group without a definition is written in: an error only when no other group has one, a remark otherwise. */
+@Composable
+private fun missingColor(othersFound: Boolean): Color =
+    if (othersFound) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error
+
+/** "2.4 s": how long the clip is. */
+internal fun clipSeconds(ms: Long): String = "${ms.coerceAtLeast(0) / 1000}.${ms.coerceAtLeast(0) / 100 % 10} s"
 
 /** Shown when Anki already has the note; duplicates are never added. */
 const val DUPLICATE_MESSAGE = "Already in Anki — not added"
 
-/** The small card: word, the first definition, the sentence, and a + that adds the note as it is. */
+/** An index card on top of the page: the word, its definitions, the sentence with the word marked, and the note's button. */
 @Composable
 fun MiningPopupContent(state: MiningUiState, request: MiningRequest, actions: MiningActions, onExpand: () -> Unit) {
-    androidx.compose.material3.Card(Modifier.fillMaxWidth().testTag("mining-popup")) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    state.word.ifBlank { request.selection },
-                    style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.weight(1f).testTag("popup-word"),
-                )
-                TextButton(onClick = onExpand, modifier = Modifier.testTag("popup-edit")) { Text("Edit") }
-                androidx.compose.material3.FilledIconButton(
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        shape = MaterialTheme.shapes.large, color = if (LocalDarkTheme.current) scheme.surfaceContainerHigh else scheme.surfaceContainerLowest,
+        modifier = Modifier.fillMaxWidth().testTag("mining-popup"),
+    ) {
+        Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(
+                state.word.ifBlank { request.selection },
+                style = MaterialTheme.typography.bookWord,
+                modifier = Modifier.fillMaxWidth().testTag("popup-word"),
+            )
+            Column(Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                val first = @Composable { PopupDefinition(state.group1.getOrNull(state.group1Index), state.def1Edit, state.group1Loading, state.hasDefinition2, "popup-def") }
+                // Group 2 (often a translation) goes on the card too, so it is shown as well.
+                val second = @Composable {
+                    if (state.prefs.group2Enabled) PopupDefinition(state.group2.getOrNull(state.group2Index), state.def2Edit, state.group2Loading, state.hasDefinition1, "popup-def2")
+                }
+                // A definition comes before the remark that the other group has none.
+                if (!state.group1Loading && !state.hasDefinition1 && state.hasDefinition2) { second(); first() } else { first(); second() }
+            }
+            Text(
+                boldSelection(state.sentence, request.selection, request.selectionStart, markedWord()),
+                style = MaterialTheme.typography.bookText.copy(fontSize = 15.sp, lineHeight = 22.sp),
+                modifier = Modifier.fillMaxWidth().testTag("popup-sentence"),
+            )
+            DeckNotice(state, request, actions.onDeck)
+            if (state.duplicateWarning) DuplicateNotice(state.word, state.deleting, actions.onDeleteExisting)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onExpand, modifier = Modifier.textAligned().testTag("popup-edit")) { Text("Edit") }
+                Button(
                     onClick = { actions.onAdd(false) },
                     enabled = !state.adding && state.sentence.isNotBlank() && !state.duplicateWarning,
                     modifier = Modifier.testTag("popup-add"),
-                ) { Text("+", style = MaterialTheme.typography.titleLarge) }
+                ) { Text("Add note") }
             }
-            Column(Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                PopupDefinition(state.group1.getOrNull(state.group1Index), state.def1Edit, state.group1Loading, "popup-def")
-                // Group 2 (often a translation) goes on the card too, so it is shown as well.
-                if (state.prefs.group2Enabled) {
-                    PopupDefinition(state.group2.getOrNull(state.group2Index), state.def2Edit, state.group2Loading, "popup-def2")
-                }
-            }
-            Text(
-                boldSelection(state.sentence, request.selection, request.selectionStart),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.fillMaxWidth().testTag("popup-sentence"),
-            )
-            DeckNotice(state, request)
-            if (state.duplicateWarning) DuplicateNotice(state.word, state.deleting, actions.onDeleteExisting)
         }
     }
 }
 
-/** One group's definition in the popup: red when there is none, since "+" then refuses to add. */
+/** One group's definition in the popup. A group without one says so: in red when the note would be refused, small and grey otherwise. */
 @Composable
-private fun PopupDefinition(result: LookupResult?, edit: String?, loading: Boolean, tag: String) {
-    if (result == null) {
+private fun PopupDefinition(result: LookupResult?, edit: String?, loading: Boolean, othersFound: Boolean, tag: String) {
+    val (text, html) = if (result == null && edit == null) (if (loading) "Looking up…" else "No definition") to "" else definitionOf(result, edit)
+    if (html.isEmpty() && edit == null) {
         Text(
-            if (loading) "Looking up…" else "No definition",
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (loading) Color.Unspecified else MaterialTheme.colorScheme.error,
+            text,
+            style = if (othersFound) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
+            color = if (result == null && loading) MaterialTheme.colorScheme.onSurfaceVariant else missingColor(othersFound),
             modifier = Modifier.testTag(tag),
         )
         return
     }
     Column {
-        val (text, html) = definitionOf(result, edit)
-        Text(
-            if (html.isEmpty()) AnnotatedString(text) else AnnotatedString.fromHtml(html),
-            style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag(tag),
-            color = if (html.isEmpty() && edit == null) MaterialTheme.colorScheme.error else Color.Unspecified,
-        )
-        Text(result.source, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(if (html.isEmpty()) AnnotatedString(text) else AnnotatedString.fromHtml(html), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag(tag))
+        result?.let { Text(it.source, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }
 
@@ -434,22 +510,20 @@ private fun DuplicateNotice(word: String, deleting: Boolean, onDelete: () -> Uni
 
 const val NO_DECK_WARNING = "No deck set: choose one in Settings → Anki, or with Deck for this book…"
 
+/** Names the deck itself, without the decks above it. */
 fun otherBookDeckNote(deck: String): String =
-    "Notes go to \"$deck\", which isn't named after this book. Deck for this book… gives it its own."
+    "Goes to the deck \u201c${deck.substringAfterLast("::")}\u201d, which isn't named after this book. Tap to change it."
 
-/** A blank deck in red; a deck not named after the book, in grey. Nothing until the deck settings are read. */
+/** A blank deck in red; a deck not named after the book, in grey. Nothing until the deck settings are read. Tapping it chooses the book's deck. */
 @Composable
-private fun DeckNotice(state: MiningUiState, request: MiningRequest) {
+private fun DeckNotice(state: MiningUiState, request: MiningRequest, onDeck: () -> Unit) {
     if (!state.deckKnown) return
     val deck = state.deck
+    val modifier = Modifier.fillMaxWidth().clickable(onClickLabel = "Choose the deck for this book", onClick = onDeck).padding(vertical = 4.dp).testTag("deck-notice")
     when {
-        deck.isBlank() -> Text(
-            NO_DECK_WARNING, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
-            modifier = Modifier.testTag("deck-notice"),
-        )
+        deck.isBlank() -> Text(NO_DECK_WARNING, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = modifier)
         !deckNamesBook(deck, request.book.title) -> Text(
-            otherBookDeckNote(deck), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.testTag("deck-notice"),
+            otherBookDeckNote(deck), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier,
         )
     }
 }

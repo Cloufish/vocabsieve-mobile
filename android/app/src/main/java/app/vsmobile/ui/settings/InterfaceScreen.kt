@@ -24,7 +24,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Slider
+import app.vsmobile.ui.theme.InkSlider
+import app.vsmobile.ui.theme.bookText
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -106,7 +107,7 @@ fun InterfaceScreen(settings: InterfaceSettings, miningSettings: MiningSettings,
         }
 
         Text("Text size: ${(scale * 100).roundToInt()}%", style = MaterialTheme.typography.titleMedium)
-        Slider(
+        InkSlider(
             value = scale,
             onValueChange = { scale = (it * 10).roundToInt() / 10f },
             onValueChangeFinished = { scope.launch { settings.setTextScale(scale) } },
@@ -115,7 +116,7 @@ fun InterfaceScreen(settings: InterfaceSettings, miningSettings: MiningSettings,
         )
         Text("Applies to the transcript, the e-book reader and the mining sheet.", style = MaterialTheme.typography.bodySmall)
         ScaledText(scale) {
-            Text("The quick brown fox jumps over the lazy dog.", style = MaterialTheme.typography.bodyLarge)
+            Text("The quick brown fox jumps over the lazy dog.", style = MaterialTheme.typography.bookText)
         }
 
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

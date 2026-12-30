@@ -24,7 +24,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.res.painterResource
+import app.vsmobile.R
 import app.vsmobile.dict.LingvaSource
+import app.vsmobile.ui.theme.textAligned
 import app.vsmobile.lang.LemmaPolicy
 import app.vsmobile.pron.PRON_SOURCE_NAMES
 import app.vsmobile.settings.MiningPrefs
@@ -92,6 +98,7 @@ fun SourcesScreen(
             )
         }
         Text("Group 1", style = MaterialTheme.typography.titleMedium)
+        Text("The first one that knows the word gives the definition.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (g1.isEmpty()) Text("No sources", style = MaterialTheme.typography.bodySmall)
         g1.forEachIndexed { i, name ->
             SourceRow("g1", i, name, name in known, g1.size, moveLabel = "Move to Group 2",
@@ -127,7 +134,7 @@ fun SourcesScreen(
                     googleTranslateNote(googleDirect, prefs.lingvaUrl),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Row {
+                Row(Modifier.textAligned()) {
                     TextButton(onClick = { edit { a, b -> (if (name in a || name in b) a else a + name) to b } }, modifier = Modifier.testTag("avail-add1-$name")) { Text("Add to Group 1") }
                     TextButton(onClick = { edit { a, b -> a to (if (name in a || name in b) b else b + name) } }, modifier = Modifier.testTag("avail-add2-$name")) { Text("Add to Group 2") }
                 }
@@ -151,13 +158,30 @@ private fun SourceRow(
     onMove: () -> Unit,
     onRemove: () -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().testTag("$group-row-$index")) {
-        Text(if (isKnown) name else "$name (not installed)", color = if (isKnown) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onUp, enabled = index > 0, modifier = Modifier.testTag("$group-up-$index")) { Text("↑") }
-            TextButton(onClick = onDown, enabled = index < size - 1, modifier = Modifier.testTag("$group-down-$index")) { Text("↓") }
-            TextButton(onClick = onMove, modifier = Modifier.testTag("$group-move-$index")) { Text(moveLabel) }
-            TextButton(onClick = onRemove, modifier = Modifier.testTag("$group-remove-$index")) { Text("Remove") }
+    var open by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().testTag("$group-row-$index"), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            if (isKnown) name else "$name (not installed)",
+            color = if (isKnown) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
+            modifier = Modifier.weight(1f),
+        )
+        // A single source has no order.
+        if (size > 1) {
+            IconButton(onClick = onUp, enabled = index > 0, modifier = Modifier.testTag("$group-up-$index")) {
+                Icon(painterResource(R.drawable.ic_arrow_upward), contentDescription = "Ask $name earlier", modifier = Modifier.size(20.dp))
+            }
+            IconButton(onClick = onDown, enabled = index < size - 1, modifier = Modifier.testTag("$group-down-$index")) {
+                Icon(painterResource(R.drawable.ic_arrow_downward), contentDescription = "Ask $name later", modifier = Modifier.size(20.dp))
+            }
+        }
+        Box {
+            IconButton(onClick = { open = true }, modifier = Modifier.testTag("$group-more-$index")) {
+                Icon(painterResource(R.drawable.ic_more), contentDescription = "More for $name", modifier = Modifier.size(20.dp))
+            }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                DropdownMenuItem(text = { Text(moveLabel) }, onClick = { open = false; onMove() }, modifier = Modifier.testTag("$group-move-$index"))
+                DropdownMenuItem(text = { Text("Remove") }, onClick = { open = false; onRemove() }, modifier = Modifier.testTag("$group-remove-$index"))
+            }
         }
     }
 }

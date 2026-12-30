@@ -112,9 +112,8 @@ class ReaderViewModel(private val bookId: String, private val deps: ReaderDeps) 
             val b = book.filterNotNull().first()
             val uri = b.epubUri
             if (uri == null) { _doc.value = ReaderUi.Failed("This book has no EPUB file"); return@launch }
-            val cached = lastDoc.get()?.takeIf { it.first == uri }?.second
-            val doc = cached ?: try {
-                withContext(deps.io) { parseEpub { deps.open(uri) } }.also { lastDoc.set(uri to it) }
+            val doc = try {
+                withContext(deps.io) { parsedEpub(uri, deps.open) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: EpubException) {
@@ -124,11 +123,7 @@ class ReaderViewModel(private val bookId: String, private val deps: ReaderDeps) 
                 _doc.value = ReaderUi.Failed("Couldn't open the book: ${e.message ?: e.javaClass.simpleName}"); return@launch
             }
             val state = deps.bookStates.load(bookId)
-            val chapter = state?.let { s ->
-                doc.chapters.indexOfFirst { it.title == s.chapterName }.takeIf { it >= 0 && s.chapterName.isNotEmpty() }
-                    ?: s.chapterIndex.coerceIn(0, doc.chapters.lastIndex)
-            } ?: 0
-            val paragraph = (state?.positionMs ?: 0L).toInt().coerceIn(0, doc.chapters[chapter].paragraphs.lastIndex)
+            val (chapter, paragraph) = app.vsmobile.library.readerPlace(doc, state)
             saved = state?.let { chapter to paragraph }
             _position.value = ReaderPosition(chapter, paragraph, 1)
             _doc.value = ReaderUi.Ready(doc)
@@ -246,6 +241,10 @@ class ReaderViewModel(private val bookId: String, private val deps: ReaderDeps) 
         /** The book opened last, parsed, so going back to it from the library is quick. One book: a parsed novel can be large. */
         private val lastDoc = AtomicReference<Pair<String, EpubDoc>?>(null)
         internal fun forgetLastDoc() = lastDoc.set(null)
+
+        /** The e-book at [uri], from memory when it is the one opened last. */
+        fun parsedEpub(uri: String, open: (String) -> java.io.InputStream): EpubDoc =
+            lastDoc.get()?.takeIf { it.first == uri }?.second ?: parseEpub { open(uri) }.also { lastDoc.set(uri to it) }
         const val BOOKMARK_TEXT_CHARS = 200
     }
 }

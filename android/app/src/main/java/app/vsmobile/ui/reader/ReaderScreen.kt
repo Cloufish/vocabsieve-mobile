@@ -526,7 +526,7 @@ fun BookFindSheet(doc: EpubDoc, onPick: (BookHit) -> Unit, onDismiss: () -> Unit
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     Text(doc.chapters[h.chapter].title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.outline, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(highlighted(snippet(h.text, query), query), style = MaterialTheme.typography.bodyMedium)
+                    Text(highlighted(snippet(h.text, query), query, app.vsmobile.ui.theme.markedWord()), style = MaterialTheme.typography.bodyMedium.copy(fontFamily = app.vsmobile.ui.theme.ReadingFamily))
                 }
             }
         }

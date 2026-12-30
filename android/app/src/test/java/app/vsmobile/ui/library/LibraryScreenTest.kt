@@ -103,6 +103,75 @@ class LibraryScreenTest {
         rule.waitUntil(10_000) { vm.books.value.isNotEmpty() && vm.states.value.size == finished.size + started.size }
     }
 
+    private val resumed = mutableListOf<String>()
+
+    /** The library as the app shows it: on Started, where the book listened to last comes first with the line it stopped at. */
+    private fun showContinue(started: List<Book> = listOf(solo), line: String? = "Zwei.", books: List<Book> = panem + solo) {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val player = PlayerSettings(PreferenceDataStoreFactory.create(produceFile = { file }))
+        repo = LibraryRepository(ctx, player)
+        states = BookStateRepository(db)
+        runBlocking { for (b in started) states.savePosition(b.id, 0, "Kapitel 2", 1000, 1f) }
+        vm = LibraryViewModel(repo, player, states, emptyFlow())
+        rule.setContent {
+            LibraryScreen(vm, onOpenBook = { opened += it.id }, onMessage = {}, onResume = { resumed += it.id }, lastLine = { _, _ -> line })
+        }
+        rule.waitUntil(10_000) { vm.loaded.value }
+        repo.publish(books)
+        rule.waitUntil(10_000) { vm.books.value.isNotEmpty() && vm.states.value.size == started.size }
+    }
+
+    @Test fun startedBeginsWithTheBookToContinueAndTheLineItStoppedAt() {
+        showContinue()
+        rule.onNodeWithTag("continue").assertIsDisplayed()
+        rule.onNodeWithTag("last-line", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNode(hasText("Zwei.")).assertExists()
+        rule.onNode(hasText("Kapitel 2")).assertExists()
+        rule.onAllNodesWithText("Solo Buch").assertCountEquals(1) // not in the list below as well
+    }
+
+    @Test fun playContinuesTheBookAndTappingItOnlyOpensIt() {
+        showContinue()
+        rule.onNodeWithTag("continue-play").performClick()
+        assertEquals(listOf("root/Solo"), resumed)
+        assertEquals(emptyList<String>(), opened)
+        rule.onNodeWithText("Solo Buch").performClick()
+        assertEquals(listOf("root/Solo"), opened)
+    }
+
+    @Test fun withoutATranscriptThereIsNoLine() {
+        showContinue(line = null)
+        rule.onNodeWithTag("continue").assertIsDisplayed()
+        rule.onAllNodesWithTag("last-line", useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    @Test fun onlyStartedHasTheBookToContinue() {
+        showContinue()
+        rule.onNodeWithText("All (4)").performClick()
+        rule.onAllNodesWithTag("continue").assertCountEquals(0)
+        rule.onNodeWithText("Solo Buch").assertIsDisplayed()
+        rule.onNodeWithText("Started (1)").performClick()
+        rule.runOnIdle { vm.setQuery("solo") }
+        rule.onAllNodesWithTag("continue").assertCountEquals(0)
+        rule.onNodeWithText("Solo Buch").assertIsDisplayed()
+    }
+
+    @Test fun theBookToContinueCanBeSelectedLikeTheOthers() {
+        showContinue()
+        rule.onNodeWithText("Solo Buch").performTouchInput { longClick() }
+        assertEquals(setOf("root/Solo"), vm.selection.value)
+        rule.onNodeWithText("Cancel").performClick()
+        rule.onNodeWithText("Solo Buch").performTouchInput { longClick() }
+        rule.onNodeWithText("Select all").performClick()
+        assertEquals(setOf("root/Solo"), vm.selection.value)
+    }
+
+    @Test fun withNothingStartedTheNewBooksAreOneTapAway() {
+        showContinue(started = emptyList())
+        rule.onNodeWithText("See new books").performClick()
+        assertEquals(LibraryTab.NEW, vm.chosenTab.value)
+    }
+
     private fun back() { rule.waitForIdle(); rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle() }
 
     @Test fun theLibraryOpensOnTheStartedTab() {

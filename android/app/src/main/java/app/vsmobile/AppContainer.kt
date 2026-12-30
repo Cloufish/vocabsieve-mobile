@@ -152,6 +152,24 @@ class AppContainer(context: Context) {
     val dictionaryImporter = DictionaryImporter(database, database.dictDao())
     val importManager = ImportManager(appScope, dictionaryImporter)
     val bookStateRepository = BookStateRepository(database)
+
+    /** The sentence a book was left at, for the library. */
+    val lastLine = app.vsmobile.library.LastLine(
+        cues = { uri -> app.vsmobile.transcript.readTranscript(appContext.contentResolver, uri) { profileStore.active.first().lang } },
+        offsetMs = { id -> playerSettings.cueOffsetMs(id).first() },
+        doc = { uri ->
+            kotlinx.coroutines.withContext(Dispatchers.IO) {
+                try {
+                    app.vsmobile.ui.reader.ReaderViewModel.parsedEpub(uri) {
+                        appContext.contentResolver.openInputStream(android.net.Uri.parse(it)) ?: throw java.io.FileNotFoundException(it)
+                    }
+                } catch (e: Exception) {
+                    Log.w("LastLine", "Couldn't read $uri", e)
+                    null
+                }
+            }
+        },
+    )
     val hardcoverSettings = app.vsmobile.settings.HardcoverSettings(dataStore)
     val hardcover = app.vsmobile.hardcover.Hardcover(
         app.vsmobile.hardcover.UrlHardcoverHttp(), token = hardcoverSettings::tokenNow, store = hardcoverSettings, cacheDir = appContext.cacheDir,

@@ -58,6 +58,7 @@ class SourcesScreenTest {
 
     @Test fun movingToGroup2RemovesFromGroup1() {
         show()
+        rule.onNodeWithTag("g1-more-0").performClick()
         rule.onNodeWithTag("g1-move-0").performClick()
         rule.waitUntil(5_000) { "A" in prefs().group2 }
         assertEquals(listOf("B", "C"), prefs().group1)

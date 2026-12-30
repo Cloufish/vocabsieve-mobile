@@ -64,11 +64,11 @@ class MiningSheetTest {
     @Test fun arrowsPageThroughTheResults() {
         val paged = mutableListOf<Int>()
         show(paged = paged)
-        rule.onNodeWithText("1/2 \u00B7 Wiktionary (English)").assertExists()
+        rule.onNodeWithText("Wiktionary (English), 1 of 2").assertExists()
         rule.onNodeWithTag("def1-prev").assertIsNotEnabled()
         rule.onNodeWithTag("def1-next").performClick()
         rule.waitForIdle()
-        rule.onNodeWithText("2/2 \u00B7 Wiktionary (English)").assertExists()
+        rule.onNodeWithText("Wiktionary (English), 2 of 2").assertExists()
         assertEquals(listOf(1), paged)
     }
 
@@ -86,7 +86,38 @@ class MiningSheetTest {
     @Test fun playIsDisabledAndTheMessageShownWithoutAClip() {
         show(initial = MiningUiState(clipError = CLIP_FAILED_MESSAGE))
         rule.onNodeWithText("Couldn't cut audio clip").assertExists()
-        rule.onNodeWithText("\u25B6 Play").assertIsNotEnabled()
+        rule.onNodeWithTag("play-clip").assertIsNotEnabled()
+    }
+
+    @Test fun theClipsEndsShowWhereTheyAreAndMoveByHalfASecond() {
+        val start = mutableListOf<Int>()
+        val end = mutableListOf<Int>()
+        rule.setContent {
+            MiningSheetContent(
+                MiningUiState(sentence = "Er lief.", requestedRange = 7_000L to 9_450L), request(),
+                MiningActions(onNudgeStart = { start += it }, onNudgeEnd = { end += it }),
+            )
+        }
+        rule.onNodeWithTag("clip-start").assertTextEquals("0:07.0")
+        rule.onNodeWithTag("clip-end").assertTextEquals("0:09.4")
+        rule.onNodeWithText("Play 2.4 s").assertExists()
+        rule.onNodeWithTag("start-minus").performScrollTo().performClick()
+        rule.onNodeWithTag("end-plus").performScrollTo().performClick()
+        assertEquals(listOf(-500) to listOf(500), start to end)
+    }
+
+    @Test fun theWordIsMarkedInItsSentence() {
+        val mark = androidx.compose.ui.text.SpanStyle(background = androidx.compose.ui.graphics.Color.Yellow)
+        val s = boldSelection("Er lief schnell.", "lief", null, mark)
+        assertEquals("Er lief schnell.", s.text)
+        assertEquals(listOf(Triple(3, 7, mark)), s.spanStyles.map { Triple(it.start, it.end, it.item) })
+    }
+
+    @Test fun aGroupWithoutADefinitionOnlyMattersWhenTheOtherHasNoneEither() {
+        val missing = listOf(app.vsmobile.dict.LookupResult.NotFound("duden"))
+        val both = MiningUiState(group1 = missing, group2 = found, prefs = MiningPrefs(group2Enabled = true))
+        assertEquals(false to true, both.hasDefinition1 to both.hasDefinition2)
+        assertEquals(false, both.copy(prefs = MiningPrefs(group2Enabled = false)).hasDefinition2)
     }
 
     @Test fun deckLineAndDuplicateWarningRender() {
@@ -117,12 +148,19 @@ class MiningSheetTest {
         rule.onNodeWithTag("deck-notice").assertDoesNotExist()
     }
 
+    @Test fun theDeckNoticeNamesTheDeckAndOpensTheChoice() {
+        var opened = 0
+        rule.setContent { MiningPopupContent(MiningUiState(globalDeck = "L::Books::Der Marsianer", deckKnown = true), request(), MiningActions(onDeck = { opened++ }), onExpand = {}) }
+        rule.onNodeWithText("Goes to the deck \u201cDer Marsianer\u201d, which isn't named after this book. Tap to change it.").performClick()
+        assertEquals(1, opened)
+    }
+
     @Test fun nothingIsSaidBeforeTheDeckIsKnown() {
         show(initial = MiningUiState(globalDeck = ""))
         rule.onNodeWithTag("deck-notice").assertDoesNotExist()
     }
 
-    @Test fun thePopupShowsWordDefinitionSentenceAndAddsWithPlus() {
+    @Test fun thePopupShowsWordDefinitionSentenceAndAddsTheNote() {
         var added = 0
         var expanded = false
         rule.setContent {
@@ -140,7 +178,7 @@ class MiningSheetTest {
         assertTrue(expanded)
     }
 
-    @Test fun thePopupShowsGroup2TooAndAFailedOneInRed() {
+    @Test fun thePopupShowsGroup2TooAndWhyItFailed() {
         rule.setContent {
             MiningPopupContent(
                 MiningUiState(

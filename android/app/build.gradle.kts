@@ -23,8 +23,8 @@ android {
         applicationId = "app.vsmobile"
         minSdk = 29
         targetSdk = 36
-        versionCode = 66
-        versionName = "0.17.0"
+        versionCode = 67
+        versionName = "0.18.0"
         val googleTranslateUrl = if (forPlay) "" else "https://translate.googleapis.com/translate_a/single"
         buildConfigField("String", "GOOGLE_TRANSLATE_URL", "\"$googleTranslateUrl\"")
     }

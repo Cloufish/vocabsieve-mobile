@@ -20,6 +20,17 @@ class ThemeTest {
         Accent.entries.forEach { assertEquals(Color(it.seed), accentColorScheme(it, dark = false).primary) }
     }
 
+    /** The app's messages take their colours from the scheme, not Material's purple, and can be read. */
+    @Test fun messagesHaveTheSchemesOwnColours() {
+        val material = setOf(androidx.compose.material3.lightColorScheme().inversePrimary, androidx.compose.material3.darkColorScheme().inversePrimary)
+        for (a in Accent.entries) for (dark in listOf(false, true)) {
+            val s = accentColorScheme(a, dark)
+            assertTrue("${a.name} dark=$dark is Material's own", s.inversePrimary !in material)
+            assertTrue("${a.name} dark=$dark button ${contrast(s.inversePrimary, s.inverseSurface)}", contrast(s.inversePrimary, s.inverseSurface) >= 4.5f)
+            assertTrue("${a.name} dark=$dark text", contrast(s.inverseOnSurface, s.inverseSurface) >= 7f)
+        }
+    }
+
     @Test fun darkPrimaryHasContrastOnDarkSurface() {
         Accent.entries.forEach {
             val s = accentColorScheme(it, dark = true)

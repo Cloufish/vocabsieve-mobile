@@ -2,8 +2,10 @@ package app.vsmobile.ui.theme
 
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
@@ -16,6 +18,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import app.vsmobile.settings.Accent
 import app.vsmobile.settings.InterfacePrefs
 import app.vsmobile.settings.ThemeMode
@@ -33,8 +36,19 @@ fun VsTheme(
             if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         else -> accentColorScheme(prefs.accent, darkTheme)
     }
-    CompositionLocalProvider(LocalDarkTheme provides darkTheme) { MaterialTheme(colorScheme = colorScheme, typography = VsTypography, content = content) }
+    CompositionLocalProvider(LocalDarkTheme provides darkTheme) {
+        MaterialTheme(colorScheme = colorScheme, typography = VsTypography, shapes = VsShapes, content = content)
+    }
 }
+
+/** Corners of cut paper: small on covers and marks, never more than an index card's on what lies on top of the page. */
+private val VsShapes = Shapes(
+    extraSmall = RoundedCornerShape(4.dp),
+    small = RoundedCornerShape(6.dp),
+    medium = RoundedCornerShape(8.dp),
+    large = RoundedCornerShape(12.dp),
+    extraLarge = RoundedCornerShape(16.dp),
+)
 
 /** Resolves the theme mode against the system setting. */
 fun isDark(mode: ThemeMode, systemDark: Boolean): Boolean = when (mode) {
@@ -68,6 +82,7 @@ fun accentColorScheme(accent: Accent, dark: Boolean): ColorScheme {
             onTertiary = Color(0xFF111111),
             tertiaryContainer = lerp(secondary, Color.Black, 0.6f),
             onTertiaryContainer = lerp(secondary, Color.White, 0.8f),
+            inverseSurface = Color(0xFFE2E4E4), inverseOnSurface = Color(0xFF2B3031), inversePrimary = lerp(seed, Color.Black, 0.25f),
         )
     } else {
         val secondary = lerp(seed, muted, 0.55f)
@@ -84,6 +99,7 @@ fun accentColorScheme(accent: Accent, dark: Boolean): ColorScheme {
             onTertiary = Color.White,
             tertiaryContainer = lerp(secondary, Color.White, 0.8f),
             onTertiaryContainer = lerp(secondary, Color.Black, 0.6f),
+            inverseSurface = Color(0xFF2B3031), inverseOnSurface = Color(0xFFEFF1F1), inversePrimary = lerp(seed, Color.White, 0.6f),
         )
     }
 }
@@ -117,6 +133,8 @@ private val InkLight = lightColorScheme(
     surfaceContainer = Color(0xFFEAEDEB), surfaceContainerHigh = Color(0xFFE4E8E6),
     surfaceContainerHighest = Color(0xFFDEE2E0),
     outline = Color(0xFF71797B), outlineVariant = Color(0xFFC3CACB),
+    // The app's messages: a strip of the ink itself.
+    inverseSurface = Color(0xFF263034), inverseOnSurface = Color(0xFFEEF2F2), inversePrimary = Color(0xFF9BD0E2),
 )
 
 private val InkDark = darkColorScheme(
@@ -133,6 +151,7 @@ private val InkDark = darkColorScheme(
     surfaceContainer = Color(0xFF1D2325), surfaceContainerHigh = Color(0xFF272D2F),
     surfaceContainerHighest = Color(0xFF32383A),
     outline = Color(0xFF899295), outlineVariant = Color(0xFF3F484B),
+    inverseSurface = Color(0xFFDDE3E4), inverseOnSurface = Color(0xFF1D2426), inversePrimary = Color(0xFF1F4E5F),
 )
 
 /*
@@ -152,6 +171,7 @@ private val PaperLight = lightColorScheme(
     surfaceContainer = Color(0xFFEBDFC5), surfaceContainerHigh = Color(0xFFE5D8BD),
     surfaceContainerHighest = Color(0xFFDFD1B5),
     outline = Color(0xFF85776A), outlineVariant = Color(0xFFD3C4AA),
+    inverseSurface = Color(0xFF3B2F24), inverseOnSurface = Color(0xFFF8EFDD), inversePrimary = Color(0xFFE8C6A2),
 )
 
 private val PaperDark = darkColorScheme(
@@ -168,4 +188,5 @@ private val PaperDark = darkColorScheme(
     surfaceContainer = Color(0xFF2F2821), surfaceContainerHigh = Color(0xFF3A322A),
     surfaceContainerHighest = Color(0xFF453C33),
     outline = Color(0xFF9C8F7E), outlineVariant = Color(0xFF4A4034),
+    inverseSurface = Color(0xFFEADFCB), inverseOnSurface = Color(0xFF33281D), inversePrimary = Color(0xFF6E4122),
 )

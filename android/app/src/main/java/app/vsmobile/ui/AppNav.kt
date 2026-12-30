@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SnackbarHostState
@@ -120,6 +119,7 @@ fun AppNav(container: AppContainer) {
     val readerVm: ReaderViewModel? = backStack?.takeIf { route == READER_ROUTE }?.let { readerViewModel(it.arguments?.getString("bookId").orEmpty(), container, it) }
     val readerSheets = remember(readerVm) { ReaderSheets() }
     val snackbar = remember { SnackbarHostState() }
+    var controlsHeight by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     val hardcoverToken by container.hardcoverSettings.token.collectAsStateWithLifecycle("")
     val ankiStatus by container.statusMonitor.status.collectAsStateWithLifecycle()
@@ -157,7 +157,7 @@ fun AppNav(container: AppContainer) {
         )
     }
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { Messages(snackbar, if (playerVm != null) controlsHeight else 0) },
         topBar = {
             TopAppBar(
                 title = {
@@ -274,6 +274,11 @@ fun AppNav(container: AppContainer) {
                 LibraryScreen(
                     vm, onOpenBook = { book -> nav.navigate((if (book.isEbook) "reader/" else "player/") + Uri.encode(book.id)) }, onMessage = showMessage,
                     listenedTodayMs = listened, listeningDays = listeningDays, cardsByDay = cardsByDay, dailyGoalMinutes = playerPrefs?.dailyGoalMinutes ?: 0,
+                    onResume = { book ->
+                        if (!book.isEbook) container.playerConnection.openBook(book, play = true)
+                        nav.navigate((if (book.isEbook) "reader/" else "player/") + Uri.encode(book.id))
+                    },
+                    lastLine = container.lastLine::of, lang = activeProfile?.lang ?: "de",
                     onOpenCards = { nav.navigate("cards") },
                     hardcover = container.hardcover.takeIf { hardcoverToken.isNotBlank() }, hardcoverRatings = hardcoverRatings,
                     hardcoverLanguage = activeProfile?.let { app.vsmobile.lang.languageInfo(it.lang).englishName },
@@ -281,7 +286,10 @@ fun AppNav(container: AppContainer) {
             }
             composable(PLAYER_ROUTE, arguments = listOf(navArgument("bookId") { type = NavType.StringType })) { entry ->
                 val bookId = entry.arguments?.getString("bookId").orEmpty()
-                PlayerScreen(playerViewModel(bookId, container, entry), playerSheets, container, onMessage = showMessage, onAdded = showAdded)
+                PlayerScreen(
+                    playerViewModel(bookId, container, entry), playerSheets, container, onMessage = showMessage, onAdded = showAdded,
+                    onControlsHeight = { controlsHeight = it },
+                )
             }
             composable(READER_ROUTE, arguments = listOf(navArgument("bookId") { type = NavType.StringType })) { entry ->
                 val bookId = entry.arguments?.getString("bookId").orEmpty()

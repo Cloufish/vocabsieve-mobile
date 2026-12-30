@@ -124,7 +124,7 @@ fun TranscriptView(
     }
 
     Box(modifier.nestedScroll(userScrollDetector)) {
-        val cueHighlight = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = if (LocalDarkTheme.current) 0.55f else 0.6f)
+        val cueHighlight = app.vsmobile.ui.theme.markerColor()
         LazyColumn(Modifier.fillMaxSize(), state = listState) {
             itemsIndexed(cues, key = { i, c -> "${c.startMs}:$i" }) { index, cue ->
                 val current = index == currentIndex

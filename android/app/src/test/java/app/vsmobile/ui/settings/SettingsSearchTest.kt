@@ -37,6 +37,11 @@ class SettingsIndexTest {
         assertEquals(SettingsPage.entries.size, SettingsPage.entries.map { it.icon }.distinct().size)
     }
 
+    @Test fun everyPageButProfilesIsUnderAHeading() {
+        assertEquals(listOf(SettingsPage.PROFILES), SettingsPage.entries.filter { it.section == null })
+        assertEquals(SettingsSection.entries, SettingsPage.entries.mapNotNull { it.section }.distinct())
+    }
+
     @Test fun blankOrUnknownQueriesFindNothing() {
         assertTrue(searchSettings("   ").isEmpty())
         assertTrue(searchSettings("zzzz").isEmpty())

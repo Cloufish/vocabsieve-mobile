@@ -15,7 +15,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import app.vsmobile.ui.theme.InkSlider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -65,10 +67,10 @@ fun PlayerSettingsScreen(
     var clipPadding by remember(mining.clipPaddingMs) { mutableFloatStateOf(mining.clipPaddingMs.toFloat()) }
 
     Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Library folders", style = MaterialTheme.typography.titleMedium)
+        Section("Library folders")
         prefs.libraryRoots.forEach { root ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(rootLabel(root), Modifier.weight(1f))
+                Text(rootLabel(root), Modifier.weight(1f).padding(end = 12.dp))
                 TextButton(onClick = {
                     scope.launch {
                         settings.removeRoot(root)
@@ -86,8 +88,20 @@ fun PlayerSettingsScreen(
         }
         Button(onClick = picker) { Text("Add library folder") }
 
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                Text("Download missing covers")
+                Text(
+                    "For books with no cover image, search Apple Books and Open Library by the folder name",
+                    style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                )
+            }
+            Switch(checked = prefs.downloadCovers, onCheckedChange = { b -> scope.launch { settings.setDownloadCovers(b) } })
+        }
+
+        Section("Playback")
         Text("Skip interval: ${skip.roundToInt()} s")
-        Slider(
+        InkSlider(
             value = skip,
             onValueChange = { skip = it },
             onValueChangeFinished = { scope.launch { settings.setSkipSeconds(skip.roundToInt()) } },
@@ -96,7 +110,7 @@ fun PlayerSettingsScreen(
         )
 
         Text("Default speed: ${"%.1f".format((speed * 10).roundToInt() / 10f)}x")
-        Slider(
+        InkSlider(
             value = speed,
             onValueChange = { speed = it },
             onValueChangeFinished = { scope.launch { settings.setDefaultSpeed((speed * 10).roundToInt() / 10f) } },
@@ -105,12 +119,35 @@ fun PlayerSettingsScreen(
         )
 
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Pause after tapping a word", Modifier.weight(1f))
+            Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                Text("Go back a little when resuming")
+                Text(
+                    "After a pause of 10 s or more: 2 s back, 5 s after a minute, 10 s after an hour",
+                    style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                )
+            }
+            Switch(checked = prefs.rewindOnResume, onCheckedChange = { b -> scope.launch { settings.setRewindOnResume(b) } }, modifier = Modifier.testTag("rewind-on-resume"))
+        }
+
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                Text("Skip silences")
+                Text(
+                    "Shortens long pauses in the narration. Card audio is not changed",
+                    style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                )
+            }
+            Switch(checked = prefs.skipSilence, onCheckedChange = { b -> scope.launch { settings.setSkipSilence(b) } }, modifier = Modifier.testTag("skip-silence"))
+        }
+
+        Section("Looking words up")
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Pause after tapping a word", Modifier.weight(1f).padding(end = 12.dp))
             Switch(checked = prefs.autoPauseOnTap, onCheckedChange = { b -> scope.launch { settings.setAutoPause(b) } })
         }
 
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Play on after the lookup closes or the card is added", Modifier.weight(1f))
+            Text("Play on after the lookup closes or the card is added", Modifier.weight(1f).padding(end = 12.dp))
             Switch(
                 checked = prefs.resumeAfterLookup,
                 enabled = prefs.autoPauseOnTap,
@@ -120,7 +157,7 @@ fun PlayerSettingsScreen(
         }
 
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f).padding(end = 12.dp)) {
                 Text("Go back to the word's line after the lookup")
                 Text(
                     "When the book was playing as you tapped the word",
@@ -130,6 +167,7 @@ fun PlayerSettingsScreen(
             Switch(checked = prefs.rewindAfterLookup, onCheckedChange = { b -> scope.launch { settings.setRewindAfterLookup(b) } }, modifier = Modifier.testTag("rewind-after-lookup"))
         }
 
+        Section("Transcript")
         Text("Follow playback again after scrolling the transcript")
         androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(0, 3, 5, 10, 30).forEach { s ->
@@ -142,31 +180,12 @@ fun PlayerSettingsScreen(
             }
         }
 
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Go back a little when resuming")
-                Text(
-                    "After a pause of 10 s or more: 2 s back, 5 s after a minute, 10 s after an hour",
-                    style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
-                )
-            }
-            Switch(checked = prefs.rewindOnResume, onCheckedChange = { b -> scope.launch { settings.setRewindOnResume(b) } }, modifier = Modifier.testTag("rewind-on-resume"))
-        }
+        if (fonts != null) FontSection(prefs.readerFont, fonts, onSelect = { f -> scope.launch { settings.setReaderFont(f.name) } }, onMessage = onMessage)
 
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Skip silences")
-                Text(
-                    "Shortens long pauses in the narration. Card audio is not changed",
-                    style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
-                )
-            }
-            Switch(checked = prefs.skipSilence, onCheckedChange = { b -> scope.launch { settings.setSkipSilence(b) } }, modifier = Modifier.testTag("skip-silence"))
-        }
-
+        Section("Daily goal")
         var goal by remember(prefs.dailyGoalMinutes) { mutableFloatStateOf(prefs.dailyGoalMinutes.toFloat()) }
         Text(if (goal.roundToInt() == 0) "Daily listening goal for this profile: none" else "Daily listening goal for this profile: ${goal.roundToInt()} min")
-        Slider(
+        InkSlider(
             value = goal,
             onValueChange = { goal = (it / 5).roundToInt() * 5f },
             onValueChangeFinished = { scope.launch { settings.setDailyGoalMinutes(goal.roundToInt()) } },
@@ -223,33 +242,9 @@ fun PlayerSettingsScreen(
             ) { Text("Send a test") }
         }
 
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Download missing covers")
-                Text(
-                    "For books with no cover image, search Apple Books and Open Library by the folder name",
-                    style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
-                )
-            }
-            Switch(checked = prefs.downloadCovers, onCheckedChange = { b -> scope.launch { settings.setDownloadCovers(b) } })
-        }
-
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Headset \"next\" button mines the current sentence", Modifier.weight(1f))
-            Switch(checked = mining.headsetNextMines, onCheckedChange = { b -> scope.launch { miningSettings.setHeadsetNextMines(b) } })
-        }
-
-        Text("\"Mine this moment\" length: ${lastN.roundToInt()} s")
-        Slider(
-            value = lastN,
-            onValueChange = { lastN = it },
-            onValueChangeFinished = { scope.launch { miningSettings.setLastNSeconds(lastN.roundToInt()) } },
-            valueRange = 5f..60f,
-            steps = 54,
-        )
-
+        Section("Cards")
         Text("Clip padding: ${clipPadding.roundToInt()} ms")
-        Slider(
+        InkSlider(
             value = clipPadding,
             onValueChange = { clipPadding = (it / 50).roundToInt() * 50f },
             onValueChangeFinished = { scope.launch { miningSettings.setClipPaddingMs(clipPadding.roundToInt()) } },
@@ -258,8 +253,25 @@ fun PlayerSettingsScreen(
         )
         Text("Extra audio kept before and after a mined sentence.", style = MaterialTheme.typography.bodySmall)
 
-        if (fonts != null) FontSection(prefs.readerFont, fonts, onSelect = { f -> scope.launch { settings.setReaderFont(f.name) } }, onMessage = onMessage)
+        Text("\"Mine this moment\" length: ${lastN.roundToInt()} s")
+        InkSlider(
+            value = lastN,
+            onValueChange = { lastN = it },
+            onValueChangeFinished = { scope.launch { miningSettings.setLastNSeconds(lastN.roundToInt()) } },
+            valueRange = 5f..60f,
+            steps = 54,
+        )
+
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Headset \"next\" button mines the current sentence", Modifier.weight(1f).padding(end = 12.dp))
+            Switch(checked = mining.headsetNextMines, onCheckedChange = { b -> scope.launch { miningSettings.setHeadsetNextMines(b) } })
+        }
     }
+}
+
+@Composable
+private fun Section(title: String) {
+    Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp).semantics { heading() })
 }
 
 /** "Transcript font": pick one; a named font needs the user's own file, the closest system font stands in until then. */

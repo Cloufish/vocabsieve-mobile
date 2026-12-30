@@ -45,7 +45,7 @@ fun BookmarksSheet(
     val list by bookmarks.collectAsStateWithLifecycle(initialValue = emptyList())
     ModalBottomSheet(onDismissRequest = onDismiss) {
         if (list.isEmpty()) {
-            Text("No bookmarks yet", modifier = Modifier.padding(24.dp), style = MaterialTheme.typography.bodyLarge)
+            Text("No bookmarks yet. The bookmark button keeps the line you are at.", modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp), style = MaterialTheme.typography.bodyLarge)
         }
         LazyColumn(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
             items(list, key = { it.id }) { b -> BookmarkRow(b, subtitle(b), onOpen = { onOpen(b) }, onDelete = { onDelete(b.id) }) }
@@ -67,7 +67,7 @@ private fun BookmarkRow(b: Bookmark, subtitle: String, onOpen: () -> Unit, onDel
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(bookmarkTitle(b), style = MaterialTheme.typography.bodyLarge, maxLines = 3)
+                Text(bookmarkTitle(b), style = MaterialTheme.typography.bodyLarge.copy(fontFamily = app.vsmobile.ui.theme.ReadingFamily), maxLines = 3)
                 Text(app.vsmobile.ui.theme.numerals(subtitle), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
             }
             TextButton(onClick = onDelete, modifier = Modifier.testTag("bookmark-delete-${b.id}")) { Text("Delete") }

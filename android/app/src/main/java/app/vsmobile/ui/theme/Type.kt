@@ -64,6 +64,14 @@ val VsTypography = Typography(
     labelSmall = ui(11, 16, FontWeight.SemiBold, 0.3),
 )
 
+/*
+ * Two voices. What comes from a book (its title, a sentence, the word looked up) is set in Literata, what the app says in
+ * Atkinson, so the text being learnt is never mistaken for the interface around it.
+ */
+val Typography.bookTitle: TextStyle get() = titleMedium.copy(fontFamily = ReadingFamily, fontSize = 17.sp, lineHeight = 22.sp)
+val Typography.bookText: TextStyle get() = bodyLarge.copy(fontFamily = ReadingFamily)
+val Typography.bookWord: TextStyle get() = titleLarge.copy(fontSize = 26.sp, lineHeight = 34.sp)
+
 /** These styles for a screen that shows text of [lang]: the right shapes of Chinese characters, and lines that begin on the right side. */
 fun Typography.inLanguage(lang: String): Typography {
     val locales = LocaleList(textLocale(lang))

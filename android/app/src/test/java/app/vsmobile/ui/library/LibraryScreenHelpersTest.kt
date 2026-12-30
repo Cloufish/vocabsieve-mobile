@@ -11,11 +11,12 @@ class LibraryScreenHelpersTest {
 
     @Test fun srtSummaryCountsReadyAndStale() {
         val book = Book("id", "t", listOf(ch(TranscriptStatus.READY), ch(TranscriptStatus.STALE), ch(TranscriptStatus.MISSING)), null)
-        assertEquals("2/3 transcripts, 1 stale", srtSummary(book))
+        assertEquals("2 of 3 transcripts, 1 older than the audio", srtSummary(book))
     }
 
     @Test fun srtSummaryWithoutStale() {
-        assertEquals("1/1 transcripts", srtSummary(Book("id", "t", listOf(ch(TranscriptStatus.READY)), null)))
+        assertEquals("With transcript", srtSummary(Book("id", "t", listOf(ch(TranscriptStatus.READY)), null)))
+        assertEquals("No transcript", srtSummary(Book("id", "t", listOf(ch(TranscriptStatus.MISSING), ch(TranscriptStatus.MISSING)), null)))
     }
 
     @Test fun initialsTakesFirstTwoWords() {
@@ -92,9 +93,10 @@ class LibraryScreenHelpersTest {
 
     @Test fun timeLines() {
         assertEquals("2h 56m / 12h 35m · 23%", timeLine(app.vsmobile.library.BookProgress(0.2333f, 176 * 60_000L, 755 * 60_000L), false, 755 * 60_000L))
-        assertEquals("10h 31m · 0%", timeLine(null, false, 631 * 60_000L))
+        assertEquals("10h 31m", timeLine(null, false, 631 * 60_000L)) // not started
+        assertEquals("0m / 10h 31m · 0%", timeLine(app.vsmobile.library.BookProgress(0f, 0L, 631 * 60_000L), false, 631 * 60_000L))
         assertEquals("✓ Finished · 10h 31m · 100%", timeLine(null, true, 631 * 60_000L))
-        assertEquals("0%", timeLine(null, false, null))
+        assertEquals("", timeLine(null, false, null))
         assertEquals("33%", timeLine(app.vsmobile.library.BookProgress(0.335f, null, null), false, null))
     }
 }

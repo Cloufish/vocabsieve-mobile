@@ -6,9 +6,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -17,9 +20,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 /** Settings index, with a search over every setting's name. */
@@ -81,20 +87,32 @@ fun SettingsHome(
                     leadingContent = { PageIcon(hit.page) },
                     modifier = Modifier.clickable { open(hit.page) }.testTag("settings-hit"),
                 )
-                HorizontalDivider()
             }
             return@Column
         }
-        ListItem(
-            headlineContent = { Text("Profiles") },
-            supportingContent = activeProfile?.let { name -> { Text("Active: $name") } },
-            leadingContent = { PageIcon(SettingsPage.PROFILES) },
-            modifier = Modifier.clickable(onClick = onOpenProfiles),
-        )
-        HorizontalDivider()
-        for (page in SettingsPage.entries.drop(1)) {
-            ListItem(headlineContent = { Text(page.title) }, leadingContent = { PageIcon(page) }, modifier = Modifier.clickable { open(page) })
-            HorizontalDivider()
+        PageRow(SettingsPage.PROFILES, activeProfile?.let { "Active: $it" } ?: SettingsPage.PROFILES.contents) { open(SettingsPage.PROFILES) }
+        for (section in SettingsSection.entries) {
+            Text(
+                section.title,
+                style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 4.dp).semantics { heading() },
+            )
+            for (page in SettingsPage.entries.filter { it.section == section }) PageRow(page, page.contents) { open(page) }
+        }
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun PageRow(page: SettingsPage, contents: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PageIcon(page)
+        Column(Modifier.padding(start = 16.dp)) {
+            Text(page.title, style = MaterialTheme.typography.bodyLarge)
+            Text(contents, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -102,5 +120,5 @@ fun SettingsHome(
 /** Not described: the page's name is next to it. */
 @Composable
 private fun PageIcon(page: SettingsPage) {
-    Icon(painterResource(page.icon), contentDescription = null, modifier = Modifier.testTag("settings-icon"))
+    Icon(painterResource(page.icon), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("settings-icon"))
 }

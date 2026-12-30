@@ -5,7 +5,9 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -50,7 +52,7 @@ private fun levelColors(): List<Color> {
 fun ListeningGraph(days: Map<Long, Long>, today: Long, modifier: Modifier = Modifier) {
     val cell = 12.dp
     val gap = 2.dp
-    val empty = MaterialTheme.colorScheme.surfaceVariant
+    val empty = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
     val outline = MaterialTheme.colorScheme.onSurface
     val levels = levelColors()
     // The column of today's week is the last one; its first row is that week's Monday.
@@ -75,6 +77,26 @@ fun ListeningGraph(days: Map<Long, Long>, today: Long, modifier: Modifier = Modi
     }
 }
 
+/** The last seven days as squares of the graph, today's outlined, so the week is seen without opening the statistics. */
+@Composable
+fun WeekStrip(days: Map<Long, Long>, today: Long, modifier: Modifier = Modifier) {
+    val cell = 10.dp
+    val gap = 3.dp
+    val empty = MaterialTheme.colorScheme.outlineVariant
+    val outline = MaterialTheme.colorScheme.onSurfaceVariant
+    val levels = levelColors()
+    Canvas(modifier.size(width = (cell + gap) * 7 - gap, height = cell).testTag("week-strip")) {
+        val c = cell.toPx()
+        val radius = CornerRadius(2.dp.toPx())
+        for (i in 0 until 7) {
+            val level = heatLevel(days[today - 6 + i] ?: 0L)
+            val topLeft = Offset(i * (c + gap.toPx()), 0f)
+            drawRoundRect(if (level == 0) empty else levels[level - 1], topLeft, Size(c, c), radius)
+            if (i == 6) drawRoundRect(outline, topLeft, Size(c, c), radius, style = Stroke(1.dp.toPx()))
+        }
+    }
+}
+
 @Composable
 fun ListeningStatsDialog(days: Map<Long, Long>, today: Long, onDismiss: () -> Unit, cards: Map<Long, Int> = emptyMap(), onOpenCards: (() -> Unit)? = null) {
     val s = streakSummary(days, today)
@@ -86,7 +108,7 @@ fun ListeningStatsDialog(days: Map<Long, Long>, today: Long, onDismiss: () -> Un
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.Start) {
                 ListeningGraph(days, today)
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(16.dp))
                 Stat("Daily average", formatListened(s.dailyAverageMs))
                 Stat("Days listened", "${s.daysPercent}%")
                 Stat("Longest streak", daysLabel(s.longest))
@@ -94,7 +116,7 @@ fun ListeningStatsDialog(days: Map<Long, Long>, today: Long, onDismiss: () -> Un
                 Spacer(Modifier.height(8.dp))
                 Stat("Cards added today", cardsLabel(cards[today] ?: 0), Modifier.testTag("cards-today"))
                 Stat("Cards in the last 7 days", cardsLabel(cardsThisWeek(cards, today)))
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(12.dp))
                 Text("A day counts from 1 minute of listening.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
@@ -103,9 +125,9 @@ fun ListeningStatsDialog(days: Map<Long, Long>, today: Long, onDismiss: () -> Un
 
 @Composable
 private fun Stat(label: String, value: String, modifier: Modifier = Modifier) {
-    Row(modifier) {
-        Text("$label: ", style = MaterialTheme.typography.bodyMedium)
-        Spacer(Modifier.width(2.dp))
-        Text(app.vsmobile.ui.theme.numerals(value), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+    // One baseline: the figures are Literata's, whose letters sit at another height than Atkinson's.
+    Row(modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f).alignByBaseline())
+        Text(app.vsmobile.ui.theme.numerals(value), style = MaterialTheme.typography.titleSmall, modifier = Modifier.alignByBaseline())
     }
 }
