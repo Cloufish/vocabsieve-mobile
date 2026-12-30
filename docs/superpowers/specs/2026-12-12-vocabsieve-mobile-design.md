@@ -21,7 +21,7 @@ Their setup today:
 
 1. **Player** for local mp3 audiobooks and podcasts in the user's Syncthing folders.
 2. **Live transcript from `X.srt`** that scrolls in sync with playback, with the current sentence highlighted and every word tappable.
-3. **Mining:** tap a word to see its lemma, dictionary lookups (two groups), frequency and pronunciation. Then add an Anki note with the **full sentence**, the word, definitions, and an **audio clip of that sentence cut from the mp3**.
+3. **Mining:** tap a word to see its lemma, dictionary lookups (two groups) and pronunciation. Then add an Anki note with the **full sentence**, the word, definitions, and an **audio clip of that sentence cut from the mp3**.
 4. **Anki integration** (AnkiDroid directly, or AnkiConnect) for decks, note types, fields, adding notes, media, and tracking queries.
 5. **Status page** in the style of Syncthing that shows live connection health to **AnkiConnect**.
 6. **Every setting in the 8 desktop configuration tabs** (General, Sources, Processing, Anki, Network, Tracking, Interface, Misc). The ones that make no sense on a phone are adapted (§7).
@@ -73,7 +73,8 @@ These would count as failure even if the app technically works:
 
 ### 6.2 Player
 
-- **Library:** the user picks one or more root folders. Each subfolder is a **book**, and the mp3s inside are its chapters, sorted naturally by filename. Podcasts are the same: one folder per show, one file per episode. Each item shows a transcript badge: ready (`.srt` found), missing, or stale.
+- **Library:** the user picks one or more root folders. Each subfolder is a **book**, and the mp3s inside are its chapters, sorted naturally by filename. Podcasts are the same: one folder per show, one file per episode. Each item says how much of it has a transcript: "With transcript", "2 of 3 transcripts", "No transcript", and how many are older than their audio.
+- **The book to go on with (0.18.0):** the Started tab, where the app opens, begins with the book listened to last, drawn large. It shows the transcript line it was left at (for an e-book, the paragraph) and a Play button that starts it from there. Tapping the book only opens it. The other started books follow below. The line comes from the saved position, so nothing more is stored; without a transcript there is no line.
 - **Per-book state:** current file and position (saved every few seconds and on pause), playback speed, bookmarks, and finished/unfinished.
 - **Controls:** play/pause, skip back and forward (default 15 s, configurable), previous and next sentence, speed 0.5×–3× with pitch kept, a sleep timer, and **auto-pause after mining** (on by default).
 - **Background playback:** a Media3/ExoPlayer service with a media session, so it works with the lock screen, Bluetooth headset buttons, and audio focus. A headset or notification action can **"Mine current sentence"**, which bookmarks the sentence so the user can mine it later in the app.
@@ -101,20 +102,22 @@ These would count as failure even if the app technically works:
 
 ### 6.4 Mining sheet and note creation
 
-This is the phone version of the desktop main window:
-- **Sentence** field. It's editable and pre-filled with the whole sentence. The word is bolded if "Bold selected word" is on, and the first letter is capitalised if the Misc option is on.
-- **Word** field (the lemma, editable) and a **Word frequency** display (stars or a number, per the Interface setting).
-- **Definition 1** and **Definition 2** panels. Each shows its dictionary group's results with `<` / `>` to page between sources (`n/N`). They're editable if "Allow directly editing definition fields" is on. Display mode and postprocessing come from the per-dictionary Processing settings.
-- **Audio:** a sentence clip preview with play and ±0.5 s trim handles. There's also a pronunciation row from the enabled pronunciation sources (Forvo).
+A tap on a word first opens a **card** (since 0.9.4): the word, its definitions, the sentence with the word marked, **Edit** and **Add note**. When one dictionary group has no definition but the other has, the definition comes first and the missing one is a grey remark. It is red only when neither has one, because only then the note is refused.
+
+**Edit** opens the full sheet, the phone version of the desktop main window:
+- **Sentence** field. It's editable and pre-filled with the whole sentence. The word is marked inside the field; on the card it is bold if "Bold selected word" is on, and the first letter is capitalised if the Misc option is on.
+- **Word** field (the lemma, editable), with a button for the web lookup and a switch for looking up the dictionary form.
+- **Definition 1** and **Definition 2** panels. Each shows its dictionary group's results, with arrows to page between sources when there are several. They're editable if "Allow directly editing definition fields" is on. Display mode and postprocessing come from the per-dictionary Processing settings.
+- **Audio:** play the clip, and move its start and its end by ±0.5 s; each shows its time. There's also a pronunciation row from the enabled pronunciation sources (Forvo).
 - **Image:** none. Notes carry no pictures; the user dropped this in 0.9. The `Image` field of the default note type stays empty.
 - **Tags** field, pre-filled with the default tags. The book title is appended as a tag *(builder's call)*.
-- Buttons: **Add note**, **View last note** (opens it in AnkiDroid via `guiBrowse`), and a clear (🗑) button.
+- Buttons: **Add note** and **Discard** stay at the bottom while the rest scrolls. **View last note** opens it in AnkiDroid via `guiBrowse`.
 
-**Audio clip:** cut from the mp3 using the sentence's `[start, end]` timestamps, plus configurable padding (default 0.1 s each side). Cutting on mp3 frame boundaries without re-encoding is acceptable. It's saved as mp3 and sent as base64 `data` in `addNote`'s `audio` array, with the configured Sentence-audio field. **This needs a new setting, "Field name for Sentence audio"**, because the desktop has no such field. If no field is mapped, the clip is appended to the Sentence field as `[sound:…]` *(builder's call)*.
+**Audio clip:** cut from the mp3 using the sentence's `[start, end]` timestamps, plus configurable padding (none by default since 0.17.0). Cutting on mp3 frame boundaries without re-encoding is acceptable. The frames the first one borrows data from come along silenced, or its sound would be missing. It's saved as mp3 and sent as base64 `data` in `addNote`'s `audio` array, with the configured Sentence-audio field. **This needs a new setting, "Field name for Sentence audio"**, because the desktop has no such field. If no field is mapped, the clip is appended to the Sentence field as `[sound:…]` *(builder's call)*.
 
 **Note creation:**
 - Fields are mapped per the Anki tab.
-- Duplicate check via `canAddNotes`. A duplicate gets a warning but can still be added.
+- Duplicate check via `canAddNotes`. A duplicate isn't added; the warning offers to delete the old note first.
 - If AnkiConnect is unreachable, the note and its media go into a **persistent local outbox**, which is retried automatically when the Status page sees AnkiConnect come back.
 - Every note is also stored in a local database, because the desktop's "If disabled, notes are only stored in a local database" behaviour is kept. The "Enable sending notes to Anki" toggle controls whether notes are sent.
 
@@ -161,20 +164,36 @@ Settings → Anki → Connection: **AnkiDroid** (default) or **AnkiConnect** (wi
 - The card browser opens through `anki://x-callback-url/browser?search=`; it keeps the deck last used in the browser, which the link can't change.
 - Missing app, missing access and an unopened collection are told apart (`AnkiProblem`), each with its own button on the Status page. Notes wait in the outbox meanwhile.
 
+### 6.8 How it looks (Ink 0.11.0, revised in 0.18.0)
+
+The app is a page to read with a pen beside it. The design has one loud element, and everything else keeps quiet for it.
+
+- **The marker.** Highlighter yellow (`tertiaryContainer`) means one thing: *this is your place, or your word*. It marks the current line in the player, the line a book was left at in the library, the word in its sentence, and the match in Find. Nothing else is drawn in it. In code: `markerColor()` and `markedWord()`. In the player it moves along with the voice; in the library it is drawn across the line once as it appears, from the side the script starts on.
+- **Two voices.** What comes from a book (titles, sentences, the word looked up) is set in **Literata**, what the app says in **Atkinson Hyperlegible Next**. In code: `bookTitle`, `bookText` and `bookWord`. Figures are always Literata's, because Atkinson's zero has a slash.
+- **Colours.** Ink, the default: page `#F6F7F5`, text `#1A1F21`, ink `#1F4E5F` for what can be tapped, marker `#FFE17A`. Dark: page `#121719`, ink `#8FC6D8`. Word states: blue `#0B57D0` for words not in Anki, amber `#8A4B00` for words being learned. Paper and the five plain accents are choices in Settings → Interface. Every scheme names its own message colours, so Material's purple never shows.
+- **Corners.** Cut paper, not pebbles: 6 dp on covers and marks, 12 dp on the word's card, 16 dp on dialogs.
+- **Lists** of books, cards and settings pages are kept apart by space, not by lines.
+- **Red** is for what stops the user (no deck, a note that would be refused). Anything the app can work around is a grey remark.
+- **Buttons** have a word or an icon, never a character such as "+" or "‹" on its own. The main action of the word's card and of the edit sheet is one filled button at the bottom right, under the thumb.
+- **Messages** ("Added …") appear above the player's controls and above a sheet's buttons, never on top of them.
+- **Sliders** are a dot on a thin line, in the player and in the settings.
+- **The settings menu** is grouped by what the user wants to do (Looking words up, Cards, Listening and reading, The app). Each page has an icon and a line saying what is on it.
+
+Kept because the user asked for it: the time and % in every book row, the tabs in the order New, Started, Finished, All with Started first on opening, the slim controls in the player, the small card before the full sheet.
+
 ## 7. Settings (all desktop tabs, adapted for mobile)
 
 Defaults are the user's current desktop values.
 
 | Tab | Setting | Mobile behaviour |
 |---|---|---|
-| General | Target language (German) | Drives the lemmatizer, frequency list and Forvo language |
+| General | Target language (German) | Drives the lemmatizer and the Forvo language |
 | | Bold selected word ✔ | As desktop |
 | | Forvo audio format (ogg) | As desktop, with the "mp3 for iOS" hint |
-| | Frequency list (disabled) | Bundled or imported frequency lists |
-| | Lemmatize before looking up frequency ✔ | As desktop |
+| | Frequency list, Lemmatize before looking up frequency | **Dropped** in 0.16.0, at the user's request |
 | | Google translate: To (English) | As desktop |
 | | Web lookup preset (English Wiktionary) + Custom URL pattern (`@@@@` = word) | Opens in an in-app browser tab from the mining sheet |
-| | Manage local resources… | Import, list and delete dictionaries, frequency lists, and local audio. **All dictionary formats desktop VocabSieve accepts are required** (the user's answer was "all kinds"): StarDict (`.ifo/.idx/.dict[.dz]`, `.syn`), MDict (`.mdx` + `.mdd` media), Lingvo DSL (`.dsl` / `.dsl.dz`), simple JSON (headword→definition), and CSV/TSV. Yomitan `.zip` is an addition beyond desktop. Imported dictionaries are indexed into a local database on import *(builder's call)*, so lookups don't re-parse files. Suggested order within milestone 4 *(designer's call)*: StarDict and JSON, then DSL and CSV, then MDX/MDD (the heaviest), then Yomitan. A Migaku `conjugations.json` (per language, 0.9.2) adds suffix rules: when no imported dictionary of a group knows the word, the possible base forms are looked up in the imported ones. The rules guess wrongly too often ("ab" → "eben") to be used for word colours or as lemmas. |
+| | Manage local resources… | Import, list and delete dictionaries. **All dictionary formats desktop VocabSieve accepts are required** (the user's answer was "all kinds"): StarDict (`.ifo/.idx/.dict[.dz]`, `.syn`), MDict (`.mdx` + `.mdd` media), Lingvo DSL (`.dsl` / `.dsl.dz`), simple JSON (headword→definition), and CSV/TSV. Yomitan `.zip` is an addition beyond desktop. Imported dictionaries are indexed into a local database on import *(builder's call)*, so lookups don't re-parse files. Suggested order within milestone 4 *(designer's call)*: StarDict and JSON, then DSL and CSV, then MDX/MDD (the heaviest), then Yomitan. A Migaku `conjugations.json` (per language, 0.9.2) adds suffix rules: when no imported dictionary of a group knows the word, the possible base forms are looked up in the imported ones. The rules guess wrongly too often ("ab" → "eben") to be used for word colours or as lemmas. |
 | Sources | Dictionary Group 1 / Group 2 (enable toggle) | Drag to reorder between groups. Available: Wiktionary (English), Google Translate, and imported local dictionaries |
 | | Lemmatization policy for pronunciation | As desktop |
 | | Enabled / available pronunciation sources | Forvo (plus local audio if imported) |
@@ -197,7 +216,7 @@ Defaults are the user's current desktop values.
 | | Minimum window width | **Dropped** |
 | | Accent color | As desktop |
 | | Allow directly editing definition fields ✔ | As desktop |
-| | Frequency display mode (Stars) | As desktop |
+| | Frequency display mode (Stars) | **Dropped** in 0.16.0 |
 | | Text scale | As desktop, applies to the transcript and the mining sheet |
 | Misc | Capitalize first letter of sentence | As desktop |
 | | Image format, Image quality | **Dropped** in 0.9: no pictures on notes |

@@ -20,15 +20,16 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-GPL--3.0-1F4E5F" alt="Licence: GPL 3.0"></a>
 </p>
 
-| Follow the transcript | Look up a word | Read an e-book | Keep track of your books |
+| Follow the transcript | Look up a word | Read an e-book | Go on where you stopped |
 |:---:|:---:|:---:|:---:|
-| <img src="docs/screenshots/transcript.png" width="200" alt="The player: Kafka's Die Verwandlung with its transcript, the current sentence highlighted and unknown words in blue"> | <img src="docs/screenshots/lookup.png" width="200" alt="A popup with the definition of Ungeziefer, the sentence it came from and a button to add a card"> | <img src="docs/screenshots/reader.png" width="200" alt="The e-book reader showing Kafka's Der Prozess with coloured words"> | <img src="docs/screenshots/library.png" width="200" alt="The library: audiobooks, an e-book and a collection, each with its progress"> |
+| <img src="docs/screenshots/transcript.png" width="200" alt="The player: Kafka's Die Verwandlung with its transcript, the current sentence under a yellow marker and unknown words in blue"> | <img src="docs/screenshots/lookup.png" width="200" alt="A card on top of the transcript: the word Ungeziefer, its definition, its sentence with the word marked in yellow, and an Add note button"> | <img src="docs/screenshots/reader.png" width="200" alt="The e-book reader showing Kafka's Der Prozess with coloured words"> | <img src="docs/screenshots/library.png" width="200" alt="The library: at the top Die Verwandlung with the sentence it was left at, marked in yellow, and a Play button; below it three more books with their progress"> |
 
 ## How it works
 
 1. **Listen or read.** The transcript scrolls along with the audio. Every word in it can be tapped.
 2. **Tap a word.** Playback pauses and a popup shows its definition. The app finds the dictionary form for you: *dachte* looks up *denken*.
-3. **Tap +.** Anki gets a card with the word, its definition, the full sentence and that sentence's audio, cut from your audiobook.
+3. **Tap Add note.** Anki gets a card with the word, its definition, the full sentence and that sentence's audio, cut from your audiobook.
+4. **Come back later.** The library opens with your book and the sentence you stopped at. One tap plays on from there.
 
 Words are coloured by what is already in your Anki collection, so you can see what is worth learning:
 
@@ -94,7 +95,7 @@ The app doesn't make transcripts. Any speech-to-text tool that writes `.srt` fil
 - Warns about duplicates, and keeps cards in a queue while Anki can't be reached
 
 **Progress**
-- Daily listening goal, streak and an evening reminder
+- Daily listening goal, streak and an evening reminder, with the last seven days at the top of the library
 - Optional [Hardcover](https://hardcover.app) sync: shelves, reading progress, ratings and reviews
 - A separate profile, with its own books and settings, for each language
 
